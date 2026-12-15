@@ -1,10 +1,10 @@
 import poster from './poster.webp'
-import { drawShape, shapePath, shapes } from './shapes'
+import { catalog, drawShape, hitShape } from './shapes'
 export const uid = () => crypto.randomUUID()
 export const clamp = (n, min, max) => Math.max(min, Math.min(n, max))
 export const round = (n) => Math.round(n * 100) / 100
-export const lineType = (t) => t === 'line' || t === 'arrow'
-export const meta = (t) => shapes.find((s) => s.type === t)
+export const meta = (t) => catalog.get(t)
+export const lineType = (t) => t === 'line' || t === 'arrow' || meta(t)?.category === '线条与连接符'
 export function make(type, x, y, w, h, props = {}) {
   const base = {
     id: uid(),
@@ -105,32 +105,44 @@ export function font(o) {
   )
 }
 const measure = document.createElement('canvas').getContext('2d')
-export function lines(o) {
-  measure.font = font(o)
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+const textLayouts = new WeakMap()
+function lines(o) {
+  const face = font(o)
+  const cached = textLayouts.get(o)
+  if (
+    cached &&
+    cached.face === face &&
+    cached.text === o.text &&
+    cached.w === o.w &&
+    cached.spacing === o.spacing
+  )
+    return cached.rows
+  measure.font = face
+  measure.fontKerning = 'none'
   measure.letterSpacing = o.spacing + 'px'
-  const out = []
-  for (let s of o.text.split('\n')) {
+  const rows = []
+  const widths = new Map()
+  for (const s of o.text.split('\n')) {
     let row = '',
       width = 0
-    for (const ch of s) {
-      const cw = measure.measureText(ch).width
-      if (row && width + cw > o.w + 0.2) {
-        out.push(row)
+    for (const { segment: ch } of graphemes.segment(s)) {
+      if (!widths.has(ch)) widths.set(ch, measure.measureText(ch).width)
+      const cw = widths.get(ch)
+      if (row && width + cw > o.w) {
+        rows.push(row)
         row = ''
         width = 0
       }
       row += ch
       width += cw
     }
-    out.push(row)
+    rows.push(row)
   }
-  return out
+  textLayouts.set(o, { face, text: o.text, w: o.w, spacing: o.spacing, rows })
+  return rows
 }
-export function fitText(o) {
-  if (o.type === 'text') o.h = Math.max(o.h, Math.ceil(lines(o).length * o.size * o.leading))
-}
-function path(o) {
-  if (o.type !== 'pen') return shapePath(o)
+function penPath(o) {
   const p = new Path2D()
   o.points.forEach(([x, y]) => p.lineTo(x * o.w, y * o.h))
   return p
@@ -144,14 +156,20 @@ function paint(ctx, o) {
   ctx.translate(-w / 2, -h / 2)
   if (o.type === 'text') {
     ctx.font = font(o)
+    ctx.fontKerning = 'none'
     ctx.letterSpacing = o.spacing + 'px'
     ctx.textBaseline = 'middle'
     ctx.fillStyle = o.fill
     ctx.strokeStyle = o.fill
     ctx.textAlign = o.align
     const anchor = { left: 0, center: w / 2, right: w }[o.align]
-    const line = o.size * o.leading
-    lines(o).forEach((s, i) => {
+    const line = o.size * o.leading,
+      rows = lines(o)
+    // Bound horizontal ink even for italic overhangs and frames narrower than one glyph.
+    ctx.beginPath()
+    ctx.rect(0, -o.size, w, rows.length * line + 2 * o.size)
+    ctx.clip()
+    rows.forEach((s, i) => {
       const y = (i + 0.5) * line
       ctx.fillText(s, anchor, y)
       if (o.bold && o.weight === 900) {
@@ -180,7 +198,7 @@ function paint(ctx, o) {
     ctx.strokeStyle = o.stroke
     ctx.lineWidth = o.sw
     ctx.lineJoin = ctx.lineCap = 'round'
-    ctx.stroke(path(o))
+    ctx.stroke(penPath(o))
   } else drawShape(ctx, o)
   ctx.restore()
 }
@@ -219,13 +237,12 @@ export function hit(o, p, z) {
   const t = rotate(p, center(o), -o.angle),
     x = t.x - o.x,
     y = t.y - o.y
-  if (o.type === 'image' || o.type === 'text') return x >= 0 && y >= 0 && x <= o.w && y <= o.h
-  const q = path(o)
+  if (o.type === 'image' || o.type === 'text') {
+    if (x < 0 || x > o.w || y < 0) return false
+    return y <= o.h || (o.type === 'text' && y < lines(o).length * o.size * o.leading)
+  }
   measure.lineWidth = Math.max(o.sw, 10 / z)
-  return (
-    ((o.fill !== 'none' || o.type === 'arrow') && measure.isPointInPath(q, x, y)) ||
-    measure.isPointInStroke(q, x, y)
-  )
+  return o.type === 'pen' ? measure.isPointInStroke(penPath(o), x, y) : hitShape(measure, o, x, y)
 }
 export const unit = (o) => o.groups[0] || o.id
 export function units(list) {

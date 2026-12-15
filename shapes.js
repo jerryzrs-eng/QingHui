@@ -1,3 +1,5 @@
+import { categories, presets, presetIcon, presetPaths } from './shapePresets.js'
+
 // Dimensions and corner radii are canvas pixels. Ratios are percentages of
 // the enclosing box, so editing the shape size preserves its proportions.
 const param = (key, label, min, max, value, step = 1) => ({ key, label, min, max, step, default: value })
@@ -9,35 +11,75 @@ const inset = param('inset', '缩进 %', 0, 48, 22)
 const tail = param('tail', '尾尖位置 %', 0, 100, 18)
 const tailHeight = param('tailHeight', '尾部高度 %', 5, 60, 24)
 const thickness = param('thickness', '粗细 %', 3, 95, 32)
-const shape = (type, name, ...params) => ({ type, name, params })
-export const shapes = [
+let category
+const shape = (type, name, ...params) => ({ type, name, params, category })
+category = '矩形'
+const originals = [
   shape('rect', '矩形', radius(0)),
   shape('roundRect', '圆角矩形', radius(20)),
+]
+category = '基本形状'
+originals.push(
   shape('ellipse', '椭圆'),
   shape('triangle', '三角形', param('peak', '顶点位置 %', 0, 100, 50)),
   shape('diamond', '菱形'),
   shape('polygon', '多边形', sides),
-  shape('star', '星形', param('points', '角数', 3, 36, 5), param('inner', '内径 %', 5, 95, 45)),
   shape('heart', '心形'),
-  shape('line', '直线'),
-  shape('arrow', '箭头', param('arrowSize', '箭头大小', 2, 256, 16), param('heads', '箭头数量', 1, 2, 1)),
-  shape('blockArrow', '宽箭头', tip, shaft),
-  shape('doubleArrow', '双向宽箭头', tip, shaft),
   shape('parallelogram', '平行四边形', inset),
   shape('trapezoid', '梯形', inset),
   shape('hexagon', '六边形', inset),
   shape('cylinder', '圆柱', param('depth', '顶面高度 %', 2, 50, 24)),
-  shape('document', '文档', param('depth', '波幅 %', 2, 60, 18)),
   shape('cloud', '云朵'),
-  shape('bubble', '矩形标注', radius(14), tail, tailHeight),
-  shape('callout', '椭圆标注', tail, tailHeight),
-  shape('plus', '加号', thickness),
-  shape('cross', '叉号', param('thickness', '粗细 %', 3, 65, 24)),
   shape('ring', '圆环', thickness),
   shape('arc', '弧形', thickness, param('sweep', '角度 °', 5, 360, 270)),
-]
+)
+category = '线条与连接符'
+originals.push(
+  shape('line', '直线'),
+  shape('arrow', '箭头', param('arrowSize', '箭头大小', 2, 256, 16), param('heads', '箭头数量', 1, 2, 1)),
+)
+category = '箭头'
+originals.push(shape('blockArrow', '宽箭头', tip, shaft), shape('doubleArrow', '双向宽箭头', tip, shaft))
+category = '流程图'
+originals.push(shape('document', '文档', param('depth', '波幅 %', 2, 60, 18)))
+category = '星与旗帜'
+originals.push(shape('star', '星形', param('points', '角数', 3, 36, 5), param('inner', '内径 %', 5, 95, 45)))
+category = '标注'
+originals.push(
+  shape('bubble', '矩形标注', radius(14), tail, tailHeight),
+  shape('callout', '椭圆标注', tail, tailHeight),
+)
+category = '公式'
+originals.push(
+  shape('plus', '加号', thickness),
+  shape('cross', '叉号', param('thickness', '粗细 %', 3, 65, 24)),
+)
+const aliases = {
+  rect: '正方形 方框 流程图 过程 处理',
+  roundRect: '圆角方框 流程图 可选过程',
+  ellipse: '正圆 圆形 流程图 连接符',
+  triangle: '等腰三角形 流程图 提取',
+  diamond: '流程图 判断 决策 分支',
+  parallelogram: '流程图 数据 输入 输出',
+  hexagon: '流程图 准备',
+  cylinder: '立体 数据库',
+  star: '五角星 星星',
+  blockArrow: '向右箭头 右箭头 块箭头',
+  doubleArrow: '左右箭头 块箭头',
+  bubble: '对话框 气泡 说话',
+  callout: '对话框 气泡 说话',
+  cross: '乘号 ×',
+  plus: '+',
+}
+for (const spec of originals) {
+  spec.keywords = aliases[spec.type] || ''
+  if ('ellipse triangle diamond polygon star heart ring cylinder plus cross arc'.split(' ').includes(spec.type))
+    spec.aspect = 1
+}
+const all = originals.concat(presets)
+export const shapes = categories.flatMap((name) => all.filter((s) => s.category === name))
 
-const catalog = new Map(shapes.map((s) => [s.type, s]))
+export const catalog = new Map(shapes.map((s) => [s.type, s]))
 const tau = Math.PI * 2
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n))
 
@@ -110,12 +152,14 @@ function geometry(o) {
   const cx = w / 2,
     cy = h / 2
   const t = o.type
+  const spec = catalog.get(t)
   const p = {}
-  for (const spec of catalog.get(t)?.params ?? []) {
-    const raw = o[spec.key]
-    const value = Number.isFinite(raw) ? raw : spec.default
-    p[spec.key] = clamp(Math.round(value), spec.min, spec.max)
+  for (const param of spec?.params ?? []) {
+    const raw = o[param.key]
+    const value = Number.isFinite(raw) ? raw : param.default
+    p[param.key] = clamp(Math.round(value), param.min, param.max)
   }
+  if (spec?.body) return presetPaths(spec, p, w, h, o)
   if (t === 'line' || t === 'arrow') return linePaths(o, w, h, p)
   const path = new Path2D()
   switch (t) {
@@ -301,15 +345,27 @@ function geometry(o) {
 }
 
 export function shapePath(o) {
-  const { path, head } = geometry(o)
+  const { path, head, lines } = geometry(o)
   if (head) path.addPath(head)
+  if (lines) path.addPath(lines)
   return path
 }
 
+// Avoid the implicit closing edge of an open connector when hit testing.
+export function hitShape(ctx, o, x, y) {
+  const { path, head, lines } = geometry(o)
+  return !!(
+    (o.fill !== 'none' && catalog.get(o.type)?.category !== '线条与连接符' && ctx.isPointInPath(path, x, y)) ||
+    (head && ctx.isPointInPath(head, x, y)) ||
+    ctx.isPointInStroke(path, x, y) ||
+    (lines && ctx.isPointInStroke(lines, x, y))
+  )
+}
+
 export function drawShape(ctx, o) {
-  const { path, head } = geometry(o)
+  const { path, head, lines } = geometry(o)
   ctx.save()
-  if (o.type !== 'line' && o.type !== 'arrow' && o.fill && o.fill !== 'none') {
+  if (catalog.get(o.type)?.category !== '线条与连接符' && o.fill && o.fill !== 'none') {
     ctx.fillStyle = o.fill
     ctx.fill(path)
   }
@@ -322,6 +378,7 @@ export function drawShape(ctx, o) {
     const unit = Math.max(1, sw)
     ctx.setLineDash(o.dash === 'dash' ? [4 * unit, 2.8 * unit] : o.dash === 'dot' ? [0, 2.8 * unit] : [])
     ctx.stroke(path)
+    if (lines) ctx.stroke(lines)
     if (head) {
       ctx.fillStyle = o.stroke
       ctx.fill(head)
@@ -337,7 +394,7 @@ const icons = {
   ellipse: 'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12Z',
   triangle: 'M12 3L22 20H2Z',
   diamond: 'M12 2L22 12L12 22L2 12Z',
-  polygon: 'M12 2L22 9L18 21H6L2 9Z',
+  polygon: 'M12 2L21 7V17L12 22L3 17V7Z',
   star: 'M12 2L15 8.7L22 9.5L16.8 14.4L18.3 21.4L12 17.8L5.7 21.4L7.2 14.4L2 9.5L9 8.7Z',
   heart: 'M12 21C10 19 2 14 2 9A5.5 5.5 0 0 1 12 6A5.5 5.5 0 0 1 22 9C22 14 14 19 12 21Z',
   line: 'M4 20L20 4',
@@ -358,5 +415,7 @@ const icons = {
   arc: 'M12 3A9 9 0 1 1 3 12H8A4 4 0 1 0 12 8Z',
 }
 export function iconPath(type) {
+  const spec = catalog.get(type)
+  if (spec?.body) return presetIcon(spec)
   return `<path d="${icons[type] || icons.rect}" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"/>`
 }

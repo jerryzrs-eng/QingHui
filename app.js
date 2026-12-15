@@ -21,10 +21,9 @@ import {
   lineType,
   meta,
   font,
-  fitText,
 } from './model'
 import { snapMove, resize, rotateItems, align } from './geometry'
-import { shapes } from './shapes'
+import { shapeLibrary } from './library'
 import { exportImage, validateSize } from './export'
 import { validate } from './validate'
 
@@ -221,7 +220,7 @@ async function init() {
   else status('请手动保存', 'Save')
 }
 function toolbar() {
-  const t = meta(tool) && !lineType(tool) ? 'shapes' : tool
+  const t = meta(tool) && tool !== 'line' && tool !== 'arrow' ? 'shapes' : tool
   document
     .querySelectorAll('nav .tool')
     .forEach((e) => e.classList.toggle('active', e.dataset.act === 'tool:' + t))
@@ -292,19 +291,7 @@ function tabs() {
   document.title = d.name + ' - 轻绘'
   const tabs = $('#tabs')
   const markup = d.boards
-    .map((v) =>
-      btn(
-        'tab:' + v.id,
-        'Frame',
-        v.name,
-        v === b ? 'active' : '',
-        '<span>' +
-          esc(v.name) +
-          '</span>' +
-          (v === b ? '<span class="dots" data-act="tabMenu">' + icon('Ellipsis', 15) + '</span>' : ''),
-        15,
-      ),
-    )
+    .map((v) => btn('tab:' + v.id, '', v.name, v === b ? 'active' : '', '<span>' + esc(v.name) + '</span>'))
     .join('')
   if (tabs.dataset.value === markup) return
   tabs.dataset.value = markup
@@ -386,6 +373,7 @@ function draw() {
     ctx.restore()
   }
   if (edit) {
+    outline(edit.o, false)
     positionEditor()
     return
   }
@@ -500,7 +488,7 @@ function editor(o) {
     if (!o.text.trim()) {
       b.objects = b.objects.filter((a) => a !== o)
       sel = []
-    } else fitText(o)
+    }
     commit()
     persist(false)
   }
@@ -515,16 +503,21 @@ function positionEditor() {
     left: ox + (o.x + o.w / 2) * z + 'px',
     top: oy + (o.y + o.h / 2) * z + 'px',
     font: font(o),
+    fontKerning: 'none',
     lineHeight: String(o.leading),
     letterSpacing: o.spacing + 'px',
     color: o.fill,
+    opacity: o.opacity / 100,
+    textDecoration: o.underline ? 'underline' : 'none',
     textAlign: o.align,
     width: o.w + 'px',
     height: o.h + 'px',
     transform:
       'scale(' + z + ') rotate(' + o.angle + 'deg) translate(' + -o.w / 2 + 'px,' + -o.h / 2 + 'px)',
   })
+  // Only expand the input surface. The canvas keeps the actual frame outline.
   el.style.height = Math.max(o.h, el.scrollHeight) + 'px'
+  el.scrollTop = el.scrollLeft = 0
 }
 function rectangle(a, p) {
   return { x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w: Math.abs(p.x - a.x), h: Math.abs(p.y - a.y) }
@@ -698,6 +691,14 @@ surface.onpointerleave = () => {
   hover = null
   if (!drag) draw()
 }
+function defaultSize(type) {
+  if (type === 'text') return [330, 58]
+  if (type === 'line' || type === 'arrow') return [210, 0.01]
+  if (lineType(type)) return [210, 104]
+  const aspect = meta(type)?.aspect
+  if (aspect) return aspect > 1 ? [210, 210 / aspect] : [168 * aspect, 168]
+  return [215, 140]
+}
 surface.onpointerup = (e) => {
   if (!drag || drag.id !== e.pointerId) return
   const { mode, moved, o, single } = drag
@@ -705,14 +706,7 @@ surface.onpointerup = (e) => {
   guides = []
   if (mode === 'create') {
     if (!moved && tool !== 'pen') {
-      const dims =
-        tool === 'text'
-          ? [330, 58]
-          : lineType(tool)
-            ? [210, 0.01]
-            : ['ellipse', 'star', 'polygon', 'heart', 'ring'].includes(tool)
-              ? [168, 168]
-              : [215, 140]
+      const dims = defaultSize(tool)
       o.w = Math.min(dims[0], b.w)
       o.h = Math.min(dims[1], b.h)
       if (tool !== 'text') {
@@ -723,8 +717,8 @@ surface.onpointerup = (e) => {
       o.y = clamp(o.y, 0, b.h - o.h)
     }
     if (tool === 'text') {
-      o.w = Math.max(68, o.w)
-      o.h = Math.max(55, o.h)
+      o.w = Math.max(1, o.w)
+      o.h = Math.max(1, o.h)
       tool = 'select'
       toolbar()
       sidebar()
@@ -788,8 +782,40 @@ function download(blob, name) {
   a.remove()
   setTimeout(() => URL.revokeObjectURL(a.href), 90000)
 }
+// Keep an open export/rename dialog intact when the user cancels window close.
+let exitPrompt
+function confirmExit() {
+  if (exitPrompt) return
+  hideMenu()
+  if (drag) abort()
+  const prompt = document.createElement('dialog')
+  prompt.id = 'exitPrompt'
+  prompt.setAttribute('aria-labelledby', 'exitTitle')
+  prompt.setAttribute('aria-describedby', 'exitReason')
+  prompt.innerHTML = `
+    <div class="question">
+      ${icon('LogOut', 44)}
+      <div><h2 id="exitTitle">退出轻绘？</h2>
+      <p id="exitReason">「${esc(d.name)}」还有未保存的更改。<br>退出后，更改不会写入工程文件。</p></div>
+    </div>
+    <div class="actions">
+      <button type="button" autofocus>取消</button>
+      <button type="button" class="danger">不保存退出</button>
+    </div>`
+  prompt.querySelector('button').onclick = () => prompt.close()
+  prompt.querySelector('.danger').onclick = () => prompt.close('discard')
+  prompt.onclose = () => {
+    prompt.remove()
+    exitPrompt = null
+    web.postMessage(prompt.returnValue === 'discard' ? 'exit-confirmed' : 'exit-cancelled')
+  }
+  document.body.append(prompt)
+  exitPrompt = prompt
+  prompt.showModal()
+}
 web?.addEventListener('message', ({ data }) => {
-  if (data.startsWith('saved:')) {
+  if (data === 'confirm-exit') confirmExit()
+  else if (data.startsWith('saved:')) {
     if (data.toLowerCase().endsWith('.qinghui') && manualRevision === revision) setDirty(false)
     toast('已保存 ' + data.slice(6))
   } else if (data.startsWith('failed:')) toast('保存失败，请检查目标文件夹')
@@ -980,7 +1006,7 @@ stage.ondrop = (e) => {
   if (!edit) importFiles([...e.dataTransfer.files], pos(e))
 }
 function inputActive() {
-  return dialog.open || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
+  return dialog.open || exitPrompt?.open || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
 }
 function copySelection(cut = false) {
   const list = selected()
@@ -1010,7 +1036,6 @@ document.addEventListener('paste', (e) => {
   else if (e.clipboardData.getData('application/x-qinghui') && clipboard.length) act('paste')
   else if (text) {
     const o = make('text', b.w * 0.1, b.h * 0.1, b.w * 0.8, 56, { text: text.slice(0, 1000000) })
-    fitText(o)
     b.objects.push(o)
     choose([o])
     tool = 'select'
@@ -1077,7 +1102,6 @@ function setProp(key, value, live = false) {
       }
       if (o.type === 'pen' && ['stroke', 'sw', 'opacity'].includes(key)) penStyle[key] = value
       o[key] = value
-      fitText(o)
     }
   if (live) draw()
   else commit()
@@ -1121,8 +1145,14 @@ panel.onkeydown = (e) => {
     setTimeout(() => (preserveInspector = false), 0)
   }
 }
+function hideMenu() {
+  if (menu.hidden) return
+  menu.hidden = true
+  menu.replaceChildren()
+}
 function popup(content, anchor, x, y) {
-  menu.innerHTML = content
+  if (typeof content === 'string') menu.innerHTML = content
+  else menu.replaceChildren(content)
   menu.hidden = false
   if (anchor) {
     const r = anchor.getBoundingClientRect(),
@@ -1155,7 +1185,7 @@ const fileItems = [
   null,
   ['help', 'Keyboard', '快捷键与操作', '?'],
 ]
-function tabMenu(id, el, x, y) {
+function tabMenu(id, x, y) {
   contextTab = d.boards.find((a) => a.id === id)
   popup(
     items([
@@ -1165,7 +1195,7 @@ function tabMenu(id, el, x, y) {
       null,
       ['removeTab', 'Trash2', '删除画布', '', d.boards.length === 1],
     ]),
-    el,
+    null,
     x,
     y,
   )
@@ -1174,7 +1204,7 @@ function contextMenu(e) {
   e.preventDefault()
   const el = e.target.closest('[data-act^="tab:"]')
   if (el) {
-    tabMenu(el.dataset.act.split(':')[1], null, e.clientX, e.clientY)
+    tabMenu(el.dataset.act.split(':')[1], e.clientX, e.clientY)
     return
   }
   if (e.target !== surface) return
@@ -1218,7 +1248,7 @@ document.addEventListener('contextmenu', (e) => {
 document.addEventListener(
   'pointerdown',
   (e) => {
-    if (!menu.contains(e.target)) menu.hidden = true
+    if (!menu.contains(e.target)) hideMenu()
     if (panel.contains(e.target) && (edit || panel.contains(document.activeElement))) {
       preserveInspector = { count: selected().length }
       setTimeout(() => (preserveInspector = false), 0)
@@ -1228,9 +1258,9 @@ document.addEventListener(
 )
 window.onblur = () => {
   space = false
-  menu.hidden = true
+  hideMenu()
 }
-window.onresize = () => (menu.hidden = true)
+window.onresize = hideMenu
 function act(action, el) {
   preserveInspector = false
   if (!b || drag) return
@@ -1301,9 +1331,6 @@ function act(action, el) {
     case 'tab':
       switchBoard(d.boards.find((v) => v.id === arg))
       return
-    case 'tabMenu':
-      tabMenu(b.id, el)
-      return
     case 'renameTab':
       rename(contextTab)
       return
@@ -1364,12 +1391,8 @@ function act(action, el) {
     }
     case 'tool':
       if (arg === 'shapes') {
-        popup(
-          '<strong>插入形状</strong><div class="shapegrid">' +
-            shapes.map((s) => btn('tool:' + s.type, s.type, s.name, '', '', 24)).join('') +
-            '</div>',
-          el,
-        )
+        popup(shapeLibrary(), el)
+        $('#shapeSearch').focus({ preventScroll: true })
         return
       }
       if (arg === 'image') {
@@ -1501,7 +1524,7 @@ function act(action, el) {
 }
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]')
-  if (menu.contains(e.target)) menu.hidden = true
+  if (el && menu.contains(e.target)) hideMenu()
   if (el) {
     act(el.dataset.act, el)
     return
@@ -1527,9 +1550,15 @@ $('#tabs').ondblclick = (e) => {
   if (e.target.closest('[data-act^="tab:"]')) rename(b)
 }
 window.addEventListener('keydown', (e) => {
-  if (!b || dialog.open || e.isComposing) return
+  if (!b || dialog.open || exitPrompt || e.isComposing) return
   const k = e.key.toLowerCase(),
     ctrl = e.ctrlKey || e.metaKey
+  if (!menu.hidden && k === 'escape') {
+    e.preventDefault()
+    hideMenu()
+    surface.focus({ preventScroll: true })
+    return
+  }
   if (inputActive() || e.target.matches?.('input,textarea,select')) {
     if (ctrl && !e.altKey && (k === 's' || k === 'e')) {
       e.preventDefault()
@@ -1540,8 +1569,7 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (k === 'escape') {
-    if (!menu.hidden) menu.hidden = true
-    else abort()
+    abort()
     return
   }
   if (drag) return
@@ -1602,7 +1630,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (command) {
     e.preventDefault()
-    menu.hidden = true
+    hideMenu()
     act(command)
   }
 })

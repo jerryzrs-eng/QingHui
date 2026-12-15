@@ -1,0 +1,156 @@
+"""Verify the complete picker, then save, reopen and export a grid of every shape."""
+import io
+import json
+import math
+from pathlib import Path
+
+from PIL import Image
+from playwright.sync_api import expect, sync_playwright
+
+from browser import launch
+
+
+URL = "https://qinghui.invalid/"
+INDEX = Path(__file__).resolve().parents[1] / "dist" / "index.html"
+
+
+def picker(page):
+    page.locator('nav [data-act="tool:shapes"]').click()
+    menu = page.locator("#shapeLibrary")
+    search = menu.locator("#shapeSearch")
+    buttons = menu.locator('.shapegrid [data-act^="tool:"]:visible')
+    expect(search).to_be_visible()
+    groups = menu.locator(".shapegrid:visible").count()
+    assert groups > 1, "Expected multiple categories"
+
+    # Decode the actual SVG previews, including off-screen rows. A path element
+    # with empty geometry or coordinates outside its viewBox paints no pixels.
+    types = buttons.evaluate_all("""async buttons => {
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 32
+        const ctx = canvas.getContext('2d', {willReadFrequently: true})
+        const types = []
+        for (const button of buttons) {
+            const type = button.dataset.act.slice(5)
+            const svg = button.querySelector('svg')
+            if (!svg || !button.title.trim()) throw Error('Missing icon or title: ' + type)
+            const markup = new XMLSerializer().serializeToString(svg)
+            const image = new Image()
+            image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup)
+            await image.decode()
+            ctx.clearRect(0, 0, 32, 32)
+            ctx.drawImage(image, 0, 0, 32, 32)
+            const pixels = ctx.getImageData(0, 0, 32, 32).data
+            if (!pixels.some((v, i) => i % 4 === 3 && v)) throw Error('Blank icon: ' + type)
+            types.push(type)
+        }
+        return types
+    }""")
+    assert len(types) == len(set(types)), "Repeated shape identifier"
+
+    # Exercise scrolling and search in a short window, including no results.
+    expect(buttons.last).not_to_be_in_viewport()
+    buttons.last.scroll_into_view_if_needed()
+    expect(buttons.last).to_be_in_viewport()
+    menu.get_by_role("button", name="流程图", exact=True).click()
+    expect(menu.locator('[data-act="tool:diamond"]')).to_be_visible()
+    expect(menu.locator('[data-act="tool:flowTerminator"]')).to_be_visible()
+    expect(menu.locator('[data-act="tool:heart"]')).to_have_count(0)
+    search.fill("圆角矩形")
+    expect(menu.locator('[data-act="tool:roundRect"]')).to_be_visible()
+    expect(menu.locator('[data-act="tool:ellipse"]')).not_to_be_visible()
+    search.fill("没有这种图形xyz")
+    expect(buttons).to_have_count(0)
+    search.clear()
+    expect(buttons).to_have_count(len(types))
+    buttons.last.click()
+    expect(menu).not_to_be_visible()
+    page.keyboard.press("Escape")
+    page.locator('nav [data-act="tool:shapes"]').click()
+    search.fill("齿轮")
+    page.keyboard.press("ArrowDown")
+    expect(buttons.first).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(buttons.nth(1)).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(menu).not_to_be_visible()
+    page.keyboard.press("Escape")
+    print(f"PASS {groups} categories, {len(types)} previews, scrolling and search")
+    return types
+
+
+def exercise(page):
+    page.set_default_timeout(15000)
+    page.route(URL, lambda route: route.fulfill(path=INDEX, content_type="text/html"))
+    page.goto(URL)
+    tabs = page.locator("#tabs button")
+    expect(tabs).to_have_count(2)
+    types = picker(page)
+
+    # Start without the poster. One cell per default-size object keeps pixels
+    # independent, so a blank shape cannot hide behind a different object.
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.locator('header [data-act="file"]').click()
+    page.locator('#menu [data-act="new"]').click()
+    submit = page.locator("dialog .primary")
+    submit.click()
+    expect(tabs).to_have_count(1)
+    columns = math.ceil(math.sqrt(1.5 * len(types)))
+    rows = math.ceil(len(types) / columns)
+    width, height = 256 * columns, 224 * rows
+    for prop, value in (("w", width), ("h", height)):
+        field = page.locator(f'#panel [data-prop="{prop}"]')
+        field.fill(str(value))
+        field.press("Enter")
+    paper = page.locator("#paper").bounding_box()
+    for i, kind in enumerate(types):
+        # Use DOM activation for repeated menu picks to skip scrolling over
+        # hundreds of buttons. Insert each object with a real pointer click.
+        page.evaluate("""kind => {
+            document.querySelector('nav [data-act="tool:shapes"]').click()
+            document.querySelector('#shapeLibrary [data-act="tool:' + kind + '"]').click()
+        }""", kind)
+        page.mouse.click(
+            paper["x"] + (i % columns + 0.5) * paper["width"] / columns,
+            paper["y"] + (i // columns + 0.5) * paper["height"] / rows,
+        )
+
+    def download(action):
+        with page.expect_download() as event:
+            action()
+        return event.value.path().read_bytes()
+
+    save = page.locator('header [data-act="save"]').click
+    raw = download(save)
+    doc = json.loads(raw)
+    objects = doc["boards"][0]["objects"]
+    assert [o["type"] for o in objects] == types
+    page.locator('footer [data-act="add"]').click()
+    expect(tabs).to_have_count(2)
+    page.locator("#file").set_input_files({
+        "name": "形状库.qinghui", "mimeType": "application/octet-stream", "buffer": raw,
+    })
+    submit.click()
+    expect(tabs).to_have_count(1)
+    assert json.loads(download(save)) == doc
+
+    page.locator('header [data-act="export"]').click()
+    page.select_option("#scale", "0.5")
+    page.check("#alpha")
+    with Image.open(io.BytesIO(download(submit.click))) as png:
+        assert png.size == (width // 2, height // 2)
+        alpha = png.getchannel("A")
+        assert alpha.getpixel((0, 0)) == 0
+        for i, kind in enumerate(types):
+            x, y = (i % columns) * 128, (i // columns) * 112
+            assert alpha.crop((x, y, x + 128, y + 112)).getbbox(), f"Blank shape: {kind}"
+    print(f"PASS {len(types)} shapes inserted, saved, reopened and rendered to PNG")
+
+
+if __name__ == "__main__":
+    with sync_playwright() as p, launch(p) as browser:
+        page = browser.new_page(viewport={"width": 960, "height": 560})
+        errors = []
+        page.on("pageerror", lambda error: errors.append(error.stack))
+        exercise(page)
+        assert not errors, errors

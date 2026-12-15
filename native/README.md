@@ -14,7 +14,9 @@
 
 ### 测试
 
-安装 `playwright Pillow PyMuPDF` 后执行 `.\build.bat -Test` 可在发布 EXE 前依次运行 `tests/text.py`、`tests/shapes.py`、`tests/files.py`。测试访问的是本地拦截的页面，浏览器使用独立配置。可通过环境变量 `CHROMIUM` 指定浏览器可执行文件。未指定时优先查找 PATH 上的 Chromium 和 Windows 的 Edge，也可用 `py -3 -m playwright install chromium` 准备 Playwright 自带的 Chromium。
+安装 `playwright Pillow PyMuPDF` 后执行 `.\build.bat -Test` 可在发布 EXE 前依次运行 `tests/text.py`、`tests/shapes.py`、`tests/files.py`、`tests/library.py` 和 `tests/interface.py`。形状库测试会把全部预设逐个插入空白画布，保存、重开并导出透明 PNG。界面测试覆盖文本溢出、组合缩放、标签和退出确认。
+
+测试访问的是本地拦截的页面，浏览器使用独立配置。可通过环境变量 `CHROMIUM` 指定浏览器可执行文件。未指定时优先查找 PATH 上的 Chromium 和 Windows 的 Edge，也可用 `py -3 -m playwright install chromium` 准备 Playwright 自带的 Chromium。
 
 Windows 上的剪贴板测试默认在页面内传递数据。仅在允许覆盖系统剪贴板时才设置 `QINGHUI_SYSTEM_CLIPBOARD=1`。测试不会操作 Windows 文件对话框。手工复测 EXE 时可在启动它的终端为 `WEBVIEW2_USER_DATA_FOLDER` 指定独立的空目录，避免覆盖日常草稿。请先退出其他轻绘实例。
 
@@ -36,6 +38,6 @@ python3 native/verify.py
 ## 宿主接口
 
 - 内置 HTML 使用固定来源 `https://qinghui.invalid/`，由进程内的 WebResourceRequested 回调直接提供。其他 HTTP 请求返回 404。跳转、弹窗、浏览器缩放与浏览器快捷键已禁用。
-- 页面可调用 `window.chrome.webview.postMessage('dirty')` 标记未保存，成功保存后发送 `'clean'`。关闭窗口时，宿主会根据该状态提示用户。
+- 页面可调用 `window.chrome.webview.postMessage('dirty')` 标记未保存，成功保存后发送 `'clean'`。有未保存更改时，宿主拦截关闭请求并向页面发送 `confirm-exit`，由页面显示确认框并返回 `exit-cancelled` 或 `exit-confirmed`。宿主在 WebView2 回调返回后再关闭窗口，保存进行中仍会阻止退出。
 - 页面通过 Blob 下载链接发起保存。宿主在 WebView2 回调之外打开 Windows 文件对话框，支持 qinghui、png、jpg、jpeg、pdf。保存完成时，通过 WebView2 的 message 事件返回 `saved:` 加用户选定的文件名。取消或失败时返回 `cancelled:` 或 `failed:` 和当时的文件名。
 - 建议发布前在 Windows 11 上复测中文输入与文件名、剪贴板、跨屏 DPI、项目保存和恢复、取消导出以及未保存退出提示。

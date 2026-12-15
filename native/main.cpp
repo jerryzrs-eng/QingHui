@@ -15,11 +15,13 @@ constexpr auto Title = L"轻绘";
 constexpr auto AppUrl = L"https://qinghui.invalid/";
 constexpr UINT SaveMessage = WM_APP + 1;
 constexpr UINT ErrorMessage = WM_APP + 2;
+constexpr UINT ExitMessage = WM_APP + 3;
 static HWND window;
 static ComPtr<ICoreWebView2Environment> environment;
 static ComPtr<ICoreWebView2Controller> controller;
 static ComPtr<ICoreWebView2> browser;
 static bool dirty;
+static bool exitRequested;
 static unsigned pendingSaves;
 
 // MinGW has WRL ComPtr but no Callback helper. The SDK provides the IID for
@@ -141,6 +143,11 @@ static HRESULT receivedMessage(ICoreWebView2 *, ICoreWebView2WebMessageReceivedE
     if (SUCCEEDED(args->TryGetWebMessageAsString(&value)) && value) {
         if (!wcscmp(value, L"dirty")) dirty = true;
         else if (!wcscmp(value, L"clean")) dirty = false;
+        else if (!wcscmp(value, L"exit-cancelled")) exitRequested = false;
+        else if (exitRequested && !wcscmp(value, L"exit-confirmed")) {
+            // Tear down WebView2 only after this COM callback has returned.
+            PostMessageW(window, ExitMessage, 0, 0);
+        }
     }
     CoTaskMemFree(value);
     return S_OK;
@@ -376,13 +383,29 @@ static LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         DestroyWindow(hwnd);
         return 0;
     }
+    case ExitMessage:
+        if (!exitRequested) return 0;
+        exitRequested = false;
+        if (!pendingSaves) {
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        [[fallthrough]];
     case WM_CLOSE:
         if (pendingSaves) {
             MessageBoxW(hwnd, L"文件正在保存，请稍后再关闭。", Title, MB_ICONINFORMATION);
             return 0;
         }
-        if (dirty && MessageBoxW(hwnd, L"工程还有未保存的更改。确定退出轻绘吗？",
-                Title, MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
+        if (dirty) {
+            if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+            if (browser && SUCCEEDED(browser->PostWebMessageAsString(L"confirm-exit"))) {
+                exitRequested = true;
+                return 0;
+            }
+            // Last resort if the WebView process has already failed.
+            if (MessageBoxW(hwnd, L"编辑器无法响应。工程还有未保存的更改，确定退出吗？",
+                    Title, MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
+        }
         DestroyWindow(hwnd);
         return 0;
     case WM_DESTROY:

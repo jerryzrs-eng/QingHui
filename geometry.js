@@ -1,4 +1,4 @@
-import { box, center, clamp, fitText, lineType, rotate, units } from './model.js'
+import { box, center, lineType, rotate, units } from './model.js'
 
 const epsilon = 1e-7
 
@@ -62,21 +62,13 @@ export function snapMove(rect, targets, z, guides = true, snap = true) {
   return { dx, dy, lines }
 }
 
-function scaled(o, sx, sy, corner) {
-  const out = {
+// Keep font size and tracking fixed when transforming text frames.
+function scaled(o, sx, sy) {
+  return {
     ...o,
     w: Math.max(0.01, Math.max(0.01, o.w) * sx),
     h: Math.max(0.01, Math.max(0.01, o.h) * sy),
   }
-  if (o.type === 'text') {
-    if (corner) {
-      const k = Math.min(sx, sy)
-      out.size = clamp(o.size * k, 1, 2000)
-      out.spacing = clamp(o.spacing * k, 0, 200)
-    }
-    fitText(out)
-  }
-  return out
 }
 
 export function resize(items, handle, p, aspect = false) {
@@ -90,8 +82,7 @@ export function resize(items, handle, p, aspect = false) {
   let xDir = handle.includes('e') ? 1 : handle.includes('w') ? -1 : 0
   let yDir = handle.includes('s') ? 1 : handle.includes('n') ? -1 : 0
   const corner = xDir !== 0 && yDir !== 0
-  // Work in the original axes and keep the opposite handle fixed in world
-  // space, including when the text needs more height after a line break.
+  // Work in the original axes and keep the opposite handle fixed in world space.
   const ax = c.x - (xDir * frame.w) / 2,
     ay = c.y - (yDir * frame.h) / 2
   let w = xDir ? xDir * (cursor.x - ax) : frame.w
@@ -123,7 +114,7 @@ export function resize(items, handle, p, aspect = false) {
   const sx = w / ow,
     sy = h / oh
   if (single) {
-    const o = scaled(frame, sx, sy, corner)
+    const o = scaled(frame, sx, sy)
     if (crossX) o.flipX = !o.flipX
     if (crossX !== crossY) o.flipY = !o.flipY
     const next = rotate({ x: ax + (xDir * o.w) / 2, y: ay + (yDir * o.h) / 2 }, c, angle)
@@ -138,7 +129,7 @@ export function resize(items, handle, p, aspect = false) {
     // A rotated rectangle has no shear in this model. Project each scale
     // onto its local axes, so e.g. 90° swaps width and height exactly.
     const s2 = Math.sin((o.angle * Math.PI) / 180) ** 2
-    const out = scaled(o, sx + (sy - sx) * s2, sy + (sx - sy) * s2, corner)
+    const out = scaled(o, sx + (sy - sx) * s2, sy + (sx - sy) * s2)
     out.x = x - out.w / 2
     out.y = y - out.h / 2
     return out
