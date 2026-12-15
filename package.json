@@ -1,0 +1,16 @@
+{
+  "name": "qinghui",
+  "version": "1.0.0",
+  "description": "轻绘 · Windows 11 轻量画板",
+  "scripts": {
+    "test": "npm run build && python3 tests/text.py && python3 tests/shapes.py && python3 tests/files.py",
+    "build": "node build.js"
+  },
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "lucide": "^0.507.0"
+  },
+  "private": true
+}

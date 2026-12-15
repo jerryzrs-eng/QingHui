@@ -1,0 +1,362 @@
+// Dimensions and corner radii are canvas pixels. Ratios are percentages of
+// the enclosing box, so editing the shape size preserves its proportions.
+const param = (key, label, min, max, value, step = 1) => ({ key, label, min, max, step, default: value })
+const radius = (n) => param('radius', '圆角半径', 0, 1000, n)
+const sides = param('sides', '边数', 3, 24, 6)
+const tip = param('tip', '箭头长度 %', 5, 48, 36)
+const shaft = param('shaft', '箭身宽度 %', 5, 95, 45)
+const inset = param('inset', '缩进 %', 0, 48, 22)
+const tail = param('tail', '尾尖位置 %', 0, 100, 18)
+const tailHeight = param('tailHeight', '尾部高度 %', 5, 60, 24)
+const thickness = param('thickness', '粗细 %', 3, 95, 32)
+const shape = (type, name, ...params) => ({ type, name, params })
+export const shapes = [
+  shape('rect', '矩形', radius(0)),
+  shape('roundRect', '圆角矩形', radius(20)),
+  shape('ellipse', '椭圆'),
+  shape('triangle', '三角形', param('peak', '顶点位置 %', 0, 100, 50)),
+  shape('diamond', '菱形'),
+  shape('polygon', '多边形', sides),
+  shape('star', '星形', param('points', '角数', 3, 36, 5), param('inner', '内径 %', 5, 95, 45)),
+  shape('heart', '心形'),
+  shape('line', '直线'),
+  shape('arrow', '箭头', param('arrowSize', '箭头大小', 2, 256, 16), param('heads', '箭头数量', 1, 2, 1)),
+  shape('blockArrow', '宽箭头', tip, shaft),
+  shape('doubleArrow', '双向宽箭头', tip, shaft),
+  shape('parallelogram', '平行四边形', inset),
+  shape('trapezoid', '梯形', inset),
+  shape('hexagon', '六边形', inset),
+  shape('cylinder', '圆柱', param('depth', '顶面高度 %', 2, 50, 24)),
+  shape('document', '文档', param('depth', '波幅 %', 2, 60, 18)),
+  shape('cloud', '云朵'),
+  shape('bubble', '矩形标注', radius(14), tail, tailHeight),
+  shape('callout', '椭圆标注', tail, tailHeight),
+  shape('plus', '加号', thickness),
+  shape('cross', '叉号', param('thickness', '粗细 %', 3, 65, 24)),
+  shape('ring', '圆环', thickness),
+  shape('arc', '弧形', thickness, param('sweep', '角度 °', 5, 360, 270)),
+]
+
+const catalog = new Map(shapes.map((s) => [s.type, s]))
+const tau = Math.PI * 2
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n))
+
+function polygon(path, points) {
+  path.moveTo(points[0], points[1])
+  for (let i = 2; i < points.length; i += 2) path.lineTo(points[i], points[i + 1])
+  path.closePath()
+}
+
+// Fit the exact vertex bounds, including odd-sided polygons and stars.
+function radial(path, w, h, count, inner) {
+  const n = inner ? count * 2 : count
+  const xs = [],
+    ys = []
+  for (let i = 0; i < n; i++) {
+    const radius = i % 2 && inner ? inner : 1
+    xs.push(Math.sin((tau * i) / n) * radius)
+    ys.push(-Math.cos((tau * i) / n) * radius)
+  }
+  const left = Math.min(...xs),
+    top = Math.min(...ys)
+  const sx = w / (Math.max(...xs) - left),
+    sy = h / (Math.max(...ys) - top)
+  for (let i = 0; i < n; i++) {
+    const x = (xs[i] - left) * sx,
+      y = (ys[i] - top) * sy
+    if (i === 0) path.moveTo(x, y)
+    else path.lineTo(x, y)
+  }
+  path.closePath()
+}
+
+// A separate head path keeps the arrowheads solid even on a dotted line.
+function linePaths(o, w, h, params) {
+  const line = new Path2D()
+  let x = 0,
+    y = o.flipY ? h : 0,
+    x2 = w,
+    y2 = h - y
+  if (o.flipX) {
+    ;[x, y, x2, y2] = [x2, y2, x, y]
+  }
+  const len = Math.hypot(w, h)
+  if (o.type === 'line' || !len) {
+    line.moveTo(x, y)
+    line.lineTo(x2, y2)
+    return { path: line }
+  }
+  const head = new Path2D()
+  const sw = o.sw ?? 1
+  const size = Math.min(Math.max(params.arrowSize, sw * 2), (len * 0.9) / params.heads)
+  const half = Math.max(size * 0.42, sw * 0.65)
+  const dx = (x2 - x) / len,
+    dy = (y2 - y) / len
+  const base = (px, py, dir) => {
+    const bx = px + dir * dx * size,
+      by = py + dir * dy * size
+    polygon(head, [px, py, bx + dy * half, by - dx * half, bx - dy * half, by + dx * half])
+    const d = dir * Math.max(0, size - Math.min(size * 0.1, sw * 0.4))
+    return [px + dx * d, py + dy * d]
+  }
+  line.moveTo(...(params.heads === 2 ? base(x, y, 1) : [x, y]))
+  line.lineTo(...base(x2, y2, -1))
+  return { path: line, head }
+}
+
+function geometry(o) {
+  const w = Math.max(0, o.w),
+    h = Math.max(0, o.h)
+  const cx = w / 2,
+    cy = h / 2
+  const t = o.type
+  const p = {}
+  for (const spec of catalog.get(t)?.params ?? []) {
+    const raw = o[spec.key]
+    const value = Number.isFinite(raw) ? raw : spec.default
+    p[spec.key] = clamp(Math.round(value), spec.min, spec.max)
+  }
+  if (t === 'line' || t === 'arrow') return linePaths(o, w, h, p)
+  const path = new Path2D()
+  switch (t) {
+    case 'rect':
+    case 'roundRect':
+      path.roundRect(0, 0, w, h, Math.min(cx, cy, p.radius))
+      break
+    case 'ellipse':
+      path.ellipse(cx, cy, cx, cy, 0, 0, tau)
+      break
+    case 'triangle':
+      polygon(path, [(w * p.peak) / 100, 0, w, h, 0, h])
+      break
+    case 'diamond':
+      polygon(path, [cx, 0, w, cy, cx, h, 0, cy])
+      break
+    case 'polygon':
+    case 'star':
+      radial(path, w, h, p.sides || p.points, (p.inner || 0) / 100)
+      break
+    case 'heart':
+      path.moveTo(cx, h)
+      path.bezierCurveTo(0.43 * w, 0.89 * h, 0, 0.6 * h, 0, 0.29 * h)
+      path.bezierCurveTo(0, 0.11 * h, 0.11 * w, 0, 0.26 * w, 0)
+      path.bezierCurveTo(0.37 * w, 0, 0.46 * w, 0.07 * h, cx, 0.16 * h)
+      path.bezierCurveTo(0.54 * w, 0.07 * h, 0.63 * w, 0, 0.74 * w, 0)
+      path.bezierCurveTo(0.89 * w, 0, w, 0.11 * h, w, 0.29 * h)
+      path.bezierCurveTo(w, 0.6 * h, 0.57 * w, 0.89 * h, cx, h)
+      path.closePath()
+      break
+    case 'blockArrow':
+    case 'doubleArrow': {
+      const a = (w * p.tip) / 100,
+        b = cy * (1 - p.shaft / 100)
+      const left = t === 'doubleArrow' ? [a, h - b, a, h, 0, cy, a, 0, a, b] : [0, h - b, 0, b]
+      polygon(path, [...left, w - a, b, w - a, 0, w, cy, w - a, h, w - a, h - b])
+      break
+    }
+    case 'parallelogram':
+    case 'trapezoid':
+    case 'hexagon': {
+      const a = (w * p.inset) / 100
+      if (t === 'hexagon') polygon(path, [0, cy, a, 0, w - a, 0, w, cy, w - a, h, a, h])
+      else if (t === 'trapezoid') polygon(path, [0, h, a, 0, w - a, 0, w, h])
+      else polygon(path, [0, h, a, 0, w, 0, w - a, h])
+      break
+    }
+    case 'cylinder': {
+      const r = (cy * p.depth) / 100
+      path.ellipse(cx, r, cx, r, 0, Math.PI, tau)
+      path.lineTo(w, h - r)
+      path.ellipse(cx, h - r, cx, r, 0, 0, Math.PI)
+      path.closePath()
+      path.moveTo(w, r)
+      path.ellipse(cx, r, cx, r, 0, 0, Math.PI)
+      break
+    }
+    case 'document': {
+      const amplitude = (cy * p.depth) / 100,
+        y = h - amplitude
+      path.moveTo(0, 0)
+      path.lineTo(w, 0)
+      path.lineTo(w, y)
+      path.bezierCurveTo(0.91 * w, y - amplitude * 0.66, 0.85 * w, y - amplitude, 0.75 * w, y - amplitude)
+      path.bezierCurveTo(0.55 * w, y - amplitude, 0.45 * w, h, 0.25 * w, h)
+      path.bezierCurveTo(0.15 * w, h, 0.09 * w, y + amplitude * 0.66, 0, y)
+      path.closePath()
+      break
+    }
+    case 'cloud':
+      path.moveTo(0.2 * w, h)
+      path.bezierCurveTo(0.09 * w, h, 0, 0.88 * h, 0, 0.72 * h)
+      path.bezierCurveTo(0, 0.57 * h, 0.07 * w, 0.46 * h, 0.17 * w, 0.43 * h)
+      path.bezierCurveTo(0.17 * w, 0.19 * h, 0.31 * w, 0, 0.49 * w, 0)
+      path.bezierCurveTo(0.62 * w, 0, 0.72 * w, 0.09 * h, 0.78 * w, 0.31 * h)
+      path.bezierCurveTo(0.91 * w, 0.31 * h, w, 0.47 * h, w, 0.65 * h)
+      path.bezierCurveTo(w, 0.85 * h, 0.89 * w, h, 0.76 * w, h)
+      path.closePath()
+      break
+    case 'bubble': {
+      const body = h * (1 - p.tailHeight / 100),
+        r = Math.min(w * 0.4, body / 2, p.radius)
+      const x = (w * p.tail) / 100
+      const d = Math.min(w * 0.125, (cx - r) * 0.8, body * 0.25)
+      const base = clamp((x + cx) / 2, r + d, w - r - d)
+      path.moveTo(r, 0)
+      path.arcTo(w, 0, w, body, r)
+      path.arcTo(w, body, base + d, body, r)
+      path.lineTo(base + d, body)
+      path.lineTo(x, h)
+      path.lineTo(base - d, body)
+      path.arcTo(0, body, 0, 0, r)
+      path.arcTo(0, 0, w, 0, r)
+      path.closePath()
+      break
+    }
+    case 'callout': {
+      const r = cy * (1 - p.tailHeight / 100)
+      const angle = Math.PI / 2 + (0.5 - p.tail / 100) * 0.9
+      path.ellipse(cx, r, cx, r, 0, angle + 0.21, tau + angle - 0.21)
+      path.lineTo((w * p.tail) / 100, h)
+      path.closePath()
+      break
+    }
+    case 'plus': {
+      const dx = cx * (1 - p.thickness / 100),
+        dy = cy * (1 - p.thickness / 100)
+      polygon(path, [
+        dx,
+        0,
+        w - dx,
+        0,
+        w - dx,
+        dy,
+        w,
+        dy,
+        w,
+        h - dy,
+        w - dx,
+        h - dy,
+        w - dx,
+        h,
+        dx,
+        h,
+        dx,
+        h - dy,
+        0,
+        h - dy,
+        0,
+        dy,
+        dx,
+        dy,
+      ])
+      break
+    }
+    case 'cross': {
+      const a = (w * p.thickness) / 100 / Math.SQRT2,
+        b = (h * p.thickness) / 100 / Math.SQRT2
+      polygon(path, [
+        0,
+        b,
+        a,
+        0,
+        cx,
+        cy - b,
+        w - a,
+        0,
+        w,
+        b,
+        cx + a,
+        cy,
+        w,
+        h - b,
+        w - a,
+        h,
+        cx,
+        cy + b,
+        a,
+        h,
+        0,
+        h - b,
+        cx - a,
+        cy,
+      ])
+      break
+    }
+    case 'ring':
+    case 'arc': {
+      const start = -Math.PI / 2,
+        end = start + (tau * (p.sweep || 360)) / 360
+      const s = 1 - p.thickness / 100
+      path.ellipse(cx, cy, cx, cy, 0, start, end)
+      if (!p.sweep || p.sweep === 360) {
+        path.closePath()
+        path.moveTo(cx, cy - cy * s)
+      }
+      path.ellipse(cx, cy, cx * s, cy * s, 0, end, start, true)
+      path.closePath()
+      break
+    }
+  }
+  return { path }
+}
+
+export function shapePath(o) {
+  const { path, head } = geometry(o)
+  if (head) path.addPath(head)
+  return path
+}
+
+export function drawShape(ctx, o) {
+  const { path, head } = geometry(o)
+  ctx.save()
+  if (o.type !== 'line' && o.type !== 'arrow' && o.fill && o.fill !== 'none') {
+    ctx.fillStyle = o.fill
+    ctx.fill(path)
+  }
+  const sw = o.sw ?? 1
+  if (sw > 0 && o.stroke && o.stroke !== 'none') {
+    ctx.strokeStyle = o.stroke
+    ctx.lineWidth = sw
+    ctx.lineJoin = 'round'
+    ctx.lineCap = 'round'
+    const unit = Math.max(1, sw)
+    ctx.setLineDash(o.dash === 'dash' ? [4 * unit, 2.8 * unit] : o.dash === 'dot' ? [0, 2.8 * unit] : [])
+    ctx.stroke(path)
+    if (head) {
+      ctx.fillStyle = o.stroke
+      ctx.fill(head)
+    }
+  }
+  ctx.restore()
+}
+
+// Hand-fitted 24 × 24 outlines remain legible in the shape picker at 16 px.
+const icons = {
+  rect: 'M3 5H21V19H3Z',
+  roundRect: 'M7 5H17Q21 5 21 9V15Q21 19 17 19H7Q3 19 3 15V9Q3 5 7 5Z',
+  ellipse: 'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12Z',
+  triangle: 'M12 3L22 20H2Z',
+  diamond: 'M12 2L22 12L12 22L2 12Z',
+  polygon: 'M12 2L22 9L18 21H6L2 9Z',
+  star: 'M12 2L15 8.7L22 9.5L16.8 14.4L18.3 21.4L12 17.8L5.7 21.4L7.2 14.4L2 9.5L9 8.7Z',
+  heart: 'M12 21C10 19 2 14 2 9A5.5 5.5 0 0 1 12 6A5.5 5.5 0 0 1 22 9C22 14 14 19 12 21Z',
+  line: 'M4 20L20 4',
+  arrow: 'M4 20L20 4M10 4H20V14',
+  blockArrow: 'M2 9H13V4L22 12L13 20V15H2Z',
+  doubleArrow: 'M2 12L8 5V9H16V5L22 12L16 19V15H8V19Z',
+  parallelogram: 'M2 19L7 5H22L17 19Z',
+  trapezoid: 'M2 19L7 5H17L22 19Z',
+  hexagon: 'M2 12L7 4H17L22 12L17 20H7Z',
+  cylinder: 'M4 6C4 2 20 2 20 6V18C20 22 4 22 4 18ZM4 6C4 10 20 10 20 6',
+  document: 'M3 4H21V18C15 12 9 24 3 18Z',
+  cloud: 'M7 19A5 5 0 0 1 6 9A6.5 6.5 0 0 1 18 9A5 5 0 0 1 17 19Z',
+  bubble: 'M6 4H18Q21 4 21 7V14Q21 17 18 17H11L6 21V17Q3 17 3 14V7Q3 4 6 4Z',
+  callout: 'M6 16A10 7.5 0 1 1 11 18L5 21Z',
+  plus: 'M9 3H15V9H21V15H15V21H9V15H3V9H9Z',
+  cross: 'M3 7L7 3L12 8L17 3L21 7L16 12L21 17L17 21L12 16L7 21L3 17L8 12Z',
+  ring: 'M21 12A9 9 0 1 0 3 12A9 9 0 1 0 21 12ZM16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12Z',
+  arc: 'M12 3A9 9 0 1 1 3 12H8A4 4 0 1 0 12 8Z',
+}
+export function iconPath(type) {
+  return `<path d="${icons[type] || icons.rect}" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"/>`
+}

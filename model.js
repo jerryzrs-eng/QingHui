@@ -1,0 +1,252 @@
+import poster from './poster.webp'
+import { drawShape, shapePath, shapes } from './shapes'
+export const uid = () => crypto.randomUUID()
+export const clamp = (n, min, max) => Math.max(min, Math.min(n, max))
+export const round = (n) => Math.round(n * 100) / 100
+export const lineType = (t) => t === 'line' || t === 'arrow'
+export const meta = (t) => shapes.find((s) => s.type === t)
+export function make(type, x, y, w, h, props = {}) {
+  const base = {
+    id: uid(),
+    type,
+    x,
+    y,
+    w,
+    h,
+    angle: 0,
+    opacity: 100,
+    fill: '#6596ff',
+    stroke: '#255edc',
+    sw: 2,
+    dash: 'solid',
+    groups: [],
+  }
+  if (type === 'text')
+    Object.assign(base, {
+      text: '',
+      fill: '#1c293b',
+      size: 40,
+      font: '微软雅黑',
+      spacing: 0,
+      bold: false,
+      italic: false,
+      align: 'left',
+      leading: 1.35,
+      sw: 0,
+    })
+  if (type === 'image') Object.assign(base, { sw: 0, fill: 'none' })
+  if (lineType(type) || type === 'pen') Object.assign(base, { stroke: '#fc523d', sw: 5, fill: 'none' })
+  return Object.assign(base, props)
+}
+export function blank(name = '画布 1', w = 1600, h = 1000) {
+  return { id: uid(), name, w, h, bg: '#ffffff', objects: [], zoom: 0, ox: 0, oy: 0 }
+}
+export function initial() {
+  const b = blank('山野漫游')
+  const navy = '#0b2851',
+    orange = '#f45115'
+  const title = (text, x, y, w, size, spacing, bold = true, props = {}) =>
+    make('text', x, y, w, Math.ceil(size * 1.3), {
+      text,
+      size,
+      fill: navy,
+      bold,
+      spacing,
+      leading: 1.3,
+      ...props,
+    })
+  const g = uid()
+  b.objects = [
+    make('image', 0, 0, 1600, 1000, { src: 'poster', name: '山野插画', locked: true }),
+    make('triangle', 100, 105, 54, 42, { fill: orange, sw: 0, groups: [g] }),
+    make('triangle', 129, 113, 45, 34, { fill: orange, sw: 0, groups: [g] }),
+    title('OUTDOOR  CLUB', 193, 106, 375, 30, 4, true, { font: 'Arial', groups: [g] }),
+    title('山野漫游', 90, 173, 808, 180, 7, true, { weight: 900 }),
+    title('INTO THE WILD', 104, 420, 590, 46, 11, true, { font: 'Arial' }),
+    make('rect', 644, 445, 135, 6, { fill: orange, sw: 0 }),
+    title('周末徒步计划    /    VOL. 01', 105, 541, 553, 31, 3, false),
+  ]
+  return {
+    version: 1,
+    name: '山野漫游',
+    active: b.id,
+    boards: [b, blank('画布 2')],
+    assets: { poster },
+    snap: true,
+    grid: false,
+    guides: true,
+  }
+}
+export const images = new Map()
+export async function decode(src, url) {
+  if (images.has(src)) return images.get(src)
+  const img = new Image()
+  img.src = url
+  await img.decode()
+  if (img.naturalWidth * img.naturalHeight > 64000000) throw Error('图片太大，请缩小后重试')
+  images.set(src, img)
+  return img
+}
+export function font(o) {
+  const face =
+    o.font === '微软雅黑'
+      ? '"Microsoft YaHei","Noto Sans CJK SC"'
+      : o.font === '宋体'
+        ? '"SimSun","Noto Serif CJK SC",serif'
+        : JSON.stringify(o.font)
+  return (
+    (o.italic ? 'italic ' : '') +
+    (o.bold ? o.weight || 700 : 400) +
+    ' ' +
+    o.size +
+    'px ' +
+    face +
+    ', "Microsoft YaHei",sans-serif'
+  )
+}
+const measure = document.createElement('canvas').getContext('2d')
+export function lines(o) {
+  measure.font = font(o)
+  measure.letterSpacing = o.spacing + 'px'
+  const out = []
+  for (let s of o.text.split('\n')) {
+    let row = '',
+      width = 0
+    for (const ch of s) {
+      const cw = measure.measureText(ch).width
+      if (row && width + cw > o.w + 0.2) {
+        out.push(row)
+        row = ''
+        width = 0
+      }
+      row += ch
+      width += cw
+    }
+    out.push(row)
+  }
+  return out
+}
+export function fitText(o) {
+  if (o.type === 'text') o.h = Math.max(o.h, Math.ceil(lines(o).length * o.size * o.leading))
+}
+function path(o) {
+  if (o.type !== 'pen') return shapePath(o)
+  const p = new Path2D()
+  o.points.forEach(([x, y]) => p.lineTo(x * o.w, y * o.h))
+  return p
+}
+function paint(ctx, o) {
+  const { w, h } = o
+  ctx.save()
+  ctx.globalAlpha = o.opacity / 100
+  ctx.translate(o.x + w / 2, o.y + h / 2)
+  ctx.rotate((o.angle * Math.PI) / 180)
+  ctx.translate(-w / 2, -h / 2)
+  if (o.type === 'text') {
+    ctx.font = font(o)
+    ctx.letterSpacing = o.spacing + 'px'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = o.fill
+    ctx.strokeStyle = o.fill
+    ctx.textAlign = o.align
+    const anchor = { left: 0, center: w / 2, right: w }[o.align]
+    const line = o.size * o.leading
+    lines(o).forEach((s, i) => {
+      const y = (i + 0.5) * line
+      ctx.fillText(s, anchor, y)
+      if (o.bold && o.weight === 900) {
+        ctx.lineWidth = o.size * 0.023
+        ctx.strokeText(s, anchor, y)
+      }
+      if (o.underline) {
+        const len = ctx.measureText(s).width
+        ctx.fillRect(
+          anchor - (o.align === 'left' ? 0 : o.align === 'right' ? len : len / 2),
+          y + o.size * 0.51,
+          len,
+          o.size * 0.055,
+        )
+      }
+    })
+  } else if (o.type === 'image') {
+    const img = images.get(o.src)
+    if (img) ctx.drawImage(img, 0, 0, w, h)
+    if (o.sw && o.stroke !== 'none') {
+      ctx.strokeStyle = o.stroke
+      ctx.lineWidth = o.sw
+      ctx.strokeRect(0, 0, w, h)
+    }
+  } else if (o.type === 'pen') {
+    ctx.strokeStyle = o.stroke
+    ctx.lineWidth = o.sw
+    ctx.lineJoin = ctx.lineCap = 'round'
+    ctx.stroke(path(o))
+  } else drawShape(ctx, o)
+  ctx.restore()
+}
+export function render(ctx, b, except) {
+  for (const o of b.objects) if (!o.hidden && o.id !== except) paint(ctx, o)
+}
+export const center = (o) => ({ x: o.x + o.w / 2, y: o.y + o.h / 2 })
+export function rotate(p, c, a) {
+  const r = (a * Math.PI) / 180,
+    s = Math.sin(r),
+    t = Math.cos(r)
+  return { x: c.x + (p.x - c.x) * t - (p.y - c.y) * s, y: c.y + (p.x - c.x) * s + (p.y - c.y) * t }
+}
+export function bounds(o) {
+  const r = (o.angle * Math.PI) / 180,
+    s = Math.abs(Math.sin(r)),
+    t = Math.abs(Math.cos(r))
+  const w = t * o.w + s * o.h,
+    h = t * o.h + s * o.w
+  return { x: o.x + (o.w - w) / 2, y: o.y + (o.h - h) / 2, w, h }
+}
+export function box(objects) {
+  const list = objects.map(bounds)
+  const x = Math.min(...list.map((o) => o.x)),
+    y = Math.min(...list.map((o) => o.y))
+  return {
+    x,
+    y,
+    w: Math.max(...list.map((o) => o.x + o.w)) - x,
+    h: Math.max(...list.map((o) => o.y + o.h)) - y,
+    angle: 0,
+  }
+}
+export function hit(o, p, z) {
+  if (o.hidden || o.locked) return false
+  const t = rotate(p, center(o), -o.angle),
+    x = t.x - o.x,
+    y = t.y - o.y
+  if (o.type === 'image' || o.type === 'text') return x >= 0 && y >= 0 && x <= o.w && y <= o.h
+  const q = path(o)
+  measure.lineWidth = Math.max(o.sw, 10 / z)
+  return (
+    ((o.fill !== 'none' || o.type === 'arrow') && measure.isPointInPath(q, x, y)) ||
+    measure.isPointInStroke(q, x, y)
+  )
+}
+export const unit = (o) => o.groups[0] || o.id
+export function units(list) {
+  const m = new Map()
+  for (const o of list) {
+    const k = unit(o)
+    if (!m.has(k)) m.set(k, [])
+    m.get(k).push(o)
+  }
+  return [...m.values()]
+}
+export function cloneList(list, delta = 0) {
+  const ids = new Map()
+  return structuredClone(list).map((o) => ({
+    ...o,
+    id: uid(),
+    groups: o.groups.map((g) => {
+      if (!ids.has(g)) ids.set(g, uid())
+      return ids.get(g)
+    }),
+    x: o.x + delta,
+    y: o.y + delta,
+  }))
+}

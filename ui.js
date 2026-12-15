@@ -1,0 +1,493 @@
+import {
+  MousePointer2,
+  Hand,
+  Shapes,
+  Type,
+  Minus,
+  MoveUpRight,
+  Pencil,
+  Image,
+  Undo2,
+  Redo2,
+  Save,
+  Download,
+  ChevronDown,
+  Plus,
+  Maximize,
+  Maximize2,
+  Minimize2,
+  Check,
+  CheckCheck,
+  FilePlus2,
+  FolderOpen,
+  Files,
+  Settings2,
+  Layers,
+  Trash2,
+  Copy,
+  Clipboard,
+  Scissors,
+  ClipboardCopy,
+  Group,
+  Ungroup,
+  RotateCw,
+  LockKeyhole,
+  LockKeyholeOpen,
+  Eye,
+  EyeOff,
+  Keyboard,
+  Grid2x2,
+  Magnet,
+  ScanLine,
+  SlidersHorizontal,
+  BringToFront,
+  SendToBack,
+  ArrowUp,
+  ArrowDown,
+  AlignStartVertical,
+  AlignCenterVertical,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignCenterHorizontal,
+  AlignEndHorizontal,
+  AlignHorizontalDistributeCenter,
+  AlignVerticalDistributeCenter,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  Underline,
+  Italic,
+  Bold,
+  Square,
+  Frame,
+  PanelsTopLeft,
+  X,
+  Ellipsis,
+  Pipette,
+  ArrowRightLeft,
+  PanelRightClose,
+  PanelRightOpen,
+  FileImage,
+  FilePenLine,
+  CircleHelp,
+  SquareDashed,
+  SquarePlus,
+  SquareStack,
+  Ratio,
+  Palette,
+  Ruler,
+  BetweenVerticalStart,
+  MousePointerClick,
+  HardDrive,
+  CheckCircle2,
+  Replace,
+  Expand,
+  RefreshCw,
+  FileDown,
+  Paintbrush,
+  Slash,
+  Link2,
+  Unlink2,
+  RectangleHorizontal,
+  LayoutTemplate,
+  PanelTop,
+  CopyPlus,
+  Focus,
+  FlipHorizontal2,
+} from 'lucide'
+import { meta, round, units, lineType } from './model'
+import { iconPath } from './shapes'
+const icons = {
+  MousePointer2,
+  Hand,
+  Shapes,
+  Type,
+  Minus,
+  MoveUpRight,
+  Pencil,
+  Image,
+  Undo2,
+  Redo2,
+  Save,
+  Download,
+  ChevronDown,
+  Plus,
+  Maximize,
+  Maximize2,
+  Minimize2,
+  Check,
+  CheckCheck,
+  FilePlus2,
+  FolderOpen,
+  Files,
+  Settings2,
+  Layers,
+  Trash2,
+  Copy,
+  Clipboard,
+  Scissors,
+  ClipboardCopy,
+  Group,
+  Ungroup,
+  RotateCw,
+  LockKeyhole,
+  LockKeyholeOpen,
+  Eye,
+  EyeOff,
+  Keyboard,
+  Grid2x2,
+  Magnet,
+  ScanLine,
+  SlidersHorizontal,
+  BringToFront,
+  SendToBack,
+  ArrowUp,
+  ArrowDown,
+  AlignStartVertical,
+  AlignCenterVertical,
+  AlignEndVertical,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  AlignStartHorizontal,
+  AlignCenterHorizontal,
+  AlignEndHorizontal,
+  AlignHorizontalDistributeCenter,
+  AlignVerticalDistributeCenter,
+  Underline,
+  Italic,
+  Bold,
+  Square,
+  Frame,
+  PanelsTopLeft,
+  X,
+  Ellipsis,
+  Pipette,
+  ArrowRightLeft,
+  PanelRightClose,
+  PanelRightOpen,
+  FileImage,
+  FilePenLine,
+  CircleHelp,
+  SquareDashed,
+  SquarePlus,
+  SquareStack,
+  Ratio,
+  Palette,
+  Ruler,
+  BetweenVerticalStart,
+  MousePointerClick,
+  HardDrive,
+  CheckCircle2,
+  Replace,
+  Expand,
+  RefreshCw,
+  FileDown,
+  Paintbrush,
+  Slash,
+  Link2,
+  Unlink2,
+  RectangleHorizontal,
+  LayoutTemplate,
+  PanelTop,
+  CopyPlus,
+  Focus,
+  FlipHorizontal2,
+}
+export const esc = (s) =>
+  String(s)
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+export const icon = (name, size = 18) =>
+  '<svg aria-hidden="true" width="' +
+  size +
+  '" height="' +
+  size +
+  '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+  (icons[name]
+    ? icons[name]
+        .map(
+          ([tag, atts]) =>
+            '<' +
+            tag +
+            ' ' +
+            Object.entries(atts)
+              .map(([k, v]) => k + '="' + v + '"')
+              .join(' ') +
+            '/>',
+        )
+        .join('')
+    : iconPath(name)) +
+  '</svg>'
+export const btn = (act, name, title, cls = '', label = '', size = 18, disabled = false) =>
+  '<button type="button" data-act="' +
+  act +
+  '" aria-label="' +
+  esc(title) +
+  '" title="' +
+  esc(title) +
+  '" class="' +
+  cls +
+  '" ' +
+  (disabled ? 'disabled' : '') +
+  '>' +
+  (name ? icon(name, size) : '') +
+  label +
+  '</button>'
+export const tools = [
+  ['select', 'MousePointer2', '选择', 'V'],
+  ['hand', 'Hand', '抓手', 'H'],
+  null,
+  ['shapes', 'Shapes', '形状', 'R'],
+  ['text', 'Type', '文本', 'T'],
+  ['image', 'Image', '图片', 'I'],
+  null,
+  ['line', 'Slash', '直线', 'L'],
+  ['arrow', 'MoveUpRight', '箭头', 'A'],
+  ['pen', 'Pencil', '画笔', 'P'],
+]
+export const toolName = (t) => tools.find((s) => s?.[0] === t)?.[2] || meta(t)?.name
+export function shell(logo) {
+  return `<header>
+ <div id="brand">${logo}轻绘</div><i></i>
+ <button data-act="file">文件 ${icon('ChevronDown', 14)}</button><i></i>
+ ${btn('undo', 'Undo2', '撤销  Ctrl+Z')}${btn('redo', 'Redo2', '重做  Ctrl+Y')}
+ <button id="doc" data-act="renameDoc" title="重命名工程"></button>
+ <span class="grow"></span><div id="saved"></div>
+ ${btn('save', 'Save', '保存工程副本  Ctrl+S')}<i></i>${btn('export', 'Download', '导出当前画布  Ctrl+E', 'primary', '导出', 17)}
+ </header>
+ <nav>${tools.map((t) => (t ? btn('tool:' + t[0], t[1], t[2] + '  ' + t[3], 'tool', t[2], 22) : '<hr>')).join('')}<div class="grow"></div>${btn('help', 'CircleHelp', '使用帮助与快捷键  ?', 'help', '', 21)}</nav>
+ <main><div id="paper"></div><canvas id="surface" tabindex="0"></canvas><div id="hint"></div><div id="toast" role="status"></div></main>
+ <aside><div class="tabhead">${btn('props', 'SlidersHorizontal', '属性', '', '属性', 16)}${btn('layers', 'Layers', '图层', '', '图层', 16)}</div><div id="panel"></div>${btn('help', 'Keyboard', '查看快捷键', 'foot', '快捷键 <span class="grow"></span><kbd>?</kbd>', 17)}</aside>
+ <footer><div id="tabs"></div>${btn('add', 'Plus', '新建画布  Ctrl+T', 'add')}<div class="grow"></div>
+ <div id="zoom">${btn('minus', 'Minus', '缩小')}<button data-act="zoomMenu" id="percent"></button>${btn('plus', 'Plus', '放大')}<i></i>${btn('fit', 'Maximize', '适应窗口  Ctrl+0')}${btn('focus', 'PanelRightClose', '收起属性栏  Tab')}</div></footer>
+ <input id="file" type="file" accept=".qinghui" hidden><input id="picture" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden multiple>
+ <div id="menu" hidden></div><dialog></dialog>`
+}
+export const section = (name, content, extra = '') =>
+  '<section><h3>' + esc(name) + '<span class="grow"></span>' + extra + '</h3>' + content + '</section>'
+const field = (key, label, value, min = 0, max = 20000, step = 1) =>
+  `<label class="field"><span>${label}</span><input type="number" data-prop="${key}" aria-label="${label}" value="${round(value)}" min="${min}" max="${max}" step="${step}"></label>`
+const row = (...cells) => '<div class="row">' + cells.join('') + '</div>'
+const dropdown = (key, value, choices) =>
+  `<label class="dropdown"><select data-prop="${key}" aria-label="${key}">${choices
+    .map((c) => {
+      const [v, n] = Array.isArray(c) ? c : [c, c]
+      return (
+        '<option value="' + esc(v) + '" ' + (v === value ? 'selected' : '') + '>' + esc(n) + '</option>'
+      )
+    })
+    .join('')}</select>${icon('ChevronDown', 14)}</label>`
+export const palette = [
+  '#ffffff',
+  '#e8ecf3',
+  '#192737',
+  '#ff5959',
+  '#ffaf37',
+  '#ffd642',
+  '#31bb88',
+  '#3882f6',
+  '#8855ea',
+]
+const color = (k, c, none = true) =>
+  `<div class="colorline"><label class="swatch ${c === 'none' ? 'none' : ''}" style="background-color:${c === 'none' ? 'white' : c}"><input aria-label="选择颜色" type="color" value="${c === 'none' ? '#ffffff' : c}" data-color="${k}"></label><input aria-label="色值" type="text" maxlength="7" data-hex="${k}" value="${c === 'none' ? '无' : c.toUpperCase()}">${none ? btn('none:' + k, 'Slash', '无颜色', c === 'none' ? 'active' : '', '', 15) : ''}${btn('picker:' + k, 'Pipette', '吸取颜色', '', '', 16)}</div>`
+const colors = (k) =>
+  '<div class="colors">' +
+  palette
+    .map((c) => `<button data-act="paint:${k}:${c}" title="${c}" style="background:${c}"></button>`)
+    .join('') +
+  '</div>'
+const toggle = (k, n, i, v) =>
+  `<button role="switch" aria-checked="${v}" data-act="switch:${k}" class="switch">${icon(i, 17)}${n}<span class="grow"></span><b></b></button>`
+export const presets = [
+  ['custom', '自定义'],
+  ['1600x1000', '宽屏  16∶10'],
+  ['1920x1080', '高清  16∶9'],
+  ['1280x960', '标准  4∶3'],
+  ['1080x1080', '正方形  1∶1'],
+  ['1080x1920', '竖屏  9∶16'],
+  ['794x1123', 'A4  竖向'],
+  ['1123x794', 'A4  横向'],
+]
+export function inspector(d, b, list, ratio) {
+  if (!list.length)
+    return (
+      section(
+        '画布尺寸',
+        dropdown('preset', b.w + 'x' + b.h, presets) +
+          row(field('w', '宽', b.w, 64), field('h', '高', b.h, 64)),
+        btn('swap', 'ArrowRightLeft', '交换宽高', '', '', 16),
+      ) +
+      section('画布背景', color('bg', b.bg, false) + colors('bg')) +
+      section(
+        '辅助设置',
+        toggle('snap', '智能吸附', 'Magnet', d.snap) +
+          toggle('guides', '对齐参考线', 'ScanLine', d.guides) +
+          toggle('grid', '显示网格', 'Grid2x2', d.grid),
+      )
+    )
+  const n = units(list).length,
+    a = list.at(-1),
+    single = list.length === 1,
+    same = list.every((o) => o.type === a.type)
+  const group = n === 1 && a.groups.length
+  const head = single
+    ? toolName(a.type)
+    : group
+      ? '组合 · ' + list.length + ' 个对象'
+      : '已选择 ' + n + ' 项'
+  let s = section(
+    head,
+    (single
+      ? row(field('x', 'X', a.x, -1e7, 1e7), field('y', 'Y', a.y, -1e7, 1e7)) +
+        row(
+          field('w', '宽', a.w, 0.01, 1e7),
+          btn('ratio', ratio ? 'Link2' : 'Unlink2', '锁定宽高比', ratio ? 'active' : '', '', 15),
+          field('h', '高', a.h, 0.01, 1e7),
+        )
+      : '') +
+      row(
+        single ? field('angle', '旋转 °', a.angle, -360, 360) : '',
+        field('opacity', '不透明 %', a.opacity, 0, 100),
+      ),
+    btn('lock', 'LockKeyhole', '锁定') + btn('delete', 'Trash2', '删除'),
+  )
+  if (same && a.type === 'text') {
+    const fonts = [
+      '微软雅黑',
+      '宋体',
+      '黑体',
+      '楷体',
+      '等线',
+      'Arial',
+      'Segoe UI',
+      'Georgia',
+      'Times New Roman',
+      'Consolas',
+    ]
+    if (!fonts.includes(a.font)) fonts.push(a.font)
+    s += section(
+      '文本',
+      dropdown('font', a.font, fonts) +
+        row(field('size', '字号', a.size, 1, 2000), field('leading', '行距', a.leading, 0.5, 5, 0.1)) +
+        row(
+          field('spacing', '字距', a.spacing, 0, 200),
+          ...['bold', 'italic', 'underline'].map((v, i) =>
+            btn(
+              'toggle:' + v,
+              ['Bold', 'Italic', 'Underline'][i],
+              ['加粗', '斜体', '下划线'][i],
+              a[v] ? 'active' : '',
+            ),
+          ),
+        ) +
+        row(
+          color('fill', a.fill, false),
+          ...['left', 'center', 'right'].map((v, i) =>
+            btn(
+              'justify:' + v,
+              ['AlignLeft', 'AlignCenter', 'AlignRight'][i],
+              ['左对齐', '居中', '右对齐'][i],
+              a.align === v ? 'active' : '',
+            ),
+          ),
+        ) +
+        colors('fill'),
+      single ? btn('edit', 'FilePenLine', '编辑文字', '', '', 16) : '',
+    )
+  }
+  if (same && meta(a.type)?.params.length)
+    s += section(
+      '形状参数',
+      meta(a.type)
+        .params.map((p) => row(field(p.key, p.label, a[p.key] ?? p.default, p.min, p.max, p.step)))
+        .join(''),
+    )
+  if (list.some((o) => meta(o.type) && !lineType(o.type)))
+    s += section(
+      '填充',
+      color('fill', list.find((o) => meta(o.type) && !lineType(o.type)).fill) + colors('fill'),
+    )
+  const stroke = list.find((o) => o.type !== 'text')
+  if (stroke)
+    s += section(
+      lineType(stroke.type) || stroke.type === 'pen' ? '线条' : '边框',
+      color('stroke', stroke.stroke, !lineType(stroke.type) && stroke.type !== 'pen') +
+        row(
+          field('sw', '粗细', stroke.sw, 0, 500),
+          same && ['pen', 'image'].includes(a.type)
+            ? ''
+            : dropdown('dash', stroke.dash, [
+                ['solid', '实线'],
+                ['dash', '虚线'],
+                ['dot', '点线'],
+              ]),
+        ) +
+        colors('stroke'),
+    )
+  if (single && a.type === 'image')
+    s += section('图片', btn('replace', 'Replace', '替换图片', 'outline', '替换图片'))
+  s += section(
+    '排列',
+    row(
+      ...['front', 'up', 'down', 'back'].map((v, i) =>
+        btn(
+          v,
+          ['BringToFront', 'ArrowUp', 'ArrowDown', 'SendToBack'][i],
+          ['置于顶层', '上移一层', '下移一层', '置于底层'][i],
+          'expand',
+        ),
+      ),
+    ) +
+      row(
+        ...['left', 'cx', 'right', 'top', 'cy', 'bottom'].map((v, i) =>
+          btn(
+            'align:' + v,
+            [
+              'AlignStartVertical',
+              'AlignCenterVertical',
+              'AlignEndVertical',
+              'AlignStartHorizontal',
+              'AlignCenterHorizontal',
+              'AlignEndHorizontal',
+            ][i],
+            ['左对齐', '水平居中', '右对齐', '顶对齐', '垂直居中', '底对齐'][i],
+            'expand',
+          ),
+        ),
+      ) +
+      (n >= 2
+        ? row(
+            btn(
+              'align:distX',
+              'AlignHorizontalDistributeCenter',
+              '至少选中三项',
+              'outline',
+              '水平分布',
+              15,
+              n < 3,
+            ),
+            btn(
+              'align:distY',
+              'AlignVerticalDistributeCenter',
+              '至少选中三项',
+              'outline',
+              '垂直分布',
+              15,
+              n < 3,
+            ),
+          )
+        : '') +
+      (single && !group
+        ? ''
+        : row(
+            group
+              ? btn('ungroup', 'Ungroup', '取消组合', 'outline', '取消组合')
+              : btn('group', 'Group', '组合', 'outline', '组合'),
+          )),
+    n === 1 ? '<small>相对画布</small>' : '<small>相对选区</small>',
+  )
+  return s
+}

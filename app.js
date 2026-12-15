@@ -1,0 +1,1618 @@
+import logo from './logo.svg'
+import { esc, icon, btn, shell, inspector, tools, toolName } from './ui'
+import {
+  uid,
+  clamp,
+  round,
+  make,
+  blank,
+  initial,
+  decode,
+  images,
+  render,
+  center,
+  rotate,
+  box,
+  bounds,
+  hit,
+  unit,
+  units,
+  cloneList,
+  lineType,
+  meta,
+  font,
+  fitText,
+} from './model'
+import { snapMove, resize, rotateItems, align } from './geometry'
+import { shapes } from './shapes'
+import { exportImage, validateSize } from './export'
+import { validate } from './validate'
+
+const $ = (s) => document.querySelector(s)
+document.body.innerHTML = shell(logo)
+const surface = $('#surface'),
+  ctx = surface.getContext('2d'),
+  stage = $('main'),
+  panel = $('#panel'),
+  menu = $('#menu'),
+  dialog = $('dialog')
+const web = window.chrome?.webview
+let d,
+  b,
+  sel = [],
+  tool = 'select',
+  layers = false,
+  ratio = false,
+  drag,
+  edit,
+  space = false,
+  clipboard = [],
+  replaceId,
+  contextTab
+let z = 1,
+  ox = 0,
+  oy = 0,
+  W = 0,
+  H = 0,
+  guides = [],
+  hover = null,
+  handles = [],
+  toastTimer,
+  saveTimer,
+  db,
+  revision = 0
+let past = [],
+  future = [],
+  current = '',
+  manualRevision
+let preserveInspector = false
+const penStyle = {}
+const cacheAssets = () => {
+  // Only retain bitmaps reachable from the document, object clipboard or undo history.
+  const keep = new Set(clipboard.map((o) => o.src))
+  for (const item of [...past, current, ...future]) {
+    for (const m of item.matchAll(/"src":"([0-9a-f-]+|poster)"/gi)) keep.add(m[1])
+  }
+  for (const id of Object.keys(d.assets))
+    if (!keep.has(id)) {
+      images.delete(id)
+      delete d.assets[id]
+    }
+}
+const selected = () => b.objects.filter((o) => sel.includes(unit(o)) && !o.locked && !o.hidden)
+const choose = (list) => {
+  sel = [...new Set(list.map(unit))]
+}
+const frame = (list) => (list.length === 1 ? list[0] : box(list))
+function toast(t) {
+  $('#toast').textContent = t
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => ($('#toast').textContent = ''), 2700)
+}
+function status(s, ic = 'CheckCheck') {
+  $('#saved').innerHTML = icon(ic, 16) + esc(s)
+}
+function setDirty(v) {
+  web?.postMessage(v ? 'dirty' : 'clean')
+}
+function snapshot() {
+  return JSON.stringify({ ...d, assets: undefined })
+}
+function project() {
+  const assets = {}
+  for (const board of d.boards)
+    for (const o of board.objects) if (o.type === 'image') assets[o.src] = d.assets[o.src]
+  return { ...d, assets }
+}
+function saveLocal() {
+  if (drag) {
+    saveTimer = setTimeout(saveLocal, 500)
+    return
+  }
+  if (!db) {
+    status('请手动保存', 'Save')
+    return
+  }
+  const rev = revision
+  try {
+    const tx = db.transaction('draft', 'readwrite')
+    tx.objectStore('draft').put(project(), 'doc')
+    tx.oncomplete = () => {
+      if (rev === revision) status('已自动保存')
+    }
+    tx.onabort = () => status('自动保存失败', 'Save')
+  } catch {
+    status('请手动保存', 'Save')
+  }
+}
+function persist(changed = true) {
+  if (changed) {
+    revision++
+    setDirty(true)
+  }
+  status('保存中…', 'HardDrive')
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(saveLocal, 350)
+}
+function history(state) {
+  const list = state === 'undo' ? past : future,
+    other = list === past ? future : past
+  if (!list.length) return
+  other.push(snapshot())
+  const old = JSON.parse(list.pop())
+  d = { ...old, assets: d.assets }
+  b = d.boards.find((v) => v.id === d.active)
+  choose([])
+  current = snapshot()
+  persist()
+  refresh()
+}
+function commit() {
+  const next = snapshot()
+  if (next !== current) {
+    past.push(current)
+    future = []
+    let bytes = 0
+    for (let i = past.length - 1; i >= 0; i--) {
+      bytes += past[i].length
+      if (past.length - i > 80 || (bytes > 12000000 && i < past.length - 1)) {
+        past.splice(0, i + 1)
+        break
+      }
+    }
+    current = next
+    if (Object.keys(d.assets).length > Object.keys(project().assets).length) cacheAssets()
+    persist()
+  }
+  refresh()
+}
+function replace(list) {
+  const m = new Map(list.map((o) => [o.id, o]))
+  b.objects = b.objects.map((o) => m.get(o.id) || o)
+}
+async function loadDoc(doc) {
+  const decoded = new Map()
+  for (const [k, url] of Object.entries(doc.assets)) {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    if (img.naturalWidth * img.naturalHeight > 64000000) throw Error('图片超过 6400 万像素')
+    decoded.set(k, img)
+  }
+  images.clear()
+  decoded.forEach((v, k) => images.set(k, v))
+  d = doc
+  b = d.boards.find((v) => v.id === d.active)
+  past = []
+  future = []
+  clipboard = []
+  sel = []
+  layers = false
+  tool = 'select'
+  current = snapshot()
+  revision++
+  setDirty(false)
+  refresh()
+}
+async function init() {
+  let draft
+  try {
+    db = await new Promise((ok, fail) => {
+      const r = indexedDB.open('qinghui', 1)
+      r.onupgradeneeded = () => r.result.createObjectStore('draft')
+      r.onsuccess = () => ok(r.result)
+      r.onerror = fail
+    })
+    draft = await new Promise((ok, fail) => {
+      const r = db.transaction('draft').objectStore('draft').get('doc')
+      r.onsuccess = () => ok(r.result)
+      r.onerror = fail
+    })
+    if (draft) {
+      await loadDoc(validate(draft))
+      status('已自动保存')
+      return
+    }
+  } catch {
+    toast(draft ? '本机草稿无法打开' : '本机自动保存不可用，请手动保存')
+  }
+  await loadDoc(initial())
+  if (db && !draft) saveLocal()
+  else status('请手动保存', 'Save')
+}
+function toolbar() {
+  const t = meta(tool) && !lineType(tool) ? 'shapes' : tool
+  document
+    .querySelectorAll('nav .tool')
+    .forEach((e) => e.classList.toggle('active', e.dataset.act === 'tool:' + t))
+  $('#hint').textContent = ['select', 'hand'].includes(tool)
+    ? ''
+    : toolName(tool) + ' · ' + (tool === 'pen' ? '拖动画线，Esc 退出' : '单击插入或拖动绘制，Esc 取消')
+  $('[data-act=undo]').disabled = !past.length
+  $('[data-act=redo]').disabled = !future.length
+}
+function sidebar() {
+  $('[data-act=props]').classList.toggle('active', !layers)
+  $('[data-act=layers]').classList.toggle('active', layers)
+  if (!layers) {
+    const list = selected()
+    const markup = inspector(d, b, list, ratio)
+    // A change event on blur precedes the next control's click. Keep that node alive.
+    if (preserveInspector && list.length === preserveInspector.count) {
+      const updated = document.createElement('div')
+      updated.innerHTML = markup
+      for (const input of panel.querySelectorAll('input,select')) {
+        const key = Object.keys(input.dataset)[0]
+        const match = updated.querySelector('[data-' + key + '="' + input.dataset[key] + '"]')
+        if (match) input.value = match.value
+        if (match && key === 'color') input.parentNode.style.backgroundColor = match.value
+      }
+      return
+    }
+    panel.innerHTML = markup
+    return
+  }
+  panel.innerHTML =
+    units(b.objects)
+      .reverse()
+      .map((list) => {
+        const a = list[0],
+          id = unit(a)
+        const label = list.length > 1 ? '组合 · ' + list.length : a.name || a.text || toolName(a.type)
+        return (
+          '<div data-layer="' +
+          id +
+          '" class="layer ' +
+          (sel.includes(id) ? 'chosen' : '') +
+          (a.hidden || a.locked ? ' muted' : '') +
+          '">' +
+          icon(
+            list.length > 1 ? 'Group' : { text: 'Type', image: 'Image', pen: 'Pencil' }[a.type] || a.type,
+            17,
+          ) +
+          '<span>' +
+          esc(label) +
+          '</span>' +
+          btn('hide:' + id, a.hidden ? 'EyeOff' : 'Eye', a.hidden ? '显示' : '隐藏', '', '', 15) +
+          btn(
+            'freeze:' + id,
+            a.locked ? 'LockKeyhole' : 'LockKeyholeOpen',
+            a.locked ? '解锁' : '锁定',
+            '',
+            '',
+            15,
+          ) +
+          '</div>'
+        )
+      })
+      .join('') || '<div class="empty">当前画布没有对象</div>'
+}
+function tabs() {
+  $('#doc').textContent = d.name
+  document.title = d.name + ' - 轻绘'
+  const tabs = $('#tabs')
+  const markup = d.boards
+    .map((v) =>
+      btn(
+        'tab:' + v.id,
+        'Frame',
+        v.name,
+        v === b ? 'active' : '',
+        '<span>' +
+          esc(v.name) +
+          '</span>' +
+          (v === b ? '<span class="dots" data-act="tabMenu">' + icon('Ellipsis', 15) + '</span>' : ''),
+        15,
+      ),
+    )
+    .join('')
+  if (tabs.dataset.value === markup) return
+  tabs.dataset.value = markup
+  tabs.innerHTML = markup
+  tabs.querySelector('.active').scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+function refresh() {
+  toolbar()
+  tabs()
+  sidebar()
+  draw()
+}
+function zoom(v, x = W / 2, y = H / 2) {
+  if (!v) {
+    b.zoom = b.ox = b.oy = 0
+  } else {
+    v = clamp(v, 0.01, 10)
+    b.ox = x - W / 2 - ((x - W / 2 - b.ox) * v) / z
+    b.oy = y - H / 2 - ((y - H / 2 - b.oy) * v) / z
+    b.zoom = v
+  }
+  draw()
+  current = snapshot()
+  persist(false)
+}
+function draw() {
+  if (!b) return
+  W = stage.clientWidth
+  H = stage.clientHeight
+  const dp = window.devicePixelRatio || 1
+  if (surface.width !== Math.round(W * dp) || surface.height !== Math.round(H * dp)) {
+    surface.width = Math.round(W * dp)
+    surface.height = Math.round(H * dp)
+  }
+  const pad = W < 750 ? 25 : Math.min(W * 0.057, 72)
+  z = b.zoom || Math.max(0.002, Math.min((W - pad * 2) / b.w, (H - 96) / b.h, 2))
+  ox = (W - b.w * z) / 2 + b.ox
+  oy = (H - b.h * z) / 2 + b.oy
+  Object.assign($('#paper').style, {
+    left: ox + 'px',
+    top: oy + 'px',
+    width: b.w * z + 'px',
+    height: b.h * z + 'px',
+    background: b.bg,
+  })
+  $('#percent').innerHTML = Math.round(z * 100) + '% ' + icon('ChevronDown', 13)
+  ctx.setTransform(dp, 0, 0, dp, 0, 0)
+  ctx.clearRect(0, 0, W, H)
+  ctx.translate(ox, oy)
+  ctx.scale(z, z)
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(0, 0, b.w, b.h)
+  ctx.clip()
+  render(ctx, b, edit?.id)
+  if (d.grid) {
+    const step = 20 * Math.max(1, Math.ceil(0.4 / z))
+    ctx.beginPath()
+    for (let x = step; x < b.w; x += step) {
+      ctx.moveTo(x, 0)
+      ctx.lineTo(x, b.h)
+    }
+    for (let y = step; y < b.h; y += step) {
+      ctx.moveTo(0, y)
+      ctx.lineTo(b.w, y)
+    }
+    ctx.strokeStyle = '#536e9a30'
+    ctx.lineWidth = 1 / z
+    ctx.stroke()
+  }
+  ctx.restore()
+  handles = []
+  if (oy >= 32 && !b.zoom) {
+    ctx.save()
+    ctx.scale(1 / z, 1 / z)
+    ctx.fillStyle = '#606e83'
+    ctx.font = '12px Segoe UI, Microsoft YaHei, sans-serif'
+    ctx.fillText(b.w + ' × ' + b.h, 0, -11)
+    ctx.restore()
+  }
+  if (edit) {
+    positionEditor()
+    return
+  }
+  const list = selected()
+  if (hover && !drag && tool === 'select' && !list.includes(hover) && b.objects.includes(hover))
+    outline(hover, false)
+  if (list.length && drag?.mode !== 'create') {
+    if (list.length > 1) list.forEach((o) => outline(o, false))
+    outline(frame(list), !drag || ['rotate', 'resize'].includes(drag.mode))
+  }
+  if (drag?.mode === 'marquee') {
+    const r = drag.r
+    ctx.fillStyle = '#3167ee17'
+    ctx.strokeStyle = '#2763ed'
+    ctx.lineWidth = 1 / z
+    ctx.fillRect(r.x, r.y, r.w, r.h)
+    ctx.strokeRect(r.x, r.y, r.w, r.h)
+  }
+  for (const g of guides) {
+    ctx.beginPath()
+    ctx.strokeStyle = '#f51694'
+    ctx.lineWidth = 1.1 / z
+    if (g.axis === 'x') {
+      ctx.moveTo(g.pos, g.from)
+      ctx.lineTo(g.pos, g.to)
+    } else {
+      ctx.moveTo(g.from, g.pos)
+      ctx.lineTo(g.to, g.pos)
+    }
+    ctx.stroke()
+  }
+  surface.style.cursor = cursor()
+}
+function outline(o, full) {
+  const c = center(o),
+    w = o.w,
+    h = o.h
+  ctx.save()
+  ctx.translate(c.x, c.y)
+  ctx.rotate((o.angle * Math.PI) / 180)
+  ctx.translate(-w / 2, -h / 2)
+  ctx.strokeStyle = full ? '#2064fa' : '#216dffb5'
+  ctx.lineWidth = (full ? 1.5 : 1) / z
+  ctx.fillStyle = '#fff'
+  ctx.strokeRect(0, 0, w, h)
+  if (full) {
+    const marks = { nw: [0, 0], ne: [w, 0], se: [w, h], sw: [0, h], rotate: [w / 2, -26 / z] }
+    if (w * z > 52) Object.assign(marks, { n: [w / 2, 0], s: [w / 2, h] })
+    if (h * z > 52) Object.assign(marks, { e: [w, h / 2], w: [0, h / 2] })
+    ctx.beginPath()
+    ctx.moveTo(w / 2, 0)
+    ctx.lineTo(w / 2, -26 / z)
+    ctx.stroke()
+    for (const [k, [x, y]] of Object.entries(marks)) {
+      if (lineType(o.type) && !(o.flipY ? ['ne', 'sw', 'rotate'] : ['nw', 'se', 'rotate']).includes(k))
+        continue
+      handles.push({ k, ...rotate({ x: o.x + x, y: o.y + y }, c, o.angle) })
+      ctx.beginPath()
+      if (k === 'rotate' || lineType(o.type)) ctx.arc(x, y, 4.7 / z, 0, 2 * Math.PI)
+      else ctx.rect(x - 3.7 / z, y - 3.7 / z, 7.4 / z, 7.4 / z)
+      ctx.fill()
+      ctx.stroke()
+    }
+  }
+  ctx.restore()
+}
+function cursor(handle) {
+  if (drag?.mode === 'pan') return 'grabbing'
+  if (space || tool === 'hand') return 'grab'
+  if (tool !== 'select') return tool === 'text' ? 'text' : 'crosshair'
+  if (handle) return handle === 'rotate' ? 'grab' : handle + '-resize'
+  return hover ? 'move' : 'default'
+}
+function pos(e) {
+  const rect = surface.getBoundingClientRect()
+  return { x: (e.clientX - rect.left - ox) / z, y: (e.clientY - rect.top - oy) / z }
+}
+const at = (p) => b.objects.findLast((o) => hit(o, p, z))
+const knob = (p) => handles.find((h) => Math.hypot(p.x - h.x, p.y - h.y) * z <= 7)?.k
+function selectTool(t) {
+  tool = t
+  hover = null
+  toolbar()
+  draw()
+}
+function editor(o) {
+  edit = { id: o.id, o }
+  const el = document.createElement('textarea')
+  el.id = 'editor'
+  el.spellcheck = false
+  el.value = o.text
+  el.maxLength = 1000000
+  el.setAttribute('aria-label', '编辑文字')
+  stage.append(el)
+  el.oninput = () => {
+    setDirty(true)
+    positionEditor()
+    // Keep an in-progress draft even when the user has not left the text box yet.
+    o.text = el.value
+    persist(false)
+  }
+  el.onkeydown = (e) => {
+    if (e.isComposing) return
+    if (e.key === 'Escape' || (e.key === 'Enter' && e.ctrlKey)) {
+      e.preventDefault()
+      el.blur()
+    }
+    if (e.ctrlKey && e.key.toLowerCase() === 's') {
+      e.preventDefault()
+      el.blur()
+      act('save')
+    }
+  }
+  el.onblur = () => {
+    o.text = el.value
+    el.remove()
+    edit = null
+    if (!o.text.trim()) {
+      b.objects = b.objects.filter((a) => a !== o)
+      sel = []
+    } else fitText(o)
+    commit()
+    persist(false)
+  }
+  draw()
+  el.focus({ preventScroll: true })
+  el.select()
+}
+function positionEditor() {
+  const o = edit.o,
+    el = $('#editor')
+  Object.assign(el.style, {
+    left: ox + (o.x + o.w / 2) * z + 'px',
+    top: oy + (o.y + o.h / 2) * z + 'px',
+    font: font(o),
+    lineHeight: String(o.leading),
+    letterSpacing: o.spacing + 'px',
+    color: o.fill,
+    textAlign: o.align,
+    width: o.w + 'px',
+    height: o.h + 'px',
+    transform:
+      'scale(' + z + ') rotate(' + o.angle + 'deg) translate(' + -o.w / 2 + 'px,' + -o.h / 2 + 'px)',
+  })
+  el.style.height = Math.max(o.h, el.scrollHeight) + 'px'
+}
+function rectangle(a, p) {
+  return { x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w: Math.abs(p.x - a.x), h: Math.abs(p.y - a.y) }
+}
+function targetList() {
+  return [
+    { x: 0, y: 0, w: b.w, h: b.h },
+    ...units(b.objects.filter((o) => !o.hidden && !sel.includes(unit(o)))).map(box),
+  ]
+}
+surface.onpointerdown = (e) => {
+  if (drag || !b || e.button === 2) return
+  if (edit) $('#editor').blur()
+  surface.focus({ preventScroll: true })
+  const p = pos(e),
+    k = knob(p)
+  const state = { p, sx: e.clientX, sy: e.clientY, id: e.pointerId, moved: false }
+  surface.setPointerCapture(e.pointerId)
+  if (tool === 'hand' || space || e.button === 1) {
+    drag = { ...state, mode: 'pan', x: b.ox, y: b.oy }
+  } else if (tool !== 'select') {
+    if (p.x < 0 || p.y < 0 || p.x > b.w || p.y > b.h) return
+    const o = make(tool, p.x, p.y, 0.01, 0.01)
+    if (tool === 'pen')
+      Object.assign(o, penStyle, {
+        points: [
+          [0, 0],
+          [0.001, 0.001],
+        ],
+      })
+    b.objects.push(o)
+    choose([o])
+    layers = false
+    panel.scrollTop = 0
+    drag = { ...state, mode: 'create', o, points: [p] }
+  } else if (k) {
+    const list = selected(),
+      c = center(frame(list))
+    drag = {
+      ...state,
+      mode: k === 'rotate' ? 'rotate' : 'resize',
+      k,
+      list,
+      c,
+      angle: Math.atan2(p.y - c.y, p.x - c.x),
+    }
+  } else {
+    let o = at(p)
+    const add = e.shiftKey || e.ctrlKey
+    if (o) {
+      const id = unit(o)
+      if (add && sel.includes(id)) {
+        sel = sel.filter((a) => a !== id)
+        sidebar()
+        draw()
+        return
+      }
+      if (!sel.includes(id)) {
+        sel = add ? [...sel, id] : [id]
+        ratio = o.type === 'image'
+        panel.scrollTop = 0
+      }
+      const list = selected()
+      drag = { ...state, mode: 'move', list, r: box(list), targets: targetList(), single: add ? null : id }
+    } else {
+      if (!add) sel = []
+      drag = { ...state, mode: 'marquee', r: rectangle(p, p), sel: [...sel] }
+    }
+    sidebar()
+  }
+  draw()
+}
+surface.onpointermove = (e) => {
+  if (!b) return
+  let p = pos(e)
+  if (!drag) {
+    const old = hover
+    hover = at(p)
+    if (old !== hover) draw()
+    surface.style.cursor = cursor(knob(p))
+    return
+  }
+  if (drag.id !== e.pointerId) return
+  const { mode, p: start, list, o, k, c } = drag
+  let dx = e.clientX - drag.sx,
+    dy = e.clientY - drag.sy
+  if (!drag.moved && Math.hypot(dx, dy) < 2) return
+  drag.moved = true
+  if (mode === 'pan') {
+    b.ox = drag.x + dx
+    b.oy = drag.y + dy
+  } else if (mode === 'create') {
+    if (tool === 'pen') {
+      const points = drag.points
+      points.push(p)
+      const x = Math.min(o.x, p.x),
+        y = Math.min(o.y, p.y)
+      o.w = Math.max(0.01, Math.max(o.x + o.w, p.x) - x)
+      o.h = Math.max(0.01, Math.max(o.y + o.h, p.y) - y)
+      o.x = x
+      o.y = y
+      o.points = points.map((t) => [clamp((t.x - x) / o.w, 0, 1), clamp((t.y - y) / o.h, 0, 1)])
+    } else {
+      if (e.shiftKey) {
+        if (lineType(tool)) {
+          const a = (Math.round((Math.atan2(dy, dx) * 4) / Math.PI) * Math.PI) / 4
+          p = {
+            x: start.x + (Math.cos(a) * Math.hypot(dx, dy)) / z,
+            y: start.y + (Math.sin(a) * Math.hypot(dx, dy)) / z,
+          }
+        } else {
+          const a = Math.max(Math.abs(dx), Math.abs(dy)) / z
+          p = { x: start.x + (dx < 0 ? -a : a), y: start.y + (dy < 0 ? -a : a) }
+        }
+      }
+      Object.assign(o, rectangle(start, p))
+      o.w = Math.max(o.w, 0.01)
+      o.h = Math.max(o.h, 0.01)
+      if (lineType(tool)) {
+        o.flipX = p.x < start.x
+        o.flipY = o.flipX !== p.y < start.y
+      }
+    }
+  } else if (mode === 'move') {
+    dx /= z
+    dy /= z
+    const r = drag.r
+    const snap = snapMove(
+      { ...r, x: r.x + dx, y: r.y + dy },
+      drag.targets,
+      z,
+      d.guides && !e.altKey,
+      d.snap && !e.altKey,
+    )
+    guides = snap.lines
+    dx += snap.dx
+    dy += snap.dy
+    if (e.shiftKey) {
+      if (Math.abs(dx) > Math.abs(dy)) dy = 0
+      else dx = 0
+    }
+    replace(list.map((o) => ({ ...o, x: o.x + dx, y: o.y + dy })))
+  } else if (mode === 'resize') replace(resize(list, k, p, e.shiftKey || (ratio && list.length === 1)))
+  else if (mode === 'rotate') {
+    const delta = ((Math.atan2(p.y - c.y, p.x - c.x) - drag.angle) * 180) / Math.PI
+    replace(rotateItems(list, e.shiftKey ? Math.round(delta / 15) * 15 : delta))
+  } else {
+    const r = (drag.r = rectangle(start, p))
+    sel = [
+      ...new Set([
+        ...drag.sel,
+        ...b.objects
+          .filter((o) => {
+            const a = bounds(o)
+            return (
+              !o.locked &&
+              !o.hidden &&
+              a.x <= r.x + r.w &&
+              a.x + a.w >= r.x &&
+              a.y <= r.y + r.h &&
+              a.y + a.h >= r.y
+            )
+          })
+          .map(unit),
+      ]),
+    ]
+  }
+  draw()
+}
+surface.onpointerleave = () => {
+  hover = null
+  if (!drag) draw()
+}
+surface.onpointerup = (e) => {
+  if (!drag || drag.id !== e.pointerId) return
+  const { mode, moved, o, single } = drag
+  drag = null
+  guides = []
+  if (mode === 'create') {
+    if (!moved && tool !== 'pen') {
+      const dims =
+        tool === 'text'
+          ? [330, 58]
+          : lineType(tool)
+            ? [210, 0.01]
+            : ['ellipse', 'star', 'polygon', 'heart', 'ring'].includes(tool)
+              ? [168, 168]
+              : [215, 140]
+      o.w = Math.min(dims[0], b.w)
+      o.h = Math.min(dims[1], b.h)
+      if (tool !== 'text') {
+        o.x -= o.w / 2
+        o.y -= o.h / 2
+      }
+      o.x = clamp(o.x, 0, b.w - o.w)
+      o.y = clamp(o.y, 0, b.h - o.h)
+    }
+    if (tool === 'text') {
+      o.w = Math.max(68, o.w)
+      o.h = Math.max(55, o.h)
+      tool = 'select'
+      toolbar()
+      sidebar()
+      editor(o)
+      return
+    }
+    if (tool !== 'pen') tool = 'select'
+    commit()
+  } else if (mode === 'pan') {
+    current = snapshot()
+    persist(false)
+    draw()
+  } else if (mode === 'marquee' || !moved) {
+    if (single) sel = [single]
+    sidebar()
+    draw()
+  } else commit()
+}
+function abort() {
+  if (drag) {
+    const { mode, list, x, y, o } = drag
+    if (list) replace(list)
+    if (mode === 'pan') {
+      b.ox = x
+      b.oy = y
+    }
+    if (o) b.objects = b.objects.filter((a) => a !== o)
+    drag = null
+    guides = []
+  }
+  sel = []
+  selectTool('select')
+  sidebar()
+}
+surface.onpointercancel = abort
+surface.ondblclick = (e) => {
+  const o = at(pos(e))
+  if (o?.type === 'text' && !edit) editor(o)
+}
+surface.onwheel = (e) => {
+  e.preventDefault()
+  if (drag || edit) return
+  const r = stage.getBoundingClientRect()
+  if (e.ctrlKey || e.metaKey) zoom(z * Math.exp(-e.deltaY * 0.002), e.clientX - r.left, e.clientY - r.top)
+  else {
+    b.ox -= e.shiftKey ? e.deltaY : e.deltaX
+    b.oy -= e.shiftKey ? 0 : e.deltaY
+    draw()
+    current = snapshot()
+    persist(false)
+  }
+}
+new ResizeObserver(draw).observe(stage)
+// Project files, imports and dialogs
+function download(blob, name) {
+  const a = document.createElement('a')
+  a.download = name.replace(/[\\/:*?"<>|]/g, '_')
+  a.href = URL.createObjectURL(blob)
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 90000)
+}
+web?.addEventListener('message', ({ data }) => {
+  if (data.startsWith('saved:')) {
+    if (data.endsWith('.qinghui') && manualRevision === revision) setDirty(false)
+    toast('已保存 ' + data.slice(6))
+  } else if (data.startsWith('failed:')) toast('保存失败，请检查目标文件夹')
+})
+function modal(title, body, ok, fn) {
+  dialog.innerHTML =
+    '<form><h2>' +
+    esc(title) +
+    '</h2>' +
+    body +
+    '<div class="actions">' +
+    (fn ? btn('cancel', '', '取消', '', '取消') : '') +
+    '<button class="primary">' +
+    ok +
+    '</button></div></form>'
+  dialog.showModal()
+  dialog.querySelector('form').onsubmit = (e) => {
+    e.preventDefault()
+    if (fn?.() !== false) dialog.close()
+  }
+}
+function confirmAction(body, ok, fn) {
+  modal('轻绘', '<p>' + body + '</p>', ok, fn)
+}
+function rename(obj) {
+  modal(
+    obj === d ? '重命名工程' : '重命名画布',
+    '<input type="text" id="newName" maxlength="80" required value="' + esc(obj.name) + '">',
+    '确定',
+    () => {
+      const name = $('#newName').value.trim()
+      if (!name) return false
+      obj.name = name
+      commit()
+    },
+  )
+  $('#newName').select()
+}
+function help() {
+  modal(
+    '快捷键与操作',
+    '<div class="keys">' +
+      [
+        ['选择 / 抓手', 'V / H'],
+        ['矩形 / 椭圆 / 文本', 'R / O / T'],
+        ['图片 / 画笔 / 直线 / 箭头', 'I / P / L / A'],
+        ['多选', 'Shift + 单击 或 框选'],
+        ['保持比例 / 限制方向', 'Shift + 拖动'],
+        ['临时关闭吸附', 'Alt + 拖动'],
+        ['移动 1 / 10 / 0.1 像素', '方向键 / Shift / Alt'],
+        ['平移 / 缩放', '空格 + 拖动 / Ctrl + 滚轮'],
+        ['适应窗口 / 收起侧栏', 'Ctrl + 0 / Tab'],
+        ['编辑文字 / 完成', '双击 / Ctrl + Enter'],
+        ['组合 / 取消组合', 'Ctrl + G / Ctrl + Shift + G'],
+        ['上移 / 下移一层', 'Ctrl + ] / ['],
+        ['置顶 / 置底', 'Ctrl + Shift + ] / ['],
+        ['复制一份 / 全选', 'Ctrl + D / Ctrl + A'],
+        ['撤销 / 重做', 'Ctrl + Z / Ctrl + Y'],
+        ['打开 / 保存工程副本', 'Ctrl + O / Ctrl + S'],
+        ['导出当前画布', 'Ctrl + E'],
+      ]
+        .map(([n, k]) => '<div><span>' + k + '</span>' + n + '</div>')
+        .join('') +
+      '</div><p>可直接粘贴截图，或将图片拖入画布。右键标签页可管理画布。自动保存仅保留本机最近一次工作，请及时保存工程副本。</p>',
+    '知道了',
+  )
+}
+function exportDialog() {
+  modal(
+    '导出当前画布',
+    '<p>' +
+      esc(b.name) +
+      '　' +
+      b.w +
+      ' × ' +
+      b.h +
+      ' px</p><label class="row">文件格式<select id="format"><option value="png">PNG 图片</option><option value="jpg">JPG 图片</option><option value="pdf">PDF 文档</option></select></label><label class="row">导出比例<select id="scale">' +
+      [0.1, 0.25, 0.5, 1, 2, 3, 4]
+        .map((n) => '<option ' + (n === 1 ? 'selected' : '') + ' value="' + n + '">' + n + '×</option>')
+        .join('') +
+      '</select></label><label id="alphaLabel"><input type="checkbox" id="alpha"> 透明背景</label><p id="dimension"></p>',
+    '导出',
+    () => {
+      const format = $('#format').value,
+        scale = Number($('#scale').value),
+        name = b.name
+      if (validateSize(b, scale)) return false
+      exportImage(b, format, scale, $('#alpha').checked, render)
+        .then((blob) => download(blob, name + '.' + format))
+        .catch((e) => toast(e.message))
+    },
+  )
+  const update = () => {
+    const format = $('#format').value,
+      scale = Number($('#scale').value)
+    $('#alphaLabel').hidden = format !== 'png'
+    const error = validateSize(b, scale)
+    $('#dimension').textContent =
+      error ||
+      '输出 ' +
+        Math.round(b.w * scale) +
+        ' × ' +
+        Math.round(b.h * scale) +
+        ' px' +
+        (format === 'pdf' ? ' · 单页位图 PDF' : '')
+    $('dialog .primary').disabled = !!error
+  }
+  $('#format').onchange = $('#scale').onchange = update
+  update()
+}
+function readImage(file) {
+  return new Promise((ok, fail) => {
+    const reader = new FileReader()
+    reader.onload = () => ok(reader.result)
+    reader.onerror = fail
+    reader.readAsDataURL(file)
+  })
+}
+async function importFiles(files, p, replaceId) {
+  const board = b,
+    list = []
+  for (const file of files) {
+    if (!/^image\/(png|jpeg|webp|bmp)$/.test(file.type)) {
+      toast('请选择 PNG、JPG、WebP 或 BMP 图片')
+      continue
+    }
+    try {
+      const src = uid(),
+        url = await readImage(file),
+        img = await decode(src, url)
+      if (board !== b) return
+      d.assets[src] = url
+      const old = b.objects.find((o) => o.id === replaceId)
+      if (old) {
+        old.src = src
+        old.name = file.name
+        commit()
+        return
+      }
+      const s = Math.min(1, (b.w * 0.85) / img.width, (b.h * 0.85) / img.height),
+        w = img.width * s,
+        h = img.height * s
+      const x = clamp((p?.x ?? b.w / 2) - w / 2 + list.length * 20, 0, b.w - w),
+        y = clamp((p?.y ?? b.h / 2) - h / 2 + list.length * 20, 0, b.h - h)
+      list.push(make('image', x, y, w, h, { src, name: file.name }))
+    } catch {
+      toast('图片无法读取，请检查格式与尺寸')
+    }
+  }
+  if (list.length) {
+    b.objects.push(...list)
+    choose(list)
+    ratio = true
+    layers = false
+    tool = 'select'
+    commit()
+  }
+}
+$('#picture').onchange = (e) => {
+  importFiles([...e.target.files], null, replaceId)
+  e.target.value = ''
+}
+$('#file').onchange = async (e) => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (!file) return
+  try {
+    const doc = validate(JSON.parse(await file.text()))
+    confirmAction(
+      '打开「' + esc(doc.name) + '」将替换本机当前草稿。请先保存需要保留的工程。',
+      '打开',
+      async () => {
+        try {
+          await loadDoc(doc)
+          persist(false)
+        } catch {
+          toast('图片解码失败，保留当前工程')
+        }
+      },
+    )
+  } catch {
+    toast('无法打开文件，请选择有效的 .qinghui 工程')
+  }
+}
+stage.ondragover = (e) => e.preventDefault()
+stage.ondrop = (e) => {
+  e.preventDefault()
+  if (!edit) importFiles([...e.dataTransfer.files], pos(e))
+}
+function inputActive() {
+  return dialog.open || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
+}
+function copySelection(cut = false) {
+  const list = selected()
+  if (!list.length) return
+  clipboard = structuredClone(list)
+  if (cut) act('delete')
+}
+document.addEventListener('copy', (e) => {
+  if (inputActive() || !selected().length) return
+  e.preventDefault()
+  copySelection()
+  e.clipboardData.setData('text/plain', clipboard.map((o) => o.text || toolName(o.type)).join('\n'))
+  e.clipboardData.setData('application/x-qinghui', 'objects')
+})
+document.addEventListener('cut', (e) => {
+  if (inputActive() || !selected().length) return
+  e.preventDefault()
+  copySelection(true)
+  e.clipboardData.setData('text/plain', '轻绘对象')
+  e.clipboardData.setData('application/x-qinghui', 'objects')
+})
+document.addEventListener('paste', (e) => {
+  if (inputActive() || !b) return
+  const files = [...e.clipboardData.files],
+    text = e.clipboardData.getData('text/plain')
+  if (files.length) importFiles(files)
+  else if (e.clipboardData.getData('application/x-qinghui') && clipboard.length) act('paste')
+  else if (text) {
+    const o = make('text', b.w * 0.1, b.h * 0.1, b.w * 0.8, 56, { text: text.slice(0, 1000000) })
+    fitText(o)
+    b.objects.push(o)
+    choose([o])
+    tool = 'select'
+    commit()
+  } else if (clipboard.length) act('paste')
+})
+function switchBoard(board, change = false) {
+  d.active = board.id
+  b = board
+  sel = []
+  hover = null
+  tool = 'select'
+  layers = false
+  panel.scrollTop = 0
+  if (change) commit()
+  else {
+    current = snapshot()
+    persist(false)
+    refresh()
+  }
+}
+function reorder(direction) {
+  const list = selected(),
+    rest = b.objects.filter((o) => !list.includes(o))
+  if (direction === 'front') b.objects = rest.concat(list)
+  else if (direction === 'back') b.objects = list.concat(rest)
+  else {
+    const u = units(b.objects),
+      up = direction === 'up'
+    if (!up) u.reverse()
+    for (let i = u.length - 2; i >= 0; i--)
+      if (list.includes(u[i][0]) && !list.includes(u[i + 1][0])) [u[i], u[i + 1]] = [u[i + 1], u[i]]
+    b.objects = (up ? u : u.reverse()).flat()
+  }
+}
+function setProp(key, value, live = false) {
+  const list = selected()
+  if (!list.length) {
+    if (key === 'preset') {
+      if (value === 'custom') {
+        panel.querySelector('input').select()
+        return
+      }
+      ;[b.w, b.h] = value.split('x').map(Number)
+    } else if (['w', 'h', 'bg'].includes(key)) b[key] = value
+    if (key !== 'bg') b.zoom = b.ox = b.oy = 0
+  } else
+    for (const o of list) {
+      if (
+        key === 'fill' &&
+        (lineType(o.type) ||
+          ['image', 'pen'].includes(o.type) ||
+          (o.type === 'text' && (value === 'none' || list.some((a) => a.type !== 'text'))))
+      )
+        continue
+      if (['stroke', 'sw', 'dash'].includes(key) && o.type === 'text') continue
+      if (key === 'stroke' && value === 'none' && (lineType(o.type) || o.type === 'pen')) continue
+      if (key === 'sw' && (lineType(o.type) || o.type === 'pen')) value = Math.max(1, value)
+      if (key === 'stroke' && value !== 'none' && !o.sw) o.sw = 2
+      if (key === 'sw' && value > 0 && o.stroke === 'none') o.stroke = '#192737'
+      if (ratio && list.length === 1 && ['w', 'h'].includes(key)) {
+        const other = key === 'w' ? 'h' : 'w'
+        o[other] = clamp((o[other] * value) / o[key], 0.01, 1e7)
+      }
+      if (o.type === 'pen' && ['stroke', 'sw', 'opacity'].includes(key)) penStyle[key] = value
+      o[key] = value
+      fitText(o)
+    }
+  if (live) draw()
+  else commit()
+}
+panel.oninput = (e) => {
+  const input = e.target
+  if (input.dataset.color) {
+    input.parentNode.style.background = input.value
+    setProp(input.dataset.color, input.value, true)
+  }
+}
+panel.onchange = (e) => {
+  const input = e.target,
+    key = input.dataset.prop || input.dataset.color || input.dataset.hex
+  if (!key) return
+  let value = input.value
+  if (input.type === 'number') {
+    if (value === '') {
+      sidebar()
+      return
+    }
+    value = clamp(Number(value), +input.min, +input.max)
+    if (['sides', 'points', 'heads'].includes(key) || (!selected().length && ['w', 'h'].includes(key)))
+      value = Math.round(value)
+  }
+  if (input.dataset.hex) {
+    value = value.replace(/^#/, '')
+    if (/^[a-f0-9]{3}$/i.test(value)) value = [...value].map((c) => c + c).join('')
+    if (!/^[a-f0-9]{6}$/i.test(value)) {
+      sidebar()
+      return
+    }
+    value = '#' + value
+  }
+  setProp(key, value)
+}
+panel.onkeydown = (e) => {
+  if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.target.blur()
+  if (e.key === 'Tab') {
+    preserveInspector = { count: selected().length }
+    setTimeout(() => (preserveInspector = false), 0)
+  }
+}
+function popup(content, anchor, x, y) {
+  menu.innerHTML = content
+  menu.hidden = false
+  if (anchor) {
+    const r = anchor.getBoundingClientRect(),
+      side = anchor.closest('nav')
+    x = side ? r.right + 12 : r.left
+    y = side ? r.top : r.bottom + 6
+    if (!side && r.bottom > innerHeight / 2) y = r.top - menu.offsetHeight - 6
+  }
+  menu.style.left = clamp(x, 6, innerWidth - menu.offsetWidth - 6) + 'px'
+  menu.style.top = clamp(y, 6, innerHeight - menu.offsetHeight - 6) + 'px'
+}
+function items(list) {
+  return list
+    .map((v) =>
+      v
+        ? btn(v[0], v[1], v[2], '', esc(v[2]) + (v[3] ? '<small>' + v[3] + '</small>' : ''), 16, v[4])
+        : '<hr>',
+    )
+    .join('')
+}
+const fileItems = [
+  ['new', 'FilePlus2', '新建工程'],
+  ['open', 'FolderOpen', '打开工程', 'Ctrl+O'],
+  ['save', 'Save', '保存工程副本', 'Ctrl+S'],
+  ['renameDoc', 'FilePenLine', '重命名工程'],
+  null,
+  ['add', 'Plus', '新建画布', 'Ctrl+T'],
+  ['sample', 'LayoutTemplate', '插入示例画布'],
+  ['export', 'Download', '导出当前画布', 'Ctrl+E'],
+  null,
+  ['help', 'Keyboard', '快捷键与操作', '?'],
+]
+function tabMenu(id, el, x, y) {
+  contextTab = d.boards.find((a) => a.id === id)
+  popup(
+    items([
+      ['renameTab', 'FilePenLine', '重命名画布'],
+      ['cloneTab', 'Files', '复制画布'],
+      ['add', 'Plus', '新建画布'],
+      null,
+      ['removeTab', 'Trash2', '删除画布', '', d.boards.length === 1],
+    ]),
+    el,
+    x,
+    y,
+  )
+}
+function contextMenu(e) {
+  e.preventDefault()
+  const el = e.target.closest('[data-act^="tab:"]')
+  if (el) {
+    tabMenu(el.dataset.act.split(':')[1], null, e.clientX, e.clientY)
+    return
+  }
+  if (e.target !== surface) return
+  const o = at(pos(e))
+  if (o && !sel.includes(unit(o))) choose([o])
+  if (!o) sel = []
+  sidebar()
+  draw()
+  const list = selected(),
+    n = units(list).length
+  const actions = n
+    ? [
+        ['cut', 'Scissors', '剪切', 'Ctrl+X'],
+        ['copy', 'Copy', '复制', 'Ctrl+C'],
+        ['duplicate', 'CopyPlus', '创建副本', 'Ctrl+D'],
+        null,
+        ...(n > 1
+          ? [['group', 'Group', '组合', 'Ctrl+G']]
+          : o?.groups.length
+            ? [['ungroup', 'Ungroup', '取消组合', 'Ctrl+Shift+G']]
+            : []),
+        ['front', 'BringToFront', '置于顶层'],
+        ['up', 'ArrowUp', '上移一层'],
+        ['down', 'ArrowDown', '下移一层'],
+        ['back', 'SendToBack', '置于底层'],
+        null,
+        ['lock', 'LockKeyhole', '锁定'],
+        ['delete', 'Trash2', '删除', 'Del'],
+      ]
+    : [
+        ['paste', 'Clipboard', '粘贴对象', 'Ctrl+V', !clipboard.length],
+        ['all', 'SquareDashed', '全选', 'Ctrl+A'],
+        ['fit', 'Maximize', '适应窗口', 'Ctrl+0'],
+        ['add', 'Plus', '新建画布'],
+      ]
+  popup(items(actions), null, e.clientX, e.clientY)
+}
+document.addEventListener('contextmenu', (e) => {
+  if (!inputActive()) contextMenu(e)
+})
+document.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (!menu.contains(e.target)) menu.hidden = true
+    if (panel.contains(e.target) && (edit || panel.contains(document.activeElement))) {
+      preserveInspector = { count: selected().length }
+      setTimeout(() => (preserveInspector = false), 0)
+    }
+  },
+  true,
+)
+window.onblur = () => {
+  space = false
+  menu.hidden = true
+}
+window.onresize = () => (menu.hidden = true)
+function act(action, el) {
+  preserveInspector = false
+  if (!b || drag) return
+  const [cmd, arg, val] = action.split(':'),
+    list = selected(),
+    a = list[0]
+  const group = arg ? b.objects.filter((o) => unit(o) === arg) : []
+  switch (cmd) {
+    case 'cancel':
+      dialog.close()
+      return
+    case 'file':
+      popup(items(fileItems), el)
+      return
+    case 'help':
+      help()
+      return
+    case 'renameDoc':
+      rename(d)
+      return
+    case 'new':
+      confirmAction('新建工程将替换当前草稿。请先保存需要保留的工程。', '新建', async () => {
+        const t = blank()
+        await loadDoc({ ...d, name: '未命名工程', active: t.id, boards: [t], assets: {} })
+        persist(false)
+      })
+      return
+    case 'open':
+      $('#file').click()
+      return
+    case 'save': {
+      try {
+        const doc = project()
+        validate(doc)
+        manualRevision = revision
+        download(new Blob([JSON.stringify(doc)], { type: 'application/octet-stream' }), d.name + '.qinghui')
+        if (!web) setDirty(false)
+      } catch (e) {
+        toast(e.message)
+      }
+      return
+    }
+    case 'export':
+      exportDialog()
+      return
+    case 'sample': {
+      const ex = initial(),
+        sample = ex.boards[0],
+        key = uid()
+      d.assets[key] = ex.assets.poster
+      sample.objects[0].src = key
+      decode(key, d.assets[key]).then(() => {
+        d.boards.push(sample)
+        switchBoard(sample, true)
+      })
+      return
+    }
+    case 'undo':
+    case 'redo':
+      history(cmd)
+      return
+    case 'props':
+    case 'layers':
+      layers = cmd === 'layers'
+      panel.scrollTop = 0
+      sidebar()
+      return
+    case 'tab':
+      switchBoard(d.boards.find((v) => v.id === arg))
+      return
+    case 'tabMenu':
+      tabMenu(b.id, el)
+      return
+    case 'renameTab':
+      rename(contextTab)
+      return
+    case 'cloneTab': {
+      const t = {
+        ...contextTab,
+        id: uid(),
+        name: contextTab.name + ' 副本',
+        objects: cloneList(contextTab.objects),
+      }
+      d.boards.splice(d.boards.indexOf(contextTab) + 1, 0, t)
+      switchBoard(t, true)
+      return
+    }
+    case 'removeTab': {
+      if (d.boards.length === 1) return
+      const i = d.boards.indexOf(contextTab)
+      d.boards.splice(i, 1)
+      switchBoard(contextTab === b ? d.boards[Math.min(i, d.boards.length - 1)] : b, true)
+      toast('画布已删除，可按 Ctrl+Z 撤销')
+      return
+    }
+    case 'add': {
+      let i = d.boards.length + 1
+      while (d.boards.some((v) => v.name === '画布 ' + i)) i++
+      const t = blank('画布 ' + i, b.w, b.h)
+      d.boards.push(t)
+      switchBoard(t, true)
+      return
+    }
+    case 'fit':
+      zoom(0)
+      return
+    case 'plus':
+      zoom(z * 1.2)
+      return
+    case 'minus':
+      zoom(z / 1.2)
+      return
+    case 'zoom':
+      zoom(Number(arg))
+      return
+    case 'zoomMenu':
+      popup(
+        items([
+          ['fit', 'Maximize', '适应窗口'],
+          ...[0.25, 0.5, 0.75, 1, 1.5, 2, 4].map((n) => ['zoom:' + n, '', n * 100 + '%']),
+        ]),
+        el,
+      )
+      return
+    case 'focus': {
+      const hidden = document.body.classList.toggle('focus')
+      const button = $('[data-act=focus]')
+      button.title = hidden ? '展开属性栏  Tab' : '收起属性栏  Tab'
+      button.innerHTML = icon(hidden ? 'PanelRightOpen' : 'PanelRightClose')
+      return
+    }
+    case 'tool':
+      if (arg === 'shapes') {
+        popup(
+          '<strong>插入形状</strong><div class="shapegrid">' +
+            shapes.map((s) => btn('tool:' + s.type, s.type, s.name, '', '', 24)).join('') +
+            '</div>',
+          el,
+        )
+        return
+      }
+      if (arg === 'image') {
+        replaceId = null
+        $('#picture').multiple = true
+        $('#picture').click()
+        return
+      }
+      if (arg !== 'select' && arg !== 'hand') {
+        sel = []
+        sidebar()
+        ratio = false
+      }
+      selectTool(arg)
+      return
+    case 'edit':
+      if (a?.type === 'text') editor(a)
+      return
+    case 'replace':
+      replaceId = a.id
+      $('#picture').multiple = false
+      $('#picture').click()
+      return
+    case 'switch':
+      d[arg] = !d[arg]
+      break
+    case 'swap':
+      ;[b.w, b.h] = [b.h, b.w]
+      b.zoom = b.ox = b.oy = 0
+      break
+    case 'ratio':
+      ratio = !ratio
+      sidebar()
+      return
+    case 'paint':
+      setProp(arg, val)
+      return
+    case 'none':
+      setProp(arg, 'none')
+      return
+    case 'picker':
+      if (window.EyeDropper)
+        new EyeDropper()
+          .open()
+          .then((v) => setProp(arg, v.sRGBHex))
+          .catch(() => {})
+      else panel.querySelector('[data-color="' + arg + '"]').click()
+      return
+    case 'toggle':
+      setProp(arg, !a[arg])
+      return
+    case 'justify':
+      setProp('align', arg)
+      return
+    case 'align':
+      replace(align(list, arg, b))
+      break
+    case 'all':
+      choose(b.objects.filter((o) => !o.hidden && !o.locked))
+      tool = 'select'
+      refresh()
+      return
+    case 'copy':
+    case 'cut':
+      copySelection(cmd === 'cut')
+      return
+    case 'duplicate':
+    case 'paste': {
+      const src = cmd === 'paste' ? clipboard : list
+      if (!src.length) return
+      const copy = cloneList(src, 20)
+      const r = box(copy)
+      // Copying from a much larger canvas should still leave the selection reachable.
+      if (r.x > b.w || r.y > b.h || r.x + r.w < 0 || r.y + r.h < 0)
+        for (const o of copy) {
+          o.x += (b.w - r.w) / 2 - r.x
+          o.y += (b.h - r.h) / 2 - r.y
+        }
+      b.objects.push(...copy)
+      choose(copy)
+      tool = 'select'
+      if (cmd === 'paste') clipboard = structuredClone(copy)
+      break
+    }
+    case 'delete':
+      b.objects = b.objects.filter((o) => !list.includes(o))
+      sel = []
+      hover = null
+      break
+    case 'group': {
+      if (units(list).length < 2) return
+      const id = uid(),
+        top = b.objects.indexOf(list.at(-1))
+      b.objects = b.objects
+        .slice(0, top)
+        .filter((o) => !list.includes(o))
+        .concat(list, b.objects.slice(top + 1))
+      list.forEach((o) => o.groups.unshift(id))
+      sel = [id]
+      break
+    }
+    case 'ungroup':
+      list.forEach((o) => o.groups.shift())
+      choose(list)
+      break
+    case 'down':
+    case 'up':
+    case 'front':
+    case 'back':
+      reorder(cmd)
+      break
+    case 'lock':
+      list.forEach((o) => (o.locked = true))
+      sel = []
+      toast('已锁定，可在图层面板解锁')
+      break
+    case 'hide':
+    case 'freeze': {
+      const key = cmd === 'hide' ? 'hidden' : 'locked',
+        value = !group[0][key]
+      group.forEach((o) => (o[key] = value))
+      sel = sel.filter((id) => id !== arg)
+      break
+    }
+    default:
+      return
+  }
+  commit()
+}
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]')
+  if (menu.contains(e.target)) menu.hidden = true
+  if (el) {
+    act(el.dataset.act, el)
+    return
+  }
+  const layer = e.target.closest('[data-layer]')
+  if (layer) {
+    const id = layer.dataset.layer,
+      o = b.objects.find((a) => unit(a) === id)
+    if (o.locked || o.hidden) {
+      toast(o.locked ? '请先解锁对象' : '请先显示对象')
+      return
+    }
+    sel = e.ctrlKey || e.shiftKey ? (sel.includes(id) ? sel.filter((k) => k !== id) : [...sel, id]) : [id]
+    ratio = o.type === 'image'
+    tool = 'select'
+    refresh()
+  }
+})
+$('#tabs').onwheel = (e) => {
+  $('#tabs').scrollLeft += e.deltaY
+}
+$('#tabs').ondblclick = (e) => {
+  if (e.target.closest('[data-act^="tab:"]')) rename(b)
+}
+window.addEventListener('keydown', (e) => {
+  if (!b || inputActive() || e.isComposing || e.target.matches?.('input,textarea,select')) return
+  const k = e.key.toLowerCase(),
+    ctrl = e.ctrlKey || e.metaKey
+  if (k === 'escape') {
+    if (!menu.hidden) menu.hidden = true
+    else abort()
+    return
+  }
+  if (drag) return
+  let command
+  if (ctrl) {
+    command = {
+      z: e.shiftKey ? 'redo' : 'undo',
+      y: 'redo',
+      s: 'save',
+      o: 'open',
+      e: 'export',
+      g: e.shiftKey ? 'ungroup' : 'group',
+      d: 'duplicate',
+      a: 'all',
+      t: 'add',
+      0: 'fit',
+      '+': 'plus',
+      '=': 'plus',
+      '-': 'minus',
+      '[': 'down',
+      ']': 'up',
+      '{': 'back',
+      '}': 'front',
+    }[k]
+    if (e.code === 'BracketLeft') command = e.shiftKey ? 'back' : 'down'
+    if (e.code === 'BracketRight') command = e.shiftKey ? 'front' : 'up'
+  } else if (k === ' ') {
+    space = true
+    surface.style.cursor = 'grab'
+    e.preventDefault()
+    return
+  } else if (/^arrow/.test(k)) {
+    const delta = e.altKey ? 0.1 : e.shiftKey ? 10 : 1
+    const list = selected()
+    if (!list.length) return
+    e.preventDefault()
+    list.forEach((o) => {
+      if (k === 'arrowleft') o.x -= delta
+      if (k === 'arrowright') o.x += delta
+      if (k === 'arrowup') o.y -= delta
+      if (k === 'arrowdown') o.y += delta
+    })
+    commit()
+    return
+  } else if (!e.altKey) {
+    command = {
+      delete: 'delete',
+      backspace: 'delete',
+      tab: 'focus',
+      '?': 'help',
+      f1: 'help',
+      r: 'tool:rect',
+      o: 'tool:ellipse',
+      enter: 'edit',
+    }[k]
+    const t = tools.find((a) => a?.[3] === e.key.toUpperCase())
+    if (t && !command) command = 'tool:' + t[0]
+  }
+  if (command) {
+    e.preventDefault()
+    menu.hidden = true
+    act(command)
+  }
+})
+window.addEventListener('keyup', (e) => {
+  if (e.key === ' ') {
+    space = false
+    surface.style.cursor = cursor()
+  }
+})
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && b && !drag) {
+    clearTimeout(saveTimer)
+    saveLocal()
+  }
+})
+init()
