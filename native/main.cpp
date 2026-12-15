@@ -215,6 +215,7 @@ static HRESULT beginSave(ICoreWebView2DownloadStartingEventArgs *args, wstring &
     CoTaskMemFree(proposed);
     wstring path;
     CHECK(chooseFile(name, path));
+    name = PathFindFileNameW(path.c_str());
     CHECK(args->put_ResultFilePath(path.c_str()));
     ComPtr<ICoreWebView2DownloadOperation> op;
     CHECK(args->get_DownloadOperation(&op));

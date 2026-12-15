@@ -1,10 +1,17 @@
 import fs from 'node:fs'
-import { build } from 'esbuild'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+// Windows builds keep the npm tree out of the synced project directory.
+const deps = path.resolve(process.env.QINGHUI_DEPS || '.')
+const require = createRequire(path.join(deps, 'package.json'))
+const { build } = require('esbuild')
+const lucide = path.dirname(require.resolve('lucide/package.json'))
 const read = (f) => fs.readFileSync(f, 'utf8')
 const {
   outputFiles: [{ text }],
 } = await build({
   entryPoints: ['app.js'],
+  alias: { lucide },
   bundle: true,
   write: false,
   minify: true,
@@ -17,7 +24,7 @@ fs.writeFileSync(
   '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>轻绘</title><style>' +
     read('style.css') +
     '</style><body><!--' +
-    read('node_modules/lucide/LICENSE') +
+    read(path.join(lucide, 'LICENSE')) +
     '--><script>' +
     text.replace(/<\/script/gi, '<\\/script') +
     '</script></body></html>',

@@ -481,22 +481,16 @@ function editor(o) {
   el.setAttribute('aria-label', '编辑文字')
   stage.append(el)
   el.oninput = () => {
-    setDirty(true)
     positionEditor()
     // Keep an in-progress draft even when the user has not left the text box yet.
     o.text = el.value
-    persist(false)
+    persist()
   }
   el.onkeydown = (e) => {
     if (e.isComposing) return
     if (e.key === 'Escape' || (e.key === 'Enter' && e.ctrlKey)) {
       e.preventDefault()
       el.blur()
-    }
-    if (e.ctrlKey && e.key.toLowerCase() === 's') {
-      e.preventDefault()
-      el.blur()
-      act('save')
     }
   }
   el.onblur = () => {
@@ -796,7 +790,7 @@ function download(blob, name) {
 }
 web?.addEventListener('message', ({ data }) => {
   if (data.startsWith('saved:')) {
-    if (data.endsWith('.qinghui') && manualRevision === revision) setDirty(false)
+    if (data.toLowerCase().endsWith('.qinghui') && manualRevision === revision) setDirty(false)
     toast('已保存 ' + data.slice(6))
   } else if (data.startsWith('failed:')) toast('保存失败，请检查目标文件夹')
 })
@@ -1533,9 +1527,18 @@ $('#tabs').ondblclick = (e) => {
   if (e.target.closest('[data-act^="tab:"]')) rename(b)
 }
 window.addEventListener('keydown', (e) => {
-  if (!b || inputActive() || e.isComposing || e.target.matches?.('input,textarea,select')) return
+  if (!b || dialog.open || e.isComposing) return
   const k = e.key.toLowerCase(),
     ctrl = e.ctrlKey || e.metaKey
+  if (inputActive() || e.target.matches?.('input,textarea,select')) {
+    if (ctrl && !e.altKey && (k === 's' || k === 'e')) {
+      e.preventDefault()
+      // Blur commits the current property or text before capturing the document.
+      document.activeElement.blur()
+      act(k === 's' ? 'save' : 'export')
+    }
+    return
+  }
   if (k === 'escape') {
     if (!menu.hidden) menu.hidden = true
     else abort()

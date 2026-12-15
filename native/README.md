@@ -4,6 +4,20 @@
 
 首次启动会把随 EXE 打包的微软加载器写入 `%LOCALAPPDATA%\QingHui`。每次启动都会核对加载器与内嵌文件是否一致。WebView2 用户资料、缓存和本机草稿保存在同一目录的 `WebView2` 子目录中。移动到其他电脑之前，请手动保存并复制 `.qinghui` 工程。彻底清理本机数据时，先备份工程，再关闭所有轻绘窗口并删除上述目录。
 
+## 在 Windows 11 x64 上构建
+
+先确保命令行能调用 Python 3（`py -3` 或 `python`）。在项目根目录运行 `.\build.bat`，也可以在允许执行脚本的 PowerShell 里运行 `.\build.ps1`。批处理使用 Windows 自带的 PowerShell 5.1，不修改系统执行策略。路径可以包含中文和空格。
+
+1. 首次构建从 Node.js 官网、w64devkit 的 GitHub Releases 和微软 NuGet 下载 Node.js 24.24.0（含 npm）、w64devkit 2.12.1（MinGW-w64 x64）和 Microsoft.Web.WebView2 1.0.2903.40。脚本先核对固定的 SHA-256，再用 Windows 自带的 tar 解包。
+2. npm 根据 `package-lock.json` 安装 esbuild 和 Lucide。前端依赖、编译工具和临时文件放在 `%LOCALAPPDATA%\QingHui-build`，避免 OneDrive 同步大量小文件。可用 `.\build.bat -Cache D:\QingHui-build` 指定其他缓存目录。工具和依赖齐备后，同一版本可离线重建。
+3. `build.js` 将脚本、样式和海报打包到 `dist\index.html`。windres 和 g++ 将页面、图标、清单、许可证及微软加载器嵌入宿主，静态链接 C++ 运行库。`native/verify.py` 校验通过后才复制到 `dist\QingHui.exe`。若提示文件占用，先关闭对应的轻绘窗口。
+
+### 测试
+
+安装 `playwright Pillow PyMuPDF` 后执行 `.\build.bat -Test` 可在发布 EXE 前依次运行 `tests/text.py`、`tests/shapes.py`、`tests/files.py`。测试访问的是本地拦截的页面，浏览器使用独立配置。可通过环境变量 `CHROMIUM` 指定浏览器可执行文件。未指定时优先查找 PATH 上的 Chromium 和 Windows 的 Edge，也可用 `py -3 -m playwright install chromium` 准备 Playwright 自带的 Chromium。
+
+Windows 上的剪贴板测试默认在页面内传递数据。仅在允许覆盖系统剪贴板时才设置 `QINGHUI_SYSTEM_CLIPBOARD=1`。测试不会操作 Windows 文件对话框。手工复测 EXE 时可在启动它的终端为 `WEBVIEW2_USER_DATA_FOLDER` 指定独立的空目录，避免覆盖日常草稿。请先退出其他轻绘实例。
+
 ## 在 Linux 上交叉编译
 
 在项目根目录运行。依赖 Node.js、npm、MinGW-w64 的 x64 C++ 编译器和 windres、curl、unzip、sha256sum、Python 3。Debian 软件包名为 `g++-mingw-w64-x86-64-posix` 和 `binutils-mingw-w64-x86-64`。
@@ -17,11 +31,11 @@ python3 native/verify.py
 
 宿主脚本依次接受 HTML 输入、EXE 输出、ICO 图标三个可选路径。默认使用 `dist/index.html`、`dist/QingHui.exe`、`icon.ico`。首次构建会从官方 NuGet 下载 Microsoft.Web.WebView2 1.0.2903.40，核对 SHA-256 后缓存到 `~/.cache/qinghui-sdk`。微软许可证见 `WebView2-LICENSE.txt`，同时嵌入 EXE 资源。
 
-`verify.py` 读取 PE 表，检查架构、图形子系统、导入库、DPI 清单、图标、版本、许可证、加载器哈希和 HTML 内容。每次更新前端后都要重新执行构建与校验。
+`verify.py` 读取 PE 表，检查架构、图形子系统、导入库、DPI 清单、图标、版本、许可证、加载器哈希和 HTML 内容。每次更新前端后都要重新执行构建与校验。安装 Chromium 及上述 Python 测试依赖后可运行 `npm test`。
 
 ## 宿主接口
 
 - 内置 HTML 使用固定来源 `https://qinghui.invalid/`，由进程内的 WebResourceRequested 回调直接提供。其他 HTTP 请求返回 404。跳转、弹窗、浏览器缩放与浏览器快捷键已禁用。
 - 页面可调用 `window.chrome.webview.postMessage('dirty')` 标记未保存，成功保存后发送 `'clean'`。关闭窗口时，宿主会根据该状态提示用户。
-- 页面通过 Blob 下载链接发起保存。宿主在 WebView2 回调之外打开 Windows 文件对话框，支持 qinghui、png、jpg、jpeg、pdf。保存完成、取消或失败时，通过 WebView2 的 message 事件返回 `saved:`、`cancelled:` 或 `failed:` 加建议文件名。
+- 页面通过 Blob 下载链接发起保存。宿主在 WebView2 回调之外打开 Windows 文件对话框，支持 qinghui、png、jpg、jpeg、pdf。保存完成时，通过 WebView2 的 message 事件返回 `saved:` 加用户选定的文件名。取消或失败时返回 `cancelled:` 或 `failed:` 和当时的文件名。
 - 建议发布前在 Windows 11 上复测中文输入与文件名、剪贴板、跨屏 DPI、项目保存和恢复、取消导出以及未保存退出提示。

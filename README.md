@@ -40,4 +40,15 @@
 
 ## 构建与测试
 
-源码包包含脚本、应用图标、海报素材与测试代码。使用 Node.js 22 或更高版本，执行 `npm ci` 和 `npm run build` 生成独立 HTML。Windows 宿主的交叉编译和校验见 [native/README.md](native/README.md)。在装有 Chromium 的 Linux 上安装 Python 依赖 `playwright Pillow PyMuPDF` 后执行 `npm test`，用浏览器测试文本、剪贴板、图形、参考线、图层、工程和导出。测试脚本使用本地响应模拟宿主来源。
+在 Windows 11 x64 上，确保已安装 Python 3，关闭此目录中正在运行的轻绘，双击根目录的 **`build.bat`**。首次构建需要联网下载工具和依赖，后续可复用本机缓存。编译和校验通过后，直接运行 **`dist\QingHui.exe`**。单独分发这个文件即可。`dist\index.html` 是浏览器备用版。
+
+需要完整测试时，在项目根目录打开 PowerShell，首次安装测试依赖后运行带 `-Test` 的构建。
+
+```powershell
+py -3 -m pip install playwright Pillow PyMuPDF
+.\build.bat -Test
+```
+
+脚本使用本机 Edge 做无界面测试，覆盖文字、图形、图层、参考线、键盘操作、工程读写、草稿恢复和图片及 PDF 导出。Windows 下默认模拟剪贴板事件，保留系统剪贴板内容。
+
+单独构建前端可用 Node.js 22 以上版本和 npm 执行 `npm ci`、`npm run build`。Windows 构建缓存、原生校验和 Linux 交叉编译说明见 [native/README.md](native/README.md)。

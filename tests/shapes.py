@@ -1,13 +1,14 @@
 """Exercise the bundled editor with real Chromium pointer and keyboard events.
 
 Run npm run build, then python tests/shapes.py. Requires Playwright for Python
-and either Chromium on PATH or a Playwright-installed Chromium.
+and Edge on Windows, Chromium on PATH or a Playwright-installed Chromium.
 """
 import json
 from pathlib import Path
-from shutil import which
 
 from playwright.sync_api import sync_playwright
+
+from browser import launch
 
 INDEX = Path(__file__).resolve().parents[1] / "dist" / "index.html"
 URL = "https://qinghui.invalid/"
@@ -193,7 +194,7 @@ def exercise(page):
 
 if __name__ == "__main__":
     with sync_playwright() as playwright:
-        chromium = playwright.chromium.launch(executable_path=which("chromium"))
+        chromium = launch(playwright)
         try:
             exercise(chromium.new_page(viewport={"width": 1440, "height": 900}))
             print("Passed shape, pointer, alignment, grouping and layer tests")

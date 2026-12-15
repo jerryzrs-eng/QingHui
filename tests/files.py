@@ -1,17 +1,17 @@
 """Offline integration tests for the built app.
 Run npm run build, then python tests/files.py with Python packages playwright,
-Pillow, PyMuPDF and either Chromium on PATH or playwright install chromium.
+Pillow, PyMuPDF and Edge on Windows, Chromium on PATH or Playwright Chromium.
 """
 import base64
 import io
 import json
 from pathlib import Path
-import shutil
 
-import fitz
+import pymupdf
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
+from browser import launch
 
 URL = "https://qinghui.invalid/"
 APP = Path(__file__).resolve().parents[1] / "dist" / "index.html"
@@ -105,7 +105,7 @@ def run(page):
     for fmt, scale in [("png", 0.5), ("jpg", 2), ("pdf", 1)]:
         data = export(fmt, scale)
         if fmt == "pdf":
-            with fitz.open(stream=data, filetype="pdf") as pdf:
+            with pymupdf.open(stream=data, filetype="pdf") as pdf:
                 assert len(pdf) == 1
                 assert tuple(pdf[0].rect) == (0, 0, 1200, 750)
                 pix = pdf[0].get_pixmap(dpi=96)
@@ -139,6 +139,23 @@ def run(page):
     expect(tabs).to_have_count(2)
     act("add", "footer").click()
     expect(tabs).to_have_count(3)
+
+    # Pending inspector edits must reach the project and export before blur.
+    width = page.locator('[data-prop="w"]')
+    width.fill("1200")
+    expect(width).to_be_focused()
+    name, data = download(lambda: page.keyboard.press("Control+s"))
+    assert name == "测试工程.qinghui"
+    assert json.loads(data)["boards"][-1]["w"] == 1200
+    height = page.locator('[data-prop="h"]')
+    height.fill("750")
+    expect(height).to_be_focused()
+    page.keyboard.press("Control+e")
+    expect(page.locator("#dimension")).to_contain_text("1200 × 750")
+    name, data = download(submit)
+    assert name.endswith(".png") and Image.open(io.BytesIO(data)).size == (1200, 750)
+    print("PASS Ctrl+S and Ctrl+E commit focused canvas size edits")
+
     page.locator('[data-prop="w"]').fill("20000")
     page.keyboard.press("Enter")
     act("export", "header").click()
@@ -210,7 +227,7 @@ def run(page):
 
 if __name__ == "__main__":
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=shutil.which("chromium"))
+        browser = launch(p)
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         errors = []
         page.on("pageerror", lambda error: errors.append(error.stack))
