@@ -80,6 +80,7 @@ const all = originals.concat(presets)
 export const shapes = categories.flatMap((name) => all.filter((s) => s.category === name))
 
 export const catalog = new Map(shapes.map((s) => [s.type, s]))
+export const lineType = (type) => catalog.get(type)?.category === '线条与连接符'
 const tau = Math.PI * 2
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n))
 
@@ -344,10 +345,10 @@ function geometry(o) {
   return { path }
 }
 
-export function shapePath(o) {
+export function shapePath(o, includeDetails = true) {
   const { path, head, lines } = geometry(o)
   if (head) path.addPath(head)
-  if (lines) path.addPath(lines)
+  if (includeDetails && lines) path.addPath(lines)
   return path
 }
 
@@ -355,7 +356,7 @@ export function shapePath(o) {
 export function hitShape(ctx, o, x, y) {
   const { path, head, lines } = geometry(o)
   return !!(
-    (o.fill !== 'none' && catalog.get(o.type)?.category !== '线条与连接符' && ctx.isPointInPath(path, x, y)) ||
+    (o.fill !== 'none' && !lineType(o.type) && ctx.isPointInPath(path, x, y)) ||
     (head && ctx.isPointInPath(head, x, y)) ||
     ctx.isPointInStroke(path, x, y) ||
     (lines && ctx.isPointInStroke(lines, x, y))
@@ -365,7 +366,7 @@ export function hitShape(ctx, o, x, y) {
 export function drawShape(ctx, o) {
   const { path, head, lines } = geometry(o)
   ctx.save()
-  if (catalog.get(o.type)?.category !== '线条与连接符' && o.fill && o.fill !== 'none') {
+  if (!lineType(o.type) && o.fill && o.fill !== 'none') {
     ctx.fillStyle = o.fill
     ctx.fill(path)
   }

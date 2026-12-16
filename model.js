@@ -1,10 +1,10 @@
 import poster from './poster.webp'
-import { catalog, drawShape, hitShape } from './shapes'
+import { catalog, drawShape, hitShape, lineType } from './shapes.js'
+export { lineType }
 export const uid = () => crypto.randomUUID()
 export const clamp = (n, min, max) => Math.max(min, Math.min(n, max))
 export const round = (n) => Math.round(n * 100) / 100
 export const meta = (t) => catalog.get(t)
-export const lineType = (t) => t === 'line' || t === 'arrow' || meta(t)?.category === '线条与连接符'
 export function make(type, x, y, w, h, props = {}) {
   const base = {
     id: uid(),
@@ -255,15 +255,23 @@ export function units(list) {
   return [...m.values()]
 }
 export function cloneList(list, delta = 0) {
-  const ids = new Map()
-  return structuredClone(list).map((o) => ({
-    ...o,
-    id: uid(),
-    groups: o.groups.map((g) => {
+  // Targets may appear after their connectors in the layer order.
+  const ids = new Map(list.map((o) => [o.id, uid()]))
+  const copy = structuredClone(list)
+  for (const o of copy) {
+    o.id = ids.get(o.id)
+    o.groups = o.groups.map((g) => {
       if (!ids.has(g)) ids.set(g, uid())
       return ids.get(g)
-    }),
-    x: o.x + delta,
-    y: o.y + delta,
-  }))
+    })
+    for (const key of ['startLink', 'endLink']) {
+      const link = o[key]
+      if (!link) continue
+      if (ids.has(link.id)) o[key] = { ...link, id: ids.get(link.id) }
+      else delete o[key]
+    }
+    o.x += delta
+    o.y += delta
+  }
+  return copy
 }

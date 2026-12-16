@@ -115,7 +115,7 @@ def exercise(page):
     request_exit()
     request_exit()
     expect(prompt).to_have_count(1)
-    expect(prompt.locator("button")).to_have_text(["取消", "不保存退出"])
+    expect(prompt.locator("button")).to_have_text(["返回", "不保存退出"])
     expect(prompt.locator("button").first).to_be_focused()
     key("Enter")
     closed("exit-cancelled")

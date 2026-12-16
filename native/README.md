@@ -14,7 +14,7 @@
 
 ### 测试
 
-安装 `playwright Pillow PyMuPDF` 后执行 `.\build.bat -Test` 可在发布 EXE 前依次运行 `tests/text.py`、`tests/shapes.py`、`tests/files.py`、`tests/library.py` 和 `tests/interface.py`。形状库测试会把全部预设逐个插入空白画布，保存、重开并导出透明 PNG。界面测试覆盖文本溢出、组合缩放、标签和退出确认。
+安装 `playwright Pillow PyMuPDF` 后执行 `.\build.bat -Test` 可在发布 EXE 前依次运行 `tests/text.py`、`tests/shapes.py`、`tests/files.py`、`tests/library.py`、`tests/interface.py` 和 `tests/connections.py`。形状库测试会把全部预设逐个插入空白画布，保存、重开并导出透明 PNG。界面测试覆盖文本溢出、组合缩放、标签和退出确认。连接符测试覆盖端点吸附、变换跟随、断开与重接、撤销、复制和工程重开。
 
 测试访问的是本地拦截的页面，浏览器使用独立配置。可通过环境变量 `CHROMIUM` 指定浏览器可执行文件。未指定时优先查找 PATH 上的 Chromium 和 Windows 的 Edge，也可用 `py -3 -m playwright install chromium` 准备 Playwright 自带的 Chromium。
 

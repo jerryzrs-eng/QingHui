@@ -1,6 +1,5 @@
-import { shapes } from './shapes.js'
+import { catalog, lineType } from './shapes.js'
 
-const catalog = new Map(shapes.map((s) => [s.type, s.params]))
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i
 function check(ok, message = '项目数据不完整或格式有误') {
   if (!ok) throw new Error(message)
@@ -105,9 +104,15 @@ function readObject(o, assets) {
     })
   } else {
     check(catalog.has(o.type), '项目包含不支持的形状')
-    for (const { key, min, max } of catalog.get(o.type)) {
+    for (const { key, min, max } of catalog.get(o.type).params) {
       if (o[key] !== undefined) obj[key] = number(o[key], min, max)
     }
+  }
+  for (const key of ['startLink', 'endLink']) {
+    const link = o[key]
+    if (link === undefined) continue
+    check(lineType(o.type) && record(link), '连接符格式有误')
+    obj[key] = { id: id(link.id), site: choice(link.site, ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw']) }
   }
   return obj
 }
@@ -115,12 +120,19 @@ function readObject(o, assets) {
 function readBoard(b, assets) {
   check(record(b))
   const objects = list(b.objects, 50_000).map((o) => readObject(o, assets))
-  const ids = new Set(objects.map((o) => o.id))
-  check(ids.size === objects.length, '对象标识重复')
+  const byId = new Map(objects.map((o) => [o.id, o]))
+  check(byId.size === objects.length, '对象标识重复')
   check(
-    objects.every((o) => o.groups.every((g) => !ids.has(g))),
+    objects.every((o) => o.groups.every((g) => !byId.has(g))),
     '编组与对象标识冲突',
   )
+  for (const o of objects) {
+    for (const link of [o.startLink, o.endLink]) {
+      if (!link) continue
+      const target = byId.get(link.id)
+      check(target && target.type !== 'pen' && !lineType(target.type), '连接符目标无效')
+    }
+  }
   return {
     id: id(b.id),
     name: string(b.name),

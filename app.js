@@ -23,6 +23,8 @@ import {
   font,
 } from './model'
 import { snapMove, resize, rotateItems, align } from './geometry'
+import { findConnection } from './connectionSites'
+import { handleLink, setEnds, syncConnections, relatedLines, detachStandalone } from './connections'
 import { shapeLibrary } from './library'
 import { exportImage, validateSize } from './export'
 import { validate } from './validate'
@@ -55,6 +57,7 @@ let z = 1,
   H = 0,
   guides = [],
   hover = null,
+  connectionHint = null,
   handles = [],
   toastTimer,
   saveTimer,
@@ -147,6 +150,7 @@ function history(state) {
   refresh()
 }
 function commit() {
+  syncConnections(b)
   const next = snapshot()
   if (next !== current) {
     past.push(current)
@@ -170,6 +174,7 @@ function replace(list) {
   b.objects = b.objects.map((o) => m.get(o.id) || o)
 }
 async function loadDoc(doc) {
+  for (const board of doc.boards) syncConnections(board)
   const decoded = new Map()
   for (const [k, url] of Object.entries(doc.assets)) {
     const img = new Image()
@@ -299,12 +304,14 @@ function tabs() {
   tabs.querySelector('.active').scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 function refresh() {
+  connectionHint = null
   toolbar()
   tabs()
   sidebar()
   draw()
 }
 function zoom(v, x = W / 2, y = H / 2) {
+  connectionHint = null
   if (!v) {
     b.zoom = b.ox = b.oy = 0
   } else {
@@ -405,7 +412,23 @@ function draw() {
     }
     ctx.stroke()
   }
+  if (connectionHint) {
+    for (const p of connectionHint.sites)
+      if (p.site !== connectionHint.point?.site) drawSite(p, false)
+    if (connectionHint.point) drawSite(connectionHint.point, true)
+  }
   surface.style.cursor = cursor()
+}
+function drawSite(p, active) {
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(p.x, p.y, (active ? 5.5 : 4) / z, 0, 2 * Math.PI)
+  ctx.fillStyle = active ? '#00865c' : '#2763ed'
+  ctx.lineWidth = 2 / z
+  ctx.strokeStyle = '#fff'
+  ctx.fill()
+  ctx.stroke()
+  ctx.restore()
 }
 function outline(o, full) {
   const c = center(o),
@@ -431,6 +454,10 @@ function outline(o, full) {
       if (lineType(o.type) && !(o.flipY ? ['ne', 'sw', 'rotate'] : ['nw', 'se', 'rotate']).includes(k))
         continue
       handles.push({ k, ...rotate({ x: o.x + x, y: o.y + y }, c, o.angle) })
+      if (k !== 'rotate' && lineType(o.type) && o[handleLink(o, k)]) {
+        drawSite({ x, y }, true)
+        continue
+      }
       ctx.beginPath()
       if (k === 'rotate' || lineType(o.type)) ctx.arc(x, y, 4.7 / z, 0, 2 * Math.PI)
       else ctx.rect(x - 3.7 / z, y - 3.7 / z, 7.4 / z, 7.4 / z)
@@ -456,6 +483,7 @@ const knob = (p) => handles.find((h) => Math.hypot(p.x - h.x, p.y - h.y) * z <= 
 function selectTool(t) {
   tool = t
   hover = null
+  connectionHint = null
   toolbar()
   draw()
 }
@@ -522,11 +550,20 @@ function positionEditor() {
 function rectangle(a, p) {
   return { x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w: Math.abs(p.x - a.x), h: Math.abs(p.y - a.y) }
 }
-function targetList() {
+function targetList(related) {
+  const omit = new Set(related)
   return [
     { x: 0, y: 0, w: b.w, h: b.h },
-    ...units(b.objects.filter((o) => !o.hidden && !sel.includes(unit(o)))).map(box),
+    ...units(b.objects.filter((o) => !o.hidden && !sel.includes(unit(o)) && !omit.has(o))).map(box),
   ]
+}
+function previewConnection(e, p, other) {
+  connectionHint = d.snap && !e.altKey ? findConnection(b.objects, p, z) : null
+  if (!connectionHint?.point) return
+  const id = connectionHint.target.id, site = connectionHint.point.site
+  // Do not collapse the line by snapping both ends to the very same site.
+  if (id === other?.id && site === other.site) connectionHint.point = null
+  else return { id, site }
 }
 surface.onpointerdown = (e) => {
   if (drag || !b || e.button === 2) return
@@ -535,6 +572,7 @@ surface.onpointerdown = (e) => {
   const p = pos(e),
     k = knob(p)
   const state = { p, sx: e.clientX, sy: e.clientY, id: e.pointerId, moved: false }
+  connectionHint = null
   surface.setPointerCapture(e.pointerId)
   if (tool === 'hand' || space || e.button === 1) {
     drag = { ...state, mode: 'pan', x: b.ox, y: b.oy }
@@ -553,6 +591,10 @@ surface.onpointerdown = (e) => {
     layers = false
     panel.scrollTop = 0
     drag = { ...state, mode: 'create', o, points: [p] }
+    if (lineType(tool)) {
+      drag.startLink = previewConnection(e, p)
+      if (drag.startLink) drag.p = connectionHint.point
+    }
   } else if (k) {
     const list = selected(),
       c = center(frame(list))
@@ -561,6 +603,7 @@ surface.onpointerdown = (e) => {
       mode: k === 'rotate' ? 'rotate' : 'resize',
       k,
       list,
+      related: relatedLines(b.objects, list),
       c,
       angle: Math.atan2(p.y - c.y, p.x - c.x),
     }
@@ -580,8 +623,12 @@ surface.onpointerdown = (e) => {
         ratio = o.type === 'image'
         panel.scrollTop = 0
       }
-      const list = selected()
-      drag = { ...state, mode: 'move', list, r: box(list), targets: targetList(), single: add ? null : id }
+      const list = selected(),
+        related = relatedLines(b.objects, list)
+      drag = {
+        ...state, mode: 'move', list, related, r: box(list),
+        targets: targetList(related), single: add ? null : id,
+      }
     } else {
       if (!add) sel = []
       drag = { ...state, mode: 'marquee', r: rectangle(p, p), sel: [...sel] }
@@ -594,9 +641,15 @@ surface.onpointermove = (e) => {
   if (!b) return
   let p = pos(e)
   if (!drag) {
-    const old = hover
-    hover = at(p)
-    if (old !== hover) draw()
+    const old = hover, previous = connectionHint
+    hover = tool === 'select' ? at(p) : null
+    if (lineType(tool) && !space) previewConnection(e, p)
+    else connectionHint = null
+    if (
+      old !== hover ||
+      previous?.target !== connectionHint?.target ||
+      previous?.point?.site !== connectionHint?.point?.site
+    ) draw()
     surface.style.cursor = cursor(knob(p))
     return
   }
@@ -633,12 +686,16 @@ surface.onpointermove = (e) => {
           p = { x: start.x + (dx < 0 ? -a : a), y: start.y + (dy < 0 ? -a : a) }
         }
       }
-      Object.assign(o, rectangle(start, p))
-      o.w = Math.max(o.w, 0.01)
-      o.h = Math.max(o.h, 0.01)
       if (lineType(tool)) {
-        o.flipX = p.x < start.x
-        o.flipY = o.flipX !== p.y < start.y
+        if (drag.startLink) o.startLink = drag.startLink
+        const link = previewConnection(e, p, o.startLink)
+        if (link) o.endLink = link
+        else delete o.endLink
+        setEnds(o, start, connectionHint?.point || p)
+      } else {
+        Object.assign(o, rectangle(start, p))
+        o.w = Math.max(o.w, 0.01)
+        o.h = Math.max(o.h, 0.01)
       }
     }
   } else if (mode === 'move') {
@@ -659,11 +716,21 @@ surface.onpointermove = (e) => {
       if (Math.abs(dx) > Math.abs(dy)) dy = 0
       else dx = 0
     }
-    replace(list.map((o) => ({ ...o, x: o.x + dx, y: o.y + dy })))
-  } else if (mode === 'resize') replace(resize(list, k, p, e.shiftKey || (ratio && list.length === 1)))
-  else if (mode === 'rotate') {
+    transformSelection(list.map((o) => ({ ...o, x: o.x + dx, y: o.y + dy })))
+  } else if (mode === 'resize') {
+    const next = resize(list, k, p, e.shiftKey || (ratio && list.length === 1))
+    if (list.length === 1 && lineType(list[0].type)) {
+      const side = handleLink(list[0], k)
+      const other = side === 'startLink' ? list[0].endLink : list[0].startLink
+      const link = previewConnection(e, p, other)
+      if (link) next[0][side] = link
+      else delete next[0][side]
+      replace(next)
+      syncConnections(b, next)
+    } else transformSelection(next)
+  } else if (mode === 'rotate') {
     const delta = ((Math.atan2(p.y - c.y, p.x - c.x) - drag.angle) * 180) / Math.PI
-    replace(rotateItems(list, e.shiftKey ? Math.round(delta / 15) * 15 : delta))
+    transformSelection(rotateItems(list, e.shiftKey ? Math.round(delta / 15) * 15 : delta))
   } else {
     const r = (drag.r = rectangle(start, p))
     sel = [
@@ -687,9 +754,17 @@ surface.onpointermove = (e) => {
   }
   draw()
 }
+function transformSelection(items) {
+  const changed = detachStandalone(items).concat(drag.related)
+  replace(changed)
+  syncConnections(b, changed)
+}
 surface.onpointerleave = () => {
   hover = null
-  if (!drag) draw()
+  if (!drag) {
+    connectionHint = null
+    draw()
+  }
 }
 function defaultSize(type) {
   if (type === 'text') return [330, 58]
@@ -703,6 +778,7 @@ surface.onpointerup = (e) => {
   if (!drag || drag.id !== e.pointerId) return
   const { mode, moved, o, single } = drag
   drag = null
+  connectionHint = null
   guides = []
   if (mode === 'create') {
     if (!moved && tool !== 'pen') {
@@ -740,7 +816,7 @@ surface.onpointerup = (e) => {
 function abort() {
   if (drag) {
     const { mode, list, x, y, o } = drag
-    if (list) replace(list)
+    if (list) replace(list.concat(drag.related))
     if (mode === 'pan') {
       b.ox = x
       b.oy = y
@@ -799,7 +875,7 @@ function confirmExit() {
       <p id="exitReason">「${esc(d.name)}」还有未保存的更改。<br>退出后，更改不会写入工程文件。</p></div>
     </div>
     <div class="actions">
-      <button type="button" autofocus>取消</button>
+      <button type="button" autofocus>返回</button>
       <button type="button" class="danger">不保存退出</button>
     </div>`
   prompt.querySelector('button').onclick = () => prompt.close()
@@ -864,6 +940,7 @@ function help() {
         ['图片 / 画笔 / 直线 / 箭头', 'I / P / L / A'],
         ['多选', 'Shift + 单击 或 框选'],
         ['保持比例 / 限制方向', 'Shift + 拖动'],
+        ['连接形状', '拖动端点至蓝点变绿'],
         ['临时关闭吸附', 'Alt + 拖动'],
         ['移动 1 / 10 / 0.1 像素', '方向键 / Shift / Alt'],
         ['平移 / 缩放', '空格 + 拖动 / Ctrl + 滚轮'],
@@ -1073,6 +1150,8 @@ function reorder(direction) {
 }
 function setProp(key, value, live = false) {
   const list = selected()
+  if (['x', 'y', 'w', 'h', 'angle'].includes(key) && list.some((o) => o[key] !== value))
+    detachStandalone(list)
   if (!list.length) {
     if (key === 'preset') {
       if (value === 'custom') {
@@ -1258,6 +1337,10 @@ document.addEventListener(
 )
 window.onblur = () => {
   space = false
+  if (connectionHint && !drag) {
+    connectionHint = null
+    draw()
+  }
   hideMenu()
 }
 window.onresize = hideMenu
@@ -1448,7 +1531,7 @@ function act(action, el) {
       setProp('align', arg)
       return
     case 'align':
-      replace(align(list, arg, b))
+      replace(detachStandalone(align(list, arg, b)))
       break
     case 'all':
       choose(b.objects.filter((o) => !o.hidden && !o.locked))
@@ -1606,7 +1689,7 @@ window.addEventListener('keydown', (e) => {
     const list = selected()
     if (!list.length) return
     e.preventDefault()
-    list.forEach((o) => {
+    detachStandalone(list).forEach((o) => {
       if (k === 'arrowleft') o.x -= delta
       if (k === 'arrowright') o.x += delta
       if (k === 'arrowup') o.y -= delta
