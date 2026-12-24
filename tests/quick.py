@@ -189,6 +189,19 @@ def exercise(page):
     assert actions(picker, "recent") == kinds[::-1][:12]
     print("PASS insert-only, deduplicated recent shapes across layouts and reload")
 
+    # On short whiteboards the category rail has to scroll independently.
+    active = picker.locator('.shape-categories button[aria-pressed="true"]')
+    results = picker.locator(".shape-results")
+    results.evaluate("el => el.scrollTop = 45")
+    expect(active).to_have_text(["最近"])
+    results.evaluate("el => el.scrollTop = el.scrollHeight")
+    expect(active).to_have_text(["符号与图示"])
+    expect(active).to_be_in_viewport(ratio=1)
+    results.evaluate("el => el.scrollTop = 0")
+    expect(active).to_have_text(["全部"])
+    expect(active).to_be_in_viewport(ratio=1)
+    print("PASS whiteboard scrolling reveals the active category in a short rail")
+
 
 if __name__ == "__main__":
     with sync_playwright() as p, launch(p) as browser:

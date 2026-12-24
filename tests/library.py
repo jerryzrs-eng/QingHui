@@ -48,11 +48,25 @@ def picker(page):
     }""")
     assert len(types) == len(set(types)), "Repeated shape identifier"
 
-    # Exercise scrolling and search in a short window, including no results.
+    # Scrolling highlights one category without filtering or stealing search focus.
+    results = menu.locator(".shape-results")
+    active = menu.locator('.shape-categories button[aria-pressed="true"]')
+    first = buttons.first.element_handle()
+    expect(active).to_have_text(["全部"])
+    results.get_by_role("heading", name="函数曲线").evaluate("h => h.scrollIntoView({block: 'start'})")
+    expect(active).to_have_text(["函数曲线"])
     expect(buttons.last).not_to_be_in_viewport()
-    buttons.last.scroll_into_view_if_needed()
+    results.evaluate("el => el.scrollTop = el.scrollHeight")
     expect(buttons.last).to_be_in_viewport()
+    expect(active).to_have_text([results.locator("h4").last.inner_text()])
+    results.evaluate("el => el.scrollTop = 0")
+    expect(active).to_have_text(["全部"])
+    expect(search).to_be_focused()
+    assert first.evaluate("el => el.isConnected")
+
+    # Explicit category clicks still filter, while search spans all groups.
     menu.get_by_role("button", name="流程图", exact=True).click()
+    expect(active).to_have_text(["流程图"])
     expect(menu.locator('[data-act="tool:diamond"]')).to_be_visible()
     expect(menu.locator('[data-act="tool:flowTerminator"]')).to_be_visible()
     expect(menu.locator('[data-act="tool:heart"]')).to_have_count(0)
