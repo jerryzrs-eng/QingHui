@@ -71,12 +71,20 @@ export function shapeLibrary() {
     tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === index)))
     if (root.isConnected) tabs[index].scrollIntoView({ block: 'nearest' })
   }
-  let headings, firstTile, jumpTop
+  let headings, firstTile, jumpTop, frame
+  function stopJump() {
+    if (frame != null) cancelAnimationFrame(frame)
+    frame = null
+  }
+  root.dispose = stopJump
+  results.addEventListener('wheel', stopJump, { passive: true })
+  results.addEventListener('pointerdown', stopJump)
   results.onscroll = () => {
     const { scrollTop, clientHeight, scrollHeight } = results
-    // Several short sections can share the same bottom scroll position.
-    // Keep the clicked label until the user actually scrolls away.
+    // Ignore our own frames, including the last one. Several short sections
+    // can share the same bottom offset but have different selected labels.
     if (scrollTop === jumpTop || !headings.length) return
+    stopJump()
     jumpTop = null
     if (scrollTop <= 0) return highlight(0)
     let i = headings.length - 1
@@ -96,7 +104,7 @@ export function shapeLibrary() {
     return '<h4>' + esc(category) + '</h4><div class="shapegrid' + (curves ? ' curves' : '') + '">' +
       buttons.join('') + '</div>'
   }
-  function show() {
+  function renderResults() {
     const query = search.value.trim().toLowerCase()
     let count = 0
     let html = ''
@@ -118,27 +126,53 @@ export function shapeLibrary() {
     results.innerHTML = html || '<div class="empty">没有找到匹配的形状</div>'
     headings = results.querySelectorAll('h4')
     firstTile = results.querySelector('button')
+  }
+  function show() {
+    stopJump()
+    renderResults()
     jumpTop = null
     results.scrollTop = 0
     highlight(0)
   }
-  function jump(index) {
+  function jump(index, animate = true) {
+    stopJump()
     if (search.value) {
       search.value = ''
-      show()
+      renderResults()
     }
+    highlight(index)
     // Without a search, the headings follow the rail exactly except for All.
     const heading = headings[index - 1]
-    results.scrollTop = heading
-      ? results.scrollTop + heading.getBoundingClientRect().top - results.getBoundingClientRect().top - 8
+    const from = results.scrollTop
+    const top = heading
+      ? from + heading.getBoundingClientRect().top - results.getBoundingClientRect().top - 8
       : 0
-    jumpTop = results.scrollTop
-    highlight(index)
+    const target = Math.max(0, Math.min(top, results.scrollHeight - results.clientHeight))
+    const distance = target - from
+    function position(y) {
+      results.scrollTop = y
+      // Read back the browser's actual offset after pixel rounding.
+      jumpTop = results.scrollTop
+    }
+    if (!animate || Math.abs(distance) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches)
+      return position(target)
+
+    jumpTop = from
+    const duration = Math.min(360, 160 + 3 * Math.sqrt(Math.abs(distance)))
+    let start
+    function step(now) {
+      start ??= now
+      const t = Math.min(1, (now - start) / duration)
+      position(from + distance * t * t * (3 - 2 * t))
+      frame = t < 1 ? requestAnimationFrame(step) : null
+    }
+    frame = requestAnimationFrame(step)
   }
   tabs.forEach((tab, i) => {
     tab.onclick = () => jump(i)
   })
-  root.goToCategory = (name) => jump(Math.max(0, categories.indexOf(name)))
+  // The dock shortcut opens directly at its category.
+  root.goToCategory = (name) => jump(Math.max(0, categories.indexOf(name)), false)
   search.oninput = show
   root.onkeydown = (e) => {
     if (e.isComposing) return

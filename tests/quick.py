@@ -204,7 +204,7 @@ def exercise(page):
     expect(active).to_have_text(["符号与图示"])
     expect(active).to_be_in_viewport(ratio=1)
     rail.get_by_text("全部", exact=True).tap()
-    assert results.evaluate("el => el.scrollTop === 0")
+    expect(results).to_have_js_property("scrollTop", 0)
     expect(active).to_have_text(["全部"])
     expect(active).to_be_in_viewport(ratio=1)
     print("PASS whiteboard scrolling reveals the active category in a short rail")

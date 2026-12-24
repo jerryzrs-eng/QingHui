@@ -64,6 +64,30 @@ def picker(page):
     expect(search).to_be_focused()
     assert first.evaluate("el => el.isConnected")
 
+    # Sample every scroll event, including the events generated on the way
+    # back to All. No intermediate heading should take over the highlight.
+    page.emulate_media(reduced_motion="no-preference")
+    results.evaluate("""el => {
+        el.samples = []
+        const selected = '.shape-categories button[aria-pressed="true"]'
+        el.addEventListener('scroll', () => {
+            el.samples.push([el.scrollTop, el.parentNode.querySelector(selected)?.textContent])
+        })
+    }""")
+    rail = menu.locator(".shape-categories")
+    for target, at_top in [("符号与图示", False), ("全部", True)]:
+        results.evaluate("el => el.samples.length = 0")
+        rail.get_by_text(target, exact=True).click()
+        expect(active).to_have_text([target])
+        page.wait_for_function("""([el, top]) => {
+            const y = el.samples.at(-1)?.[0]
+            return top ? y === 0 : y >= el.scrollHeight - el.clientHeight - 1
+        }""", arg=[results.element_handle(), at_top])
+        samples = results.evaluate("el => el.samples")
+        assert len(set(y for y, _ in samples)) > 2, samples
+        assert all(label == target for _, label in samples), samples
+    print("PASS smooth section jump and return to top with a stable highlight")
+
     # Jump without rebuilding or narrowing the list. In a tall panel several
     # trailing headings can be visible together at the maximum scroll offset.
     def jump(name):
@@ -71,7 +95,7 @@ def picker(page):
         expect(active).to_have_text([name])
         expect(buttons).to_have_count(len(types))
         if name == "全部":
-            assert results.evaluate("el => el.scrollTop === 0")
+            expect(results).to_have_js_property("scrollTop", 0)
         else:
             expect(results.get_by_role("heading", name=name, exact=True)).to_be_in_viewport(ratio=1)
 
