@@ -98,6 +98,11 @@ function view() {
 function sheet() {
   return b.id === previewId ? { ...b, ...boardSize() } : b
 }
+// Keep the editor's existing grid preference. Until the user chooses a whiteboard
+// preference, dark whiteboard pages start dotted and other pages follow the editor.
+function showDots(page) {
+  return whiteboard ? d.boardDots ?? (d.grid || page.bg === slate) : d.grid
+}
 function applyPageSize() {
   if (b.id !== previewId) return
   Object.assign(b, boardSize())
@@ -192,7 +197,9 @@ function toast(t) {
 function status(s, ic = 'CheckCheck') {
   $('#saved').innerHTML = icon(ic, 16) + esc(s)
 }
+let dirty = false
 function setDirty(v) {
+  dirty = v
   web?.postMessage(v ? 'dirty' : 'clean')
 }
 function snapshot() {
@@ -348,8 +355,9 @@ function sidebar() {
   $('[data-act=layers]').classList.toggle('active', layers)
   if (!layers) {
     const list = selected()
+    const page = sheet()
     const markup = (whiteboard ? selectionTools(list.length, clipboard.length) : '') +
-      inspector(d, sheet(), list, ratio, whiteboard ? boardColors : null, stylePresets)
+      inspector(d, page, list, ratio, whiteboard ? boardColors : null, stylePresets, showDots(page))
     // A change event on blur precedes the next control's click. Keep that node alive.
     if (preserveInspector && list.length === preserveInspector.count) {
       const updated = document.createElement('div')
@@ -458,14 +466,21 @@ function draw() {
   z = camera.zoom || Math.max(0.002, fit)
   ox = (W - page.w * z) / 2 + camera.ox
   oy = (H - inset - page.h * z) / 2 + camera.oy
-  $('#paper').classList.toggle('slate', whiteboard && page.bg === slate)
-  $('#paper').classList.toggle('framed', whiteboard && (!full || z !== fit || camera.ox || camera.oy))
-  Object.assign($('#paper').style, {
+  const paper = $('#paper')
+  paper.classList.toggle('framed', whiteboard && (!full || z !== fit || camera.ox || camera.oy))
+  paper.classList.toggle('dotted', showDots(page))
+  if (showDots(page)) {
+    // Skip intermediate points at small scales. The origin stays fixed to the page.
+    const pitch = 24 * z * Math.max(1, Math.ceil(0.5 / z))
+    paper.style.setProperty('--pitch', pitch + 'px')
+    paper.style.setProperty('--dot', darkPaper(page.bg) ? '#ffffff12' : '#33496644')
+  }
+  Object.assign(paper.style, {
     left: ox + 'px',
     top: oy + 'px',
     width: page.w * z + 'px',
     height: page.h * z + 'px',
-    background: page.bg,
+    backgroundColor: page.bg,
   })
   $('#percent').innerHTML = Math.round(z * 100) + '% ' + icon('ChevronDown', 13)
   ctx.setTransform(dp, 0, 0, dp, 0, 0)
@@ -477,21 +492,6 @@ function draw() {
   ctx.rect(0, 0, page.w, page.h)
   ctx.clip()
   render(ctx, b, edit?.id)
-  if (d.grid) {
-    const step = 20 * Math.max(1, Math.ceil(0.4 / z))
-    ctx.beginPath()
-    for (let x = step; x < page.w; x += step) {
-      ctx.moveTo(x, 0)
-      ctx.lineTo(x, page.h)
-    }
-    for (let y = step; y < page.h; y += step) {
-      ctx.moveTo(0, y)
-      ctx.lineTo(page.w, y)
-    }
-    ctx.strokeStyle = '#536e9a30'
-    ctx.lineWidth = 1 / z
-    ctx.stroke()
-  }
   ctx.restore()
   handles = []
   if (!whiteboard && oy >= 32 && !b.zoom) {
@@ -1028,18 +1028,25 @@ function confirmExit() {
     <div class="question">
       ${icon('LogOut', 44)}
       <div><h2 id="exitTitle">退出轻绘？</h2>
-      <p id="exitReason">「${esc(d.name)}」还有未保存的更改。<br>退出后，更改不会写入工程文件。</p></div>
+      <p id="exitReason">${dirty
+        ? '「' + esc(d.name) + '」还有未保存的更改。<br>退出后，更改不会写入工程文件。'
+        : '将关闭白板并退出轻绘。'}</p></div>
     </div>
     <div class="actions">
       <button type="button" autofocus>返回</button>
-      <button type="button" class="danger">不保存退出</button>
+      <button type="button" class="danger">${dirty ? '不保存退出' : '退出轻绘'}</button>
     </div>`
   prompt.querySelector('button').onclick = () => prompt.close()
   prompt.querySelector('.danger').onclick = () => prompt.close('discard')
   prompt.onclose = () => {
     prompt.remove()
     exitPrompt = null
-    web.postMessage(prompt.returnValue === 'discard' ? 'exit-confirmed' : 'exit-cancelled')
+    const confirmed = prompt.returnValue === 'discard'
+    if (web) web.postMessage(confirmed ? 'exit-confirmed' : 'exit-cancelled')
+    else if (confirmed) {
+      window.close()
+      setTimeout(() => toast('请按 Ctrl+W 关闭当前标签页'), 250)
+    }
   }
   document.body.append(prompt)
   exitPrompt = prompt
@@ -1555,12 +1562,15 @@ function act(action, el) {
     case 'whiteboard':
       toggleWhiteboard()
       return
-    case 'minimize':
     case 'close':
+      if (web) web.postMessage(cmd)
+      else confirmExit()
+      return
+    case 'minimize':
       web?.postMessage(cmd)
       return
     case 'boardMenu':
-      popup(boardMenu(d, $('#saved').textContent, !!web, z), el)
+      popup(boardMenu(d, $('#saved').textContent, z), el)
       return
     case 'insert':
       popup(insertMenu(), el)
@@ -1768,7 +1778,8 @@ function act(action, el) {
       $('#picture').click()
       return
     case 'switch':
-      d[arg] = !d[arg]
+      if (arg === 'grid' && whiteboard) d.boardDots = !showDots(sheet())
+      else d[arg] = !d[arg]
       break
     case 'swap':
       if (whiteboard) {

@@ -477,14 +477,15 @@ static LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             MessageBoxW(hwnd, L"文件正在保存，请稍后再关闭。", Title, MB_ICONINFORMATION);
             return 0;
         }
-        if (dirty) {
+        if (dirty || isFullscreen(hwnd)) {
             if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
             if (browser && SUCCEEDED(browser->PostWebMessageAsString(L"confirm-exit"))) {
                 exitRequested = true;
                 return 0;
             }
             // Last resort if the WebView process has already failed.
-            if (MessageBoxW(hwnd, L"编辑器无法响应。工程还有未保存的更改，确定退出吗？",
+            if (MessageBoxW(hwnd, dirty ? L"编辑器无法响应。工程还有未保存的更改，确定退出吗？"
+                                       : L"编辑器无法响应，确定退出轻绘吗？",
                     Title, MB_ICONWARNING | MB_YESNO | MB_DEFBUTTON2) != IDYES) return 0;
         }
         DestroyWindow(hwnd);

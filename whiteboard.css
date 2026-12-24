@@ -20,10 +20,9 @@ body.whiteboard {
 .whiteboard main {
   position: absolute;
   inset: 0;
-  background: var(--board) radial-gradient(circle, #192530 1.35px, transparent 1.95px) 20px 12px / 24px 24px;
+  background: var(--board);
 }
 .whiteboard #paper { box-shadow: none; outline: none }
-.whiteboard #paper.slate { background: transparent !important }
 .whiteboard #paper.framed { outline: 1px solid #60728680 }
 .whiteboard #toast { top: auto; bottom: calc(var(--dock-base) + 8px); background: #354759; max-width: 90vw }
 .whiteboard #editor { caret-color: currentColor }

@@ -22,14 +22,42 @@ def open_app(page):
 
 def browser_fullscreen(page):
     open_app(page)
+    page.locator("#tabs button").last.click()
+    switch = page.get_by_role("switch", name="显示点阵")
+
+    def check_dots(visible):
+        expect(switch).to_have_attribute("aria-checked", str(visible).lower())
+        sample = page.screenshot(clip={"x": 410, "y": 250, "width": 144, "height": 120})
+        with Image.open(io.BytesIO(sample)) as crop:
+            # A sparse pattern changes a small fraction of a blank canvas. A
+            # line grid or the old permanently dotted backdrop fails this test.
+            count = crop.width * crop.height - max(n for n, _ in crop.getcolors())
+            assert (0 < count < crop.width * crop.height * 0.07) if visible else count == 0, count
+
+    check_dots(False)
+    switch.click()
+    check_dots(True)
+    page.locator('footer [data-act="zoomMenu"]').click()
+    page.locator('#menu [data-act="zoom:0.25"]').click()
+    expect(page.locator("#paper")).to_have_css("background-size", "12px 12px")
+    switch.click()
     page.locator('header [data-act="whiteboard"]').click()
     page.wait_for_function("() => !!document.fullscreenElement")
     expect(page.locator("body.whiteboard #dock")).to_be_visible()
     expect(page.locator('#dock [data-act="minimize"]')).to_have_count(0)
+    page.locator('#dock [data-act="boardProps"]').click()
+    check_dots(True)
+    switch.click()
+    check_dots(False)
     page.evaluate("document.exitFullscreen()")
     expect(page.locator("body.whiteboard")).to_have_count(0)
     expect(page.locator("header")).to_be_visible()
-    print("PASS browser fullscreen entry and external exit")
+    expect(switch).to_have_attribute("aria-checked", "false")
+    with page.expect_download() as event:
+        page.keyboard.press("Control+s")
+    doc = json.loads(event.value.path().read_bytes())
+    assert doc["boardDots"] is False and doc["grid"] is False
+    print("PASS toggle dots in both layouts, zoom, browser fullscreen and external exit")
 
 
 def touch_controls(page):
@@ -59,7 +87,8 @@ def touch_controls(page):
         page.keyboard.press("Control+s")
     rect, = json.loads(event.value.path().read_bytes())["boards"][1]["objects"]
     assert rect["fill"] == "#ffcf45" and rect["sw"] == 7 and rect["cuts"][0]["r"] == 28
-    tap("whiteboard")
+    tap("boardMenu")
+    tap("whiteboard", "#menu")
     expect(page.locator("#dock")).to_be_hidden()
     print("PASS touch input on compact dock, color and line presets and eraser tap")
 
@@ -67,8 +96,11 @@ def touch_controls(page):
 def exercise(page):
     page.add_init_script("""window.chrome ??= {}
         window.fullscreenRequests = []
+        window.closeRequests = []
         window.chrome.webview = Object.assign(new EventTarget(), {
           postMessage(data) {
+            if (['close', 'exit-confirmed', 'exit-cancelled'].includes(data)) closeRequests.push(data)
+            if (data === 'close') this.dispatchEvent(new MessageEvent('message', {data: 'confirm-exit'}))
             if (data !== 'fullscreen-on' && data !== 'fullscreen-off') return
             fullscreenRequests.push(data)
             this.dispatchEvent(new MessageEvent('message', {data}))
@@ -126,6 +158,14 @@ def exercise(page):
     expect(dock.locator('[data-act="tool:pen"]')).to_have_attribute("aria-pressed", "true")
     paper = page.locator("#paper")
     fitted = paper.bounding_box()["width"]
+    prompt = page.locator("#exitPrompt")
+    click("close")
+    expect(prompt.locator("button")).to_have_text(["返回", "退出轻绘"])
+    expect(prompt.locator("button").first).to_be_focused()
+    prompt.locator("button").first.click()
+    expect(prompt).to_have_count(0)
+    expect(dock).to_be_visible()
+    assert page.evaluate("closeRequests") == ["close", "exit-cancelled"]
     click("boardMenu")
     click("plus", "#menu")
     assert paper.bounding_box()["width"] > fitted
@@ -144,6 +184,13 @@ def exercise(page):
     click("whiteboard", "header")
     expect(dock).to_be_visible()
     click("add")
+    click("close")
+    expect(prompt.locator("button")).to_have_text(["返回", "不保存退出"])
+    prompt.locator(".danger").click()
+    expect(prompt).to_have_count(0)
+    assert page.evaluate("closeRequests.slice(-2)") == ["close", "exit-confirmed"]
+    assert page.evaluate("fullscreenRequests.at(-1)") == "fullscreen-on"
+    print("PASS whiteboard closes the app with confirmation for clean and modified projects")
     doc = save()
     board = doc["boards"][-1]
     assert doc["boards"][:-1] == original["boards"]

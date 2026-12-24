@@ -179,6 +179,7 @@ export function validate(doc) {
     assets,
     snap: bool(doc.snap),
     grid: bool(doc.grid),
+    boardDots: doc.boardDots === undefined ? undefined : bool(doc.boardDots),
     guides: bool(doc.guides),
   }
 }

@@ -38,7 +38,7 @@ import {
   Eye,
   EyeOff,
   Keyboard,
-  Grid2x2,
+  Grip,
   Magnet,
   ScanLine,
   SlidersHorizontal,
@@ -139,7 +139,7 @@ const icons = {
   Eye,
   EyeOff,
   Keyboard,
-  Grid2x2,
+  Grip,
   Magnet,
   ScanLine,
   SlidersHorizontal,
@@ -316,7 +316,7 @@ export const presets = [
   ['794x1123', 'A4  竖向'],
   ['1123x794', 'A4  横向'],
 ]
-export function inspector(d, b, list, ratio, boardColors, stylePresets) {
+export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots) {
   const color = boardColors || colorField
   const colors = boardColors ? () => '' : colorPresets
   if (!list.length)
@@ -332,7 +332,7 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets) {
         '辅助设置',
         toggle('snap', '智能吸附', 'Magnet', d.snap) +
           toggle('guides', '对齐参考线', 'ScanLine', d.guides) +
-          toggle('grid', '显示网格', 'Grid2x2', d.grid),
+          toggle('grid', '显示点阵', 'Grip', showDots),
       )
     )
   const n = units(list).length,

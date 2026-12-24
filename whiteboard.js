@@ -18,7 +18,7 @@ const grid = (items) => '<div class="wb-grid">' + items.map((v) => tile(...v)).j
 
 export function dockMarkup(native) {
   return group('窗口',
-    tile('whiteboard', 'LogOut', '退出', '退出白板  F11') +
+    tile('close', 'LogOut', '退出', '退出轻绘') +
     (native ? tile('minimize', 'Minimize', '最小化') : '') + '<i></i>' +
     tile('boardMenu', 'Menu', '菜单')) +
     '<div class="wb-center">' +
@@ -61,14 +61,14 @@ export function updateDock(dock, tool, doc, board, ink, eraseMode, undo, redo) {
   }
 }
 
-export function boardMenu(d, status, native, zoom) {
+export function boardMenu(d, status, zoom) {
   return '<div class="wb-file"><div class="wb-title"><strong>' + esc(d.name) + '</strong>' +
     btn('renameDoc', 'FilePenLine', '重命名工程') + '<small>' + esc(status) + '</small></div>' +
     grid([
       ['new', 'FilePlus2', '新建工程'], ['open', 'FolderOpen', '打开工程'],
       ['save', 'Save', '保存工程'], ['export', 'Download', '导出'],
       ['boardSetup', 'Settings2', '画布设置'], ['sample', 'LayoutTemplate', '示例'],
-      ['help', 'CircleHelp', '帮助'], native ? ['close', 'LogOut', '退出轻绘'] : ['whiteboard', 'LogOut', '退出白板'],
+      ['help', 'CircleHelp', '帮助'], ['whiteboard', 'PanelsTopLeft', '编辑布局', '返回编辑布局  F11'],
     ]) + '<hr><div class="wb-row">' + btn('tool:hand', 'Hand', '抓手  H') +
     btn('minus', 'Minus', '缩小') + btn('zoomMenu', '', '缩放比例', '', Math.round(zoom * 100) + '%') +
     btn('plus', 'Plus', '放大') + btn('fit', 'Maximize', '适应窗口') + '</div></div>'
