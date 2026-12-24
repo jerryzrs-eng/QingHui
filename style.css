@@ -289,15 +289,14 @@ main {
   border-radius: 26px;
   box-shadow: 0 4px 16px #04101b30;
 }
-/* Only the recovery button intercepts input. Writing can continue through
-   the message and timer, including directly across the center of the page. */
+/* Only the recovery button intercepts input. The notice follows both dock layouts. */
 #pageUndo { display: none }
 .whiteboard #pageUndo:not([hidden]) {
   position: fixed;
   z-index: 3;
   left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  bottom: calc(var(--dock-base) + 8px);
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 12px;

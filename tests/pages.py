@@ -81,9 +81,13 @@ def exercise(page):
         expect(notice).to_be_visible()
         expect(button("restorePage", notice)).to_be_enabled()
         expect(clock).to_contain_text("10")
+        check_notice_position()
+
+    def check_notice_position():
         rect = notice.bounding_box()
         assert abs(rect["x"] + rect["width"] / 2 - page.viewport_size["width"] / 2) <= 2
-        assert abs(rect["y"] + rect["height"] / 2 - page.viewport_size["height"] / 2) <= 2
+        gap = dock.bounding_box()["y"] - (rect["y"] + rect["height"])
+        assert 8 <= gap <= 20, gap
 
     def restore():
         button("restorePage", notice).tap()
@@ -168,7 +172,12 @@ def exercise(page):
 
     remove(0, a)
     check([clone, b, c], clone)
+    # The notice should follow the dock when it wraps to two rows mid-countdown.
+    original_size = page.viewport_size
+    page.set_viewport_size({"width": 800, "height": 600})
+    check_notice_position()
     restore()
+    page.set_viewport_size(original_size)
     check([a, clone, b, c], clone)
     remove(1, clone)
     check([a, b, c], b)

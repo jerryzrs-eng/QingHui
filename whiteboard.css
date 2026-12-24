@@ -25,6 +25,7 @@ body.whiteboard {
 .whiteboard #paper { box-shadow: none; outline: none }
 .whiteboard #paper.framed { outline: 1px solid #60728680 }
 .whiteboard #toast { top: auto; bottom: calc(var(--dock-base) + 8px); background: #354759; max-width: 90vw }
+.whiteboard:has(> #pageUndo:not([hidden])) #toast { bottom: calc(var(--dock-base) + 82px) }
 .whiteboard #editor { caret-color: currentColor }
 .whiteboard ::selection { background: #3771b5; color: white }
 .whiteboard button { touch-action: manipulation }
