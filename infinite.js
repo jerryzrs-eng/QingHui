@@ -10,7 +10,7 @@ export function invalidateTiles() {
 
 // Include the parts of the stroke outside the rotated frame. Arrowheads can
 // be wider than the stroke, including on horizontal or vertical connectors.
-function paintedRect(o) {
+export function paintedRect(o) {
   const { x, y, w, h } = inkBounds(o)
   const sw = o.stroke === 'none' ? 0 : o.sw ?? 0
   const arrow = o.type === 'arrow' || meta(o.type)?.heads

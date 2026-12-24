@@ -1,5 +1,6 @@
 import { btn, esc, icon } from './ui.js'
 import { previewOrder } from './pageOrder.js'
+import { pageThumbnails } from './thumbnails.js'
 
 // Build only the controls the user reveals. A project can contain thousands of pages.
 function actionsFor(row, single) {
@@ -38,7 +39,7 @@ export function closePageSlide(menu) {
   return !!row
 }
 
-export function pageMenu(doc, board, movePage) {
+export function pageMenu(doc, board, movePage, previewArea) {
   const root = document.createElement('div')
   root.className = 'wb-page-menu'
   const single = doc.boards.length === 1
@@ -48,11 +49,17 @@ export function pageMenu(doc, board, movePage) {
         (page === board ? 'class="wb-page-name active" aria-current="page"' : 'class="wb-page-name"') +
         ' aria-expanded="false" data-act="tab:' + page.id +
         '" title="' + esc(page.name) + '" aria-label="' + esc(page.name) + '" aria-keyshortcuts="ArrowLeft Shift+F10">' +
-        '<b>' + (i + 1) + '</b><span>' + esc(page.name) + '</span>' +
+        '<b>' + (i + 1) + '</b><i class="wb-preview" aria-hidden="true"></i><span>' + esc(page.name) + '</span>' +
         (page === board ? icon('Check', 18) : '') + '</button></div>'
     ).join('') + '</div><div class="wb-page-footer">' +
     btn('add', 'Plus', '新建画布  Ctrl+T', '', '', 24) + '</div>'
   const list = root.firstElementChild
+  const previews = pageThumbnails(list, doc, previewArea)
+  root.refreshPreview = previews.refresh
+  root.dispose = () => {
+    root.cancelGesture()
+    previews.dispose()
+  }
   const collapse = () => closePageSlide(root)
   function expand(row) {
     if (!row.classList.contains('open')) {

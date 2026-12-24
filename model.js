@@ -198,7 +198,7 @@ function cutClips(o, cut) {
   cutCache.set(cut, { sx, sy, pad, clips })
   return clips
 }
-function paint(ctx, o, bitmap) {
+export function paint(ctx, o, bitmap) {
   const { w, h } = o
   ctx.save()
   ctx.globalAlpha = o.opacity / 100

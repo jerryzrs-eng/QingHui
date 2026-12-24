@@ -112,6 +112,27 @@ function endless(name) {
 function viewport() {
   return { x: -ox / z, y: -oy / z, w: W / z, h: H / z }
 }
+function boundedPan(value, scale) {
+  const limit = 9_700_000 * scale
+  return clamp(value, -limit, limit)
+}
+function adaptBlank(page) {
+  return whiteboard && !page.infinite && !page.objects.length && page.bg.toLowerCase() === '#ffffff' && !customized.has(page.id)
+}
+function previewArea(page) {
+  if (!page.infinite) {
+    const { w, h, bg } = adaptBlank(page) ? boardSize() : page
+    return { x: 0, y: 0, w, h, bg }
+  }
+  if (page === b) return { ...viewport(), bg: page.bg }
+  // Reconstruct the view a page switch would show, without changing its camera.
+  const scale = page.zoom || 1
+  return {
+    x: page.w / 2 - (W / 2 + boundedPan(page.ox, scale)) / scale,
+    y: page.h / 2 - (H / 2 + boundedPan(page.oy, scale)) / scale,
+    w: W / scale, h: H / scale, bg: page.bg,
+  }
+}
 function workArea() {
   const page = sheet()
   return page.infinite ? viewport() : { x: 0, y: 0, w: page.w, h: page.h }
@@ -300,7 +321,7 @@ function history(state, stayOnPage = false) {
   persist()
   refresh()
 }
-function commit() {
+function commit({ orderOnly = false } = {}) {
   invalidateTiles()
   if (b.objects.length) applyPageSize()
   syncConnections(b)
@@ -319,6 +340,7 @@ function commit() {
     current = next
     if (Object.keys(d.assets).length > Object.keys(project().assets).length) cacheAssets()
     persist()
+    if (!orderOnly) menu.firstElementChild?.refreshPreview?.(b)
   }
   refresh()
 }
@@ -520,8 +542,7 @@ function tabs() {
   tabs.querySelector('.active').scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 function refresh() {
-  previewId = whiteboard && !b.infinite && !b.objects.length && b.bg.toLowerCase() === '#ffffff' && !customized.has(b.id)
-    ? b.id : null
+  previewId = adaptBlank(b) ? b.id : null
   connectionHint = null
   toolbar()
   tabs()
@@ -572,9 +593,8 @@ function draw() {
     : Math.min((W - pad * 2) / page.w, (H - 96) / page.h, 2)
   z = camera.zoom || Math.max(0.002, fit)
   if (page.infinite) {
-    const limit = 9_700_000 * z
-    camera.ox = clamp(camera.ox, -limit, limit)
-    camera.oy = clamp(camera.oy, -limit, limit)
+    camera.ox = boundedPan(camera.ox, z)
+    camera.oy = boundedPan(camera.oy, z)
   }
   ox = (W - page.w * z) / 2 + camera.ox
   oy = (H - inset - page.h * z) / 2 + camera.oy
@@ -1584,7 +1604,7 @@ function movePage(id, to) {
   if (drag || from < 0 || from === to || to < 0 || to >= d.boards.length) return false
   const [page] = d.boards.splice(from, 1)
   d.boards.splice(to, 0, page)
-  commit()
+  commit({ orderOnly: true })
   return true
 }
 function switchBoard(board, change = false) {
@@ -1768,7 +1788,7 @@ panel.onkeydown = (e) => {
 }
 function hideMenu() {
   if (menu.hidden) return
-  menu.firstElementChild?.cancelGesture?.()
+  menu.firstElementChild?.dispose?.()
   menuAnchor?.removeAttribute('aria-expanded')
   menuAnchor = null
   menu.hidden = true
@@ -1989,7 +2009,7 @@ function act(action, el) {
       toggleProps()
       return
     case 'pages': {
-      popup(pageMenu(d, b, movePage), el)
+      popup(pageMenu(d, b, movePage, previewArea), el)
       const currentPage = menu.querySelector('.active')
       currentPage.scrollIntoView({ block: 'nearest' })
       currentPage.focus({ preventScroll: true })

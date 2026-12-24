@@ -118,6 +118,7 @@ body.whiteboard {
 .wb-row button { flex: 1 }
 .wb-page-menu {
   --page-height: 66px;
+  --thumb-width: 84px;
   --action-width: clamp(150px, 54vw, 192px);
   --page-transition: 220ms cubic-bezier(.2,.72,.28,1);
   width: min(352px, 100vw - 32px);
@@ -173,6 +174,21 @@ body.whiteboard {
   transition: width var(--page-transition);
 }
 .wb-page-name b { min-width: 25px; font-size: 14px; font-weight: 500; color: var(--sub); text-align: center }
+.wb-page-name .wb-preview {
+  flex: none;
+  width: max(0px, var(--thumb-width) - var(--reveal));
+  height: 48px;
+  margin: 0 clamp(-10px, var(--thumb-width) - var(--reveal), 0px) 0 0;
+  overflow: hidden;
+  border-radius: 5px;
+  background: #121e2b;
+  outline: 1px solid #c3daf533;
+  outline-offset: -1px;
+  pointer-events: none;
+  transition: width var(--page-transition), margin-right var(--page-transition);
+}
+.wb-page.sliding .wb-preview { transition: none }
+.wb-thumbnail { display: block; width: var(--thumb-width); height: 100%; object-fit: contain }
 .wb-page-name span { flex: 1; overflow: hidden; text-overflow: ellipsis }
 .wb-page-name svg { color: #a6d1ff }
 .wb-page-actions {
