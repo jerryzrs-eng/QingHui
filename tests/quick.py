@@ -85,8 +85,7 @@ def exercise(page):
     key("Escape")
     print("PASS touch gallery and floating fill, palette, border, weight, line style and undo")
 
-    # The direct shortcut and the normal gallery share a single category,
-    # including its live count and insertion history.
+    # The direct shortcut lands on the curves within the complete gallery.
     tap("more")
     more = menu.locator(".wb-more button")
     expect(more).to_have_text(["属性", "文本", "图片", "直线", "箭头", "函数曲线"])
@@ -99,8 +98,9 @@ def exercise(page):
     }""")
     more.last.tap()
     expect(picker.locator('.shape-categories [aria-pressed=true]')).to_have_text("函数曲线")
-    expect(picker.locator(".shape-results h4")).to_have_text("函数曲线")
-    expect(picker.locator(".shapegrid button")).to_have_count(12)
+    expect(picker.get_by_role("heading", name="函数曲线")).to_be_in_viewport(ratio=1)
+    expect(picker.locator(".shapegrid.curves button")).to_have_count(12)
+    expect(picker.locator('[data-act="tool:rect"]')).to_have_count(1)
     tap("tool:fnQuadratic", picker)
     page.touchscreen.tap(260, 210)
     expect(bar).to_be_visible()
@@ -192,12 +192,19 @@ def exercise(page):
     # On short whiteboards the category rail has to scroll independently.
     active = picker.locator('.shape-categories button[aria-pressed="true"]')
     results = picker.locator(".shape-results")
-    results.evaluate("el => el.scrollTop = 45")
+    rail = picker.locator(".shape-categories")
+    rail.get_by_text("箭头", exact=True).tap()
+    expect(active).to_have_text(["箭头"])
+    expect(results.get_by_role("heading", name="箭头", exact=True)).to_be_in_viewport(ratio=1)
+    assert results.evaluate("el => 0 < el.scrollTop && el.scrollTop + el.clientHeight < el.scrollHeight")
+    rail.get_by_text("最近", exact=True).tap()
     expect(active).to_have_text(["最近"])
+    expect(results.get_by_role("heading", name="最近")).to_be_in_viewport(ratio=1)
     results.evaluate("el => el.scrollTop = el.scrollHeight")
     expect(active).to_have_text(["符号与图示"])
     expect(active).to_be_in_viewport(ratio=1)
-    results.evaluate("el => el.scrollTop = 0")
+    rail.get_by_text("全部", exact=True).tap()
+    assert results.evaluate("el => el.scrollTop === 0")
     expect(active).to_have_text(["全部"])
     expect(active).to_be_in_viewport(ratio=1)
     print("PASS whiteboard scrolling reveals the active category in a short rail")

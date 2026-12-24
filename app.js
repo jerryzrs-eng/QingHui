@@ -1956,7 +1956,6 @@ window.onresize = hideMenu
 function act(action, el) {
   preserveInspector = false
   if (!b || drag) return
-  if (action.startsWith('recent:')) action = 'tool:' + action.slice(7)
   const [cmd, arg, val] = action.split(':'),
     list = selected(),
     a = list[0]
@@ -2181,6 +2180,8 @@ function act(action, el) {
       button.innerHTML = icon(hidden ? 'PanelRightOpen' : 'PanelRightClose')
       return
     }
+    case 'recent':
+    case 'flow':
     case 'tool':
       if (whiteboard && arg === tool && el && ['pen', 'eraser'].includes(arg)) {
         popup(arg === 'pen' ? penMenu(penColor(), penSize) : eraserMenu(eraseMode, eraseSize), el)
@@ -2189,8 +2190,10 @@ function act(action, el) {
       if (arg === 'shapes') {
         const curves = val === 'curves'
         const anchor = whiteboard ? dock.querySelector(curves ? '[data-act=more]' : '[data-act="tool:shapes"]') : el
-        popup(shapeLibrary(curves ? '函数曲线' : '全部'), anchor)
-        if (curves) menu.querySelector('.shape-categories [aria-pressed=true]').scrollIntoView({ block: 'nearest' })
+        const gallery = shapeLibrary()
+        if (curves) gallery.classList.add('curve-shortcut')
+        popup(gallery, anchor)
+        if (curves) gallery.goToCategory('函数曲线')
         if (!whiteboard) $('#shapeSearch').focus({ preventScroll: true })
         return
       }

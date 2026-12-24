@@ -30,7 +30,7 @@ for (const shape of shapes) {
   if (!groups.has(shape.category)) groups.set(shape.category, [])
   groups.get(shape.category).push(shape)
 }
-// The same primitives serve as flowchart symbols. Show them once in All.
+// Common shapes also have flowchart shortcuts. Count each shape only once.
 const flowNames = {
   rect: '处理过程',
   diamond: '判断',
@@ -43,13 +43,12 @@ const flowNames = {
 }
 const flowSymbols = shapes
   .filter((s) => Object.hasOwn(flowNames, s.type))
-  .map((s) => ({ ...s, name: flowNames[s.type] }))
+  .map((s) => ({ ...s, name: flowNames[s.type], flowAlias: true }))
 
 // Build the gallery only while it is open. Search always spans all categories.
-export function shapeLibrary(initialCategory = '全部') {
+export function shapeLibrary() {
   const root = document.createElement('div')
   root.id = 'shapeLibrary'
-  if (initialCategory === '函数曲线') root.className = 'curve-shortcut'
   const whiteboard = document.body.classList.contains('whiteboard')
   const categories = ['全部', ...(recent.length ? ['最近'] : []), ...groups.keys()]
   root.innerHTML = `
@@ -72,47 +71,40 @@ export function shapeLibrary(initialCategory = '全部') {
     tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === index)))
     if (root.isConnected) tabs[index].scrollIntoView({ block: 'nearest' })
   }
-  // Scrolling only changes the highlight. Keep the full list, search text
-  // and keyboard focus intact until the user explicitly chooses a category.
-  function followSections() {
-    const headings = results.querySelectorAll('h4')
-    const firstTile = results.querySelector('button')
-    if (!headings.length) return null
-    return () => {
-      const { scrollTop, clientHeight, scrollHeight } = results
-      if (scrollTop <= 0) return highlight(0)
-      // The last section may be too short to reach the top of the panel.
-      let i = headings.length - 1
-      if (scrollTop + clientHeight < scrollHeight - 1) {
-        const marker = results.getBoundingClientRect().top + Math.min(firstTile.offsetHeight, clientHeight / 3)
-        while (i > 0 && headings[i].getBoundingClientRect().top > marker) i--
-      }
-      highlight(categories.indexOf(headings[i].textContent))
+  let headings, firstTile, jumpTop
+  results.onscroll = () => {
+    const { scrollTop, clientHeight, scrollHeight } = results
+    // Several short sections can share the same bottom scroll position.
+    // Keep the clicked label until the user actually scrolls away.
+    if (scrollTop === jumpTop || !headings.length) return
+    jumpTop = null
+    if (scrollTop <= 0) return highlight(0)
+    let i = headings.length - 1
+    if (scrollTop + clientHeight < scrollHeight - 1) {
+      const marker = results.getBoundingClientRect().top + Math.min(firstTile.offsetHeight, clientHeight / 3)
+      while (i > 0 && headings[i].getBoundingClientRect().top > marker) i--
     }
+    highlight(categories.indexOf(headings[i].textContent))
   }
   function section(category, matches) {
     const curves = category === '函数曲线'
     const action = category === '最近' ? 'recent:' : 'tool:'
-    const buttons = matches.map(({ type, name }) => {
+    const buttons = matches.map(({ type, name, flowAlias }) => {
       const label = whiteboard || curves ? '<span>' + esc(name) + '</span>' : ''
-      return btn(action + type, type, name, '', label, whiteboard ? 32 : 25)
+      return btn((flowAlias ? 'flow:' : action) + type, type, name, '', label, whiteboard ? 32 : 25)
     })
     return '<h4>' + esc(category) + '</h4><div class="shapegrid' + (curves ? ' curves' : '') + '">' +
       buttons.join('') + '</div>'
   }
-  function show(index) {
+  function show() {
     const query = search.value.trim().toLowerCase()
     let count = 0
     let html = ''
-    highlight(index)
-    if (!query && recent.length && (!index || categories[index] === '最近')) {
+    if (!query && recent.length) {
       html += section('最近', recent.map((type) => catalog.get(type)))
-      if (index) count = recent.length
     }
     for (const [category, list] of groups) {
-      if (index && categories[index] !== category) continue
       let matches = list
-      if (index && category === '流程图') matches = [...flowSymbols, ...list]
       if (query) {
         matches = list.filter(({ name, type, keywords = '' }) =>
           [category, name, type, keywords, flowNames[type] || ''].some((v) => v.toLowerCase().includes(query)),
@@ -120,20 +112,34 @@ export function shapeLibrary(initialCategory = '全部') {
       }
       if (!matches.length) continue
       count += matches.length
-      html += section(category, matches)
+      html += section(category, !query && category === '流程图' ? [...flowSymbols, ...matches] : matches)
     }
     counter.textContent = count + ' 种'
     results.innerHTML = html || '<div class="empty">没有找到匹配的形状</div>'
-    results.onscroll = index ? null : followSections()
+    headings = results.querySelectorAll('h4')
+    firstTile = results.querySelector('button')
+    jumpTop = null
     results.scrollTop = 0
+    highlight(0)
+  }
+  function jump(index) {
+    if (search.value) {
+      search.value = ''
+      show()
+    }
+    // Without a search, the headings follow the rail exactly except for All.
+    const heading = headings[index - 1]
+    results.scrollTop = heading
+      ? results.scrollTop + heading.getBoundingClientRect().top - results.getBoundingClientRect().top - 8
+      : 0
+    jumpTop = results.scrollTop
+    highlight(index)
   }
   tabs.forEach((tab, i) => {
-    tab.onclick = () => {
-      search.value = ''
-      show(i)
-    }
+    tab.onclick = () => jump(i)
   })
-  search.oninput = () => show(0)
+  root.goToCategory = (name) => jump(Math.max(0, categories.indexOf(name)))
+  search.oninput = show
   root.onkeydown = (e) => {
     if (e.isComposing) return
     if (e.target === search && (e.key === 'Enter' || e.key === 'ArrowDown')) {
@@ -153,6 +159,6 @@ export function shapeLibrary(initialCategory = '全部') {
     }
     if (e.key !== 'Escape') e.stopPropagation()
   }
-  show(Math.max(0, categories.indexOf(initialCategory)))
+  show()
   return root
 }

@@ -64,17 +64,38 @@ def picker(page):
     expect(search).to_be_focused()
     assert first.evaluate("el => el.isConnected")
 
-    # Explicit category clicks still filter, while search spans all groups.
-    menu.get_by_role("button", name="流程图", exact=True).click()
-    expect(active).to_have_text(["流程图"])
-    expect(menu.locator('[data-act="tool:diamond"]')).to_be_visible()
-    expect(menu.locator('[data-act="tool:flowTerminator"]')).to_be_visible()
-    expect(menu.locator('[data-act="tool:heart"]')).to_have_count(0)
+    # Jump without rebuilding or narrowing the list. In a tall panel several
+    # trailing headings can be visible together at the maximum scroll offset.
+    def jump(name):
+        menu.locator(".shape-categories").get_by_role("button", name=name, exact=True).click()
+        expect(active).to_have_text([name])
+        expect(buttons).to_have_count(len(types))
+        if name == "全部":
+            assert results.evaluate("el => el.scrollTop === 0")
+        else:
+            expect(results.get_by_role("heading", name=name, exact=True)).to_be_in_viewport(ratio=1)
+
+    jump("流程图")
+    expect(menu.locator('[data-act="flow:diamond"]')).to_be_in_viewport()
+    expect(menu.locator('[data-act="tool:flowTerminator"]')).to_be_in_viewport()
+    expect(menu.locator('[data-act="tool:heart"]')).to_have_count(1)
+    expect(menu.locator('[role="status"]')).to_have_text(f"{len(types)} 种")
+    jump("动作按钮")
+    jump("符号与图示")
+    jump("矩形")
+    jump("全部")
+    assert first.evaluate("el => el.isConnected")
     search.fill("圆角矩形")
     expect(menu.locator('[data-act="tool:roundRect"]')).to_be_visible()
     expect(menu.locator('[data-act="tool:ellipse"]')).not_to_be_visible()
     search.fill("没有这种图形xyz")
     expect(buttons).to_have_count(0)
+    jump("函数曲线")
+    expect(search).to_have_value("")
+    search.fill("齿轮")
+    jump("全部")
+    expect(search).to_have_value("")
+    search.fill("圆角矩形")
     search.clear()
     expect(buttons).to_have_count(len(types))
     buttons.last.click()
