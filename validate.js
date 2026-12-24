@@ -108,6 +108,22 @@ function readObject(o, assets) {
       if (o[key] !== undefined) obj[key] = number(o[key], min, max)
     }
   }
+  // Masks use local coordinates in the object's frame at the time of erasure.
+  if (o.cuts !== undefined) {
+    check(!['text', 'image'].includes(o.type), '此对象不支持局部擦除')
+    let remaining = 1_000_000
+    obj.cuts = list(o.cuts, 50000).map((cut) => {
+      check(record(cut))
+      const points = list(cut.points, remaining, 1)
+      remaining -= points.length
+      return {
+        w: number(cut.w, 0.01),
+        h: number(cut.h, 0.01),
+        r: number(cut.r, 0.001, 1e6),
+        points: points.map((pair) => list(pair, 2, 2).map((v) => number(v, -1e8, 1e8))),
+      }
+    })
+  }
   for (const key of ['startLink', 'endLink']) {
     const link = o[key]
     if (link === undefined) continue

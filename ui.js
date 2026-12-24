@@ -1,4 +1,6 @@
 import {
+  Fullscreen, Minimize, Menu, Eraser, CirclePlus, ChevronLeft, ChevronRight, PenLine,
+  MousePointerSquareDashed,
   MousePointer2,
   Hand,
   Shapes,
@@ -98,6 +100,8 @@ import {
 import { meta, round, units, lineType } from './model'
 import { iconPath } from './shapes'
 const icons = {
+  Fullscreen, Minimize, Menu, Eraser, CirclePlus, ChevronLeft, ChevronRight, PenLine,
+  MousePointerSquareDashed,
   MousePointer2,
   Hand,
   Shapes,
@@ -256,6 +260,7 @@ export function shell(logo) {
  ${btn('undo', 'Undo2', '撤销  Ctrl+Z')}${btn('redo', 'Redo2', '重做  Ctrl+Y')}
  <button id="doc" data-act="renameDoc" title="重命名工程"></button>
  <span class="grow"></span><div id="saved"></div>
+ ${btn('whiteboard', 'Fullscreen', '全屏白板  F11', 'enter-board', '<span>白板</span>', 17)}
  ${btn('save', 'Save', '保存工程副本  Ctrl+S')}<i></i>${btn('export', 'Download', '导出当前画布  Ctrl+E', 'primary', '导出', 17)}
  </header>
  <nav>${tools.map((t) => (t ? btn('tool:' + t[0], t[1], t[2] + '  ' + t[3], 'tool', t[2], 22) : '<hr>')).join('')}<div class="grow"></div>${btn('help', 'CircleHelp', '使用帮助与快捷键  ?', 'help', '', 21)}</nav>
@@ -291,9 +296,9 @@ export const palette = [
   '#3882f6',
   '#8855ea',
 ]
-const color = (k, c, none = true) =>
+const colorField = (k, c, none = true) =>
   `<div class="colorline"><label class="swatch ${c === 'none' ? 'none' : ''}" style="background-color:${c === 'none' ? 'white' : c}"><input aria-label="选择颜色" type="color" value="${c === 'none' ? '#ffffff' : c}" data-color="${k}"></label><input aria-label="色值" type="text" maxlength="7" data-hex="${k}" value="${c === 'none' ? '无' : c.toUpperCase()}">${none ? btn('none:' + k, 'Slash', '无颜色', c === 'none' ? 'active' : '', '', 15) : ''}${btn('picker:' + k, 'Pipette', '吸取颜色', '', '', 16)}</div>`
-const colors = (k) =>
+const colorPresets = (k) =>
   '<div class="colors">' +
   palette
     .map((c) => `<button data-act="paint:${k}:${c}" title="${c}" style="background:${c}"></button>`)
@@ -311,7 +316,9 @@ export const presets = [
   ['794x1123', 'A4  竖向'],
   ['1123x794', 'A4  横向'],
 ]
-export function inspector(d, b, list, ratio) {
+export function inspector(d, b, list, ratio, boardColors, stylePresets) {
+  const color = boardColors || colorField
+  const colors = boardColors ? () => '' : colorPresets
   if (!list.length)
     return (
       section(
@@ -338,9 +345,7 @@ export function inspector(d, b, list, ratio) {
     : group
       ? '组合 · ' + list.length + ' 个对象'
       : '已选择 ' + n + ' 项'
-  let s = section(
-    head,
-    (single
+  const geometry = (single
       ? row(field('x', 'X', a.x, -1e7, 1e7), field('y', 'Y', a.y, -1e7, 1e7)) +
         row(
           field('w', '宽', a.w, 0.01, 1e7),
@@ -351,8 +356,11 @@ export function inspector(d, b, list, ratio) {
       row(
         single ? field('angle', '旋转 °', a.angle, -360, 360) : '',
         field('opacity', '不透明 %', a.opacity, 0, 100),
-      ),
-    btn('lock', 'LockKeyhole', '锁定') + btn('delete', 'Trash2', '删除'),
+      )
+  let s = section(
+    head,
+    boardColors ? '<details class="wb-details"><summary>位置与大小</summary>' + geometry + '</details>' : geometry,
+    (boardColors ? '' : btn('lock', 'LockKeyhole', '锁定')) + btn('delete', 'Trash2', '删除'),
   )
   if (same && a.type === 'text') {
     const fonts = [
@@ -371,6 +379,7 @@ export function inspector(d, b, list, ratio) {
     s += section(
       '文本',
       dropdown('font', a.font, fonts) +
+        (boardColors ? stylePresets('size', a.size) : '') +
         row(field('size', '字号', a.size, 1, 2000), field('leading', '行距', a.leading, 0.5, 5, 0.1)) +
         row(
           field('spacing', '字距', a.spacing, 0, 200),
@@ -383,8 +392,9 @@ export function inspector(d, b, list, ratio) {
             ),
           ),
         ) +
+        (boardColors ? color('fill', a.fill, false) : '') +
         row(
-          color('fill', a.fill, false),
+          boardColors ? '' : color('fill', a.fill, false),
           ...['left', 'center', 'right'].map((v, i) =>
             btn(
               'justify:' + v,
@@ -415,6 +425,7 @@ export function inspector(d, b, list, ratio) {
     s += section(
       lineType(stroke.type) || stroke.type === 'pen' ? '线条' : '边框',
       color('stroke', stroke.stroke, !lineType(stroke.type) && stroke.type !== 'pen') +
+        (boardColors ? stylePresets('sw', stroke.sw) : '') +
         row(
           field('sw', '粗细', stroke.sw, 0, 500),
           same && ['pen', 'image'].includes(a.type)
@@ -431,7 +442,7 @@ export function inspector(d, b, list, ratio) {
     s += section('图片', btn('replace', 'Replace', '替换图片', 'outline', '替换图片'))
   s += section(
     '排列',
-    row(
+    (boardColors ? '' : row(
       ...['front', 'up', 'down', 'back'].map((v, i) =>
         btn(
           v,
@@ -440,7 +451,7 @@ export function inspector(d, b, list, ratio) {
           'expand',
         ),
       ),
-    ) +
+    )) +
       row(
         ...['left', 'cx', 'right', 'top', 'cy', 'bottom'].map((v, i) =>
           btn(

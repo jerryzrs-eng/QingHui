@@ -16,6 +16,8 @@ constexpr auto AppUrl = L"https://qinghui.invalid/";
 constexpr UINT SaveMessage = WM_APP + 1;
 constexpr UINT ErrorMessage = WM_APP + 2;
 constexpr UINT ExitMessage = WM_APP + 3;
+constexpr UINT FullscreenMessage = WM_APP + 4;
+constexpr UINT MinimizeMessage = WM_APP + 5;
 static HWND window;
 static ComPtr<ICoreWebView2Environment> environment;
 static ComPtr<ICoreWebView2Controller> controller;
@@ -138,11 +140,26 @@ static HRESULT blockNavigation(ICoreWebView2 *, ICoreWebView2NavigationStartingE
     return args->put_Cancel(!allowed);
 }
 
+static bool isFullscreen(HWND hwnd) {
+    return (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_POPUP) != 0;
+}
+
+static void reportFullscreen(bool success) {
+    if (!browser) return;
+    browser->PostWebMessageAsString(isFullscreen(window) ? L"fullscreen-on" : L"fullscreen-off");
+    if (!success) browser->PostWebMessageAsString(L"fullscreen-error");
+}
+
 static HRESULT receivedMessage(ICoreWebView2 *, ICoreWebView2WebMessageReceivedEventArgs *args) {
     LPWSTR value = nullptr;
     if (SUCCEEDED(args->TryGetWebMessageAsString(&value)) && value) {
         if (!wcscmp(value, L"dirty")) dirty = true;
         else if (!wcscmp(value, L"clean")) dirty = false;
+        else if (!wcscmp(value, L"fullscreen-on") || !wcscmp(value, L"fullscreen-off")) {
+            if (!PostMessageW(window, FullscreenMessage, !wcscmp(value, L"fullscreen-on"), 0))
+                reportFullscreen(false);
+        } else if (!wcscmp(value, L"minimize")) PostMessageW(window, MinimizeMessage, 0, 0);
+        else if (!wcscmp(value, L"close")) PostMessageW(window, WM_CLOSE, 0, 0);
         else if (!wcscmp(value, L"exit-cancelled")) exitRequested = false;
         else if (exitRequested && !wcscmp(value, L"exit-confirmed")) {
             // Tear down WebView2 only after this COM callback has returned.
@@ -347,9 +364,57 @@ static HRESULT startBrowser() {
         EVENT(ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, gotEnvironment));
 }
 
+struct WindowFrame {
+    LONG_PTR style;
+    WINDOWPLACEMENT placement;
+};
+
+static bool restoreFrame(const WindowFrame &frame) {
+    // Let SetWindowPlacement restore maximization and the normal restore rectangle.
+    if (!SetWindowLongPtrW(window, GWL_STYLE, frame.style & ~WS_MAXIMIZE)) return false;
+    if (!SetWindowPlacement(window, &frame.placement)) return false;
+    return SetWindowPos(window, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE |
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+static bool coverMonitor(HMONITOR monitor) {
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(monitor, &info)) return false;
+    const RECT &r = info.rcMonitor;
+    return SetWindowPos(window, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                        SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+static bool setFullscreen(bool enable) {
+    static WindowFrame windowed{};
+    if (enable == isFullscreen(window)) return true;
+    WindowFrame before{};
+    before.style = GetWindowLongPtrW(window, GWL_STYLE);
+    before.placement.length = sizeof(before.placement);
+    if (!before.style || IsIconic(window) || !GetWindowPlacement(window, &before.placement))
+        return false;
+
+    if (enable) {
+        // Restoring a maximized window may move it back to a different monitor.
+        windowed = before;
+        auto monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        if (IsZoomed(window)) ShowWindow(window, SW_RESTORE);
+        constexpr LONG_PTR remove = WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MAXIMIZE;
+        LONG_PTR style = (before.style & ~remove) | WS_POPUP;
+        if (SetWindowLongPtrW(window, GWL_STYLE, style) && coverMonitor(monitor)) return true;
+    } else if (restoreFrame(windowed)) {
+        return true;
+    }
+    // Either step can fail after changing the frame. Report the actual style after rollback.
+    restoreFrame(before);
+    return false;
+}
+
 static LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_GETMINMAXINFO: {
+        if (isFullscreen(hwnd)) return 0;
         auto mm = reinterpret_cast<MINMAXINFO*>(lp);
         UINT dpi = GetDpiForWindow(hwnd);
         mm->ptMinTrackSize = {MulDiv(840, dpi, 96), MulDiv(540, dpi, 96)};
@@ -357,10 +422,20 @@ static LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_DPICHANGED: {
         auto box = reinterpret_cast<RECT*>(lp);
+        if (isFullscreen(hwnd)) {
+            if (!IsIconic(hwnd) && !coverMonitor(MonitorFromRect(box, MONITOR_DEFAULTTONEAREST)))
+                reportFullscreen(false);
+            return 0;
+        }
         SetWindowPos(hwnd, nullptr, box->left, box->top, box->right - box->left,
                      box->bottom - box->top, SWP_NOZORDER | SWP_NOACTIVATE);
         return 0;
     }
+    case WM_DISPLAYCHANGE:
+        if (isFullscreen(hwnd) && !IsIconic(hwnd) &&
+            !coverMonitor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)))
+            reportFullscreen(false);
+        break;
     case WM_SIZE:
         if (controller) {
             controller->put_IsVisible(wp != SIZE_MINIMIZED);
@@ -372,6 +447,12 @@ static LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_SETFOCUS:
         if (controller) controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        return 0;
+    case FullscreenMessage:
+        reportFullscreen(setFullscreen(wp != 0));
+        return 0;
+    case MinimizeMessage:
+        ShowWindow(hwnd, SW_MINIMIZE);
         return 0;
     case SaveMessage:
         saveFile(std::unique_ptr<SaveRequest>(reinterpret_cast<SaveRequest*>(lp)));

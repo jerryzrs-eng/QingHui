@@ -28,6 +28,11 @@ import { handleLink, setEnds, syncConnections, relatedLines, detachStandalone } 
 import { shapeLibrary } from './library'
 import { exportImage, validateSize } from './export'
 import { validate } from './validate'
+import { createEraser } from './eraser'
+import {
+  boardSize, boardColors, boardMenu, dockMarkup, updateDock, selectionTools, pageMenu,
+  penMenu, eraserMenu, insertMenu, darkPaper, slate, stylePresets,
+} from './whiteboard'
 
 const $ = (s) => document.querySelector(s)
 document.body.innerHTML = shell(logo)
@@ -69,6 +74,99 @@ let past = [],
   manualRevision
 let preserveInspector = false
 const penStyle = {}
+const dock = document.createElement('div')
+dock.id = 'dock'
+dock.setAttribute('role', 'toolbar')
+dock.setAttribute('aria-label', '白板工具')
+const rubber = document.createElement('div')
+rubber.id = 'rubber'
+rubber.hidden = true
+stage.append(rubber)
+const aside = $('aside')
+const boardViews = new Map()
+const customized = new Set()
+let whiteboard = false, editorState, previewId, menuAnchor
+let eraseMode = 'pixel', eraseSize = 32, penSize = 4, ink
+
+// The whiteboard camera never overwrites the regular editor's zoom and pan.
+function view() {
+  if (!whiteboard) return b
+  if (!boardViews.has(b.id)) boardViews.set(b.id, { zoom: 0, ox: 0, oy: 0 })
+  return boardViews.get(b.id)
+}
+// Merely viewing an empty page must not resize it or mark the project dirty.
+function sheet() {
+  return b.id === previewId ? { ...b, ...boardSize() } : b
+}
+function applyPageSize() {
+  if (b.id !== previewId) return
+  Object.assign(b, boardSize())
+  previewId = null
+}
+function penColor() {
+  return ink || (darkPaper(sheet().bg) ? '#ffffff' : '#1c293b')
+}
+function closeProps() {
+  aside.classList.remove('open')
+  dock.querySelector('[data-act=boardProps]')?.removeAttribute('aria-expanded')
+}
+function toggleProps() {
+  if (aside.classList.contains('open')) return closeProps()
+  aside.classList.add('open')
+  sidebar()
+  dock.querySelector('[data-act=boardProps]').setAttribute('aria-expanded', 'true')
+  panel.scrollTop = 0
+}
+function setWhiteboard(active) {
+  if (!b || active === whiteboard) return
+  if (edit) $('#editor').blur()
+  if (drag) abort()
+  hideMenu()
+  closeProps()
+  whiteboard = active
+  document.body.classList.toggle('whiteboard', active)
+  hover = null
+  space = false
+  boardViews.clear()
+  customized.clear()
+  if (active) {
+    editorState = { layers, tool, sel, board: b.id, ratio }
+    layers = false
+    sel = []
+    tool = 'pen'
+    dock.innerHTML = dockMarkup(!!web)
+    document.body.append(dock)
+  } else {
+    dock.remove()
+    rubber.hidden = true
+    layers = editorState.layers
+    tool = editorState.tool
+    ratio = editorState.ratio
+    sel = b.id === editorState.board ? editorState.sel.filter((id) => b.objects.some((o) => unit(o) === id)) : []
+    editorState = null
+  }
+  surface.focus({ preventScroll: true })
+  refresh()
+}
+async function toggleWhiteboard() {
+  if (edit) $('#editor').blur()
+  if (web) return web.postMessage(whiteboard ? 'fullscreen-off' : 'fullscreen-on')
+  try {
+    if (whiteboard) {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      setWhiteboard(false)
+    } else {
+      await document.documentElement.requestFullscreen()
+      setWhiteboard(true)
+    }
+  } catch {
+    setWhiteboard(!whiteboard)
+    if (whiteboard) toast('浏览器未允许全屏，已切换到白板布局')
+  }
+}
+document.addEventListener('fullscreenchange', () => {
+  if (!web) setWhiteboard(!!document.fullscreenElement)
+})
 const cacheAssets = () => {
   // Only retain bitmaps reachable from the document, object clipboard or undo history.
   const keep = new Set(clipboard.map((o) => o.src))
@@ -150,6 +248,7 @@ function history(state) {
   refresh()
 }
 function commit() {
+  if (b.objects.length) applyPageSize()
   syncConnections(b)
   const next = snapshot()
   if (next !== current) {
@@ -186,13 +285,16 @@ async function loadDoc(doc) {
   images.clear()
   decoded.forEach((v, k) => images.set(k, v))
   d = doc
+  boardViews.clear()
+  customized.clear()
+  closeProps()
   b = d.boards.find((v) => v.id === d.active)
   past = []
   future = []
   clipboard = []
   sel = []
   layers = false
-  tool = 'select'
+  tool = whiteboard ? 'pen' : 'select'
   current = snapshot()
   revision++
   setDirty(false)
@@ -225,6 +327,8 @@ async function init() {
   else status('请手动保存', 'Save')
 }
 function toolbar() {
+  if (whiteboard) updateDock(dock, tool, d, b, penColor(), eraseMode, past.length, future.length)
+  if (tool !== 'eraser') rubber.hidden = true
   const t = meta(tool) && tool !== 'line' && tool !== 'arrow' ? 'shapes' : tool
   document
     .querySelectorAll('nav .tool')
@@ -236,11 +340,16 @@ function toolbar() {
   $('[data-act=redo]').disabled = !future.length
 }
 function sidebar() {
+  if (whiteboard && !aside.classList.contains('open')) {
+    panel.replaceChildren()
+    return
+  }
   $('[data-act=props]').classList.toggle('active', !layers)
   $('[data-act=layers]').classList.toggle('active', layers)
   if (!layers) {
     const list = selected()
-    const markup = inspector(d, b, list, ratio)
+    const markup = (whiteboard ? selectionTools(list.length, clipboard.length) : '') +
+      inspector(d, sheet(), list, ratio, whiteboard ? boardColors : null, stylePresets)
     // A change event on blur precedes the next control's click. Keep that node alive.
     if (preserveInspector && list.length === preserveInspector.count) {
       const updated = document.createElement('div')
@@ -253,7 +362,9 @@ function sidebar() {
       }
       return
     }
+    const expanded = panel.querySelector('.wb-details')?.open
     panel.innerHTML = markup
+    if (expanded) panel.querySelector('.wb-details')?.setAttribute('open', '')
     return
   }
   panel.innerHTML =
@@ -304,6 +415,8 @@ function tabs() {
   tabs.querySelector('.active').scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 function refresh() {
+  previewId = whiteboard && !b.objects.length && b.bg.toLowerCase() === '#ffffff' && !customized.has(b.id)
+    ? b.id : null
   connectionHint = null
   toolbar()
   tabs()
@@ -312,15 +425,18 @@ function refresh() {
 }
 function zoom(v, x = W / 2, y = H / 2) {
   connectionHint = null
+  const camera = view()
   if (!v) {
-    b.zoom = b.ox = b.oy = 0
+    camera.zoom = camera.ox = camera.oy = 0
   } else {
     v = clamp(v, 0.01, 10)
-    b.ox = x - W / 2 - ((x - W / 2 - b.ox) * v) / z
-    b.oy = y - H / 2 - ((y - H / 2 - b.oy) * v) / z
-    b.zoom = v
+    const page = sheet()
+    camera.ox = x - W / 2 - ((x - ox) / z - page.w / 2) * v
+    camera.oy = y - H / 2 - ((y - oy) / z - page.h / 2) * v
+    camera.zoom = v
   }
   draw()
+  if (whiteboard) return
   current = snapshot()
   persist(false)
 }
@@ -334,15 +450,22 @@ function draw() {
     surface.height = Math.round(H * dp)
   }
   const pad = W < 750 ? 25 : Math.min(W * 0.057, 72)
-  z = b.zoom || Math.max(0.002, Math.min((W - pad * 2) / b.w, (H - 96) / b.h, 2))
-  ox = (W - b.w * z) / 2 + b.ox
-  oy = (H - b.h * z) / 2 + b.oy
+  const page = sheet(), camera = view()
+  const full = whiteboard && page.bg === slate && Math.abs(page.w / page.h - W / H) < 0.01
+  const inset = whiteboard && !full && !camera.zoom ? (W <= 660 ? 132 : 72) : 0
+  const fit = whiteboard ? Math.min(W / page.w, (H - inset) / page.h)
+    : Math.min((W - pad * 2) / page.w, (H - 96) / page.h, 2)
+  z = camera.zoom || Math.max(0.002, fit)
+  ox = (W - page.w * z) / 2 + camera.ox
+  oy = (H - inset - page.h * z) / 2 + camera.oy
+  $('#paper').classList.toggle('slate', whiteboard && page.bg === slate)
+  $('#paper').classList.toggle('framed', whiteboard && (!full || z !== fit || camera.ox || camera.oy))
   Object.assign($('#paper').style, {
     left: ox + 'px',
     top: oy + 'px',
-    width: b.w * z + 'px',
-    height: b.h * z + 'px',
-    background: b.bg,
+    width: page.w * z + 'px',
+    height: page.h * z + 'px',
+    background: page.bg,
   })
   $('#percent').innerHTML = Math.round(z * 100) + '% ' + icon('ChevronDown', 13)
   ctx.setTransform(dp, 0, 0, dp, 0, 0)
@@ -351,19 +474,19 @@ function draw() {
   ctx.scale(z, z)
   ctx.save()
   ctx.beginPath()
-  ctx.rect(0, 0, b.w, b.h)
+  ctx.rect(0, 0, page.w, page.h)
   ctx.clip()
   render(ctx, b, edit?.id)
   if (d.grid) {
     const step = 20 * Math.max(1, Math.ceil(0.4 / z))
     ctx.beginPath()
-    for (let x = step; x < b.w; x += step) {
+    for (let x = step; x < page.w; x += step) {
       ctx.moveTo(x, 0)
-      ctx.lineTo(x, b.h)
+      ctx.lineTo(x, page.h)
     }
-    for (let y = step; y < b.h; y += step) {
+    for (let y = step; y < page.h; y += step) {
       ctx.moveTo(0, y)
-      ctx.lineTo(b.w, y)
+      ctx.lineTo(page.w, y)
     }
     ctx.strokeStyle = '#536e9a30'
     ctx.lineWidth = 1 / z
@@ -371,7 +494,7 @@ function draw() {
   }
   ctx.restore()
   handles = []
-  if (oy >= 32 && !b.zoom) {
+  if (!whiteboard && oy >= 32 && !b.zoom) {
     ctx.save()
     ctx.scale(1 / z, 1 / z)
     ctx.fillStyle = '#606e83'
@@ -470,6 +593,7 @@ function outline(o, full) {
 function cursor(handle) {
   if (drag?.mode === 'pan') return 'grabbing'
   if (space || tool === 'hand') return 'grab'
+  if (tool === 'eraser') return 'none'
   if (tool !== 'select') return tool === 'text' ? 'text' : 'crosshair'
   if (handle) return handle === 'rotate' ? 'grab' : handle + '-resize'
   return hover ? 'move' : 'default'
@@ -497,6 +621,7 @@ function editor(o) {
   el.setAttribute('aria-label', '编辑文字')
   stage.append(el)
   el.oninput = () => {
+    applyPageSize()
     positionEditor()
     // Keep an in-progress draft even when the user has not left the text box yet.
     o.text = el.value
@@ -565,6 +690,14 @@ function previewConnection(e, p, other) {
   if (id === other?.id && site === other.site) connectionHint.point = null
   else return { id, site }
 }
+function showRubber(p) {
+  rubber.hidden = false
+  rubber.classList.toggle('object', eraseMode === 'object')
+  Object.assign(rubber.style, {
+    width: eraseSize + 'px', height: eraseSize + 'px',
+    left: ox + p.x * z + 'px', top: oy + p.y * z + 'px',
+  })
+}
 surface.onpointerdown = (e) => {
   if (drag || !b || e.button === 2) return
   if (edit) $('#editor').blur()
@@ -575,12 +708,19 @@ surface.onpointerdown = (e) => {
   connectionHint = null
   surface.setPointerCapture(e.pointerId)
   if (tool === 'hand' || space || e.button === 1) {
-    drag = { ...state, mode: 'pan', x: b.ox, y: b.oy }
+    drag = { ...state, mode: 'pan', x: view().ox, y: view().oy }
+  } else if (tool === 'eraser') {
+    const erase = createEraser(b.objects, eraseMode, eraseSize / (2 * z))
+    drag = { ...state, mode: 'erase', original: b.objects, erase }
+    showRubber(p)
+    b.objects = erase(p)
   } else if (tool !== 'select') {
-    if (p.x < 0 || p.y < 0 || p.x > b.w || p.y > b.h) return
+    const page = sheet()
+    if (p.x < 0 || p.y < 0 || p.x > page.w || p.y > page.h) return
     const o = make(tool, p.x, p.y, 0.01, 0.01)
+    if (tool === 'text' && darkPaper(page.bg)) o.fill = '#ffffff'
     if (tool === 'pen')
-      Object.assign(o, penStyle, {
+      Object.assign(o, whiteboard ? { stroke: penColor(), sw: penSize } : penStyle, {
         points: [
           [0, 0],
           [0.001, 0.001],
@@ -640,6 +780,7 @@ surface.onpointerdown = (e) => {
 surface.onpointermove = (e) => {
   if (!b) return
   let p = pos(e)
+  if (tool === 'eraser' && !space && (!drag || drag.id === e.pointerId)) showRubber(p)
   if (!drag) {
     const old = hover, previous = connectionHint
     hover = tool === 'select' ? at(p) : null
@@ -660,8 +801,10 @@ surface.onpointermove = (e) => {
   if (!drag.moved && Math.hypot(dx, dy) < 2) return
   drag.moved = true
   if (mode === 'pan') {
-    b.ox = drag.x + dx
-    b.oy = drag.y + dy
+    view().ox = drag.x + dx
+    view().oy = drag.y + dy
+  } else if (mode === 'erase') {
+    b.objects = drag.erase(p)
   } else if (mode === 'create') {
     if (tool === 'pen') {
       const points = drag.points
@@ -760,6 +903,7 @@ function transformSelection(items) {
   syncConnections(b, changed)
 }
 surface.onpointerleave = () => {
+  rubber.hidden = true
   hover = null
   if (!drag) {
     connectionHint = null
@@ -777,20 +921,26 @@ function defaultSize(type) {
 surface.onpointerup = (e) => {
   if (!drag || drag.id !== e.pointerId) return
   const { mode, moved, o, single } = drag
+  if (mode === 'erase') {
+    b.objects = drag.erase(pos(e))
+    rubber.hidden = e.pointerType !== 'mouse'
+  }
   drag = null
   connectionHint = null
   guides = []
-  if (mode === 'create') {
+  if (mode === 'erase') commit()
+  else if (mode === 'create') {
     if (!moved && tool !== 'pen') {
       const dims = defaultSize(tool)
-      o.w = Math.min(dims[0], b.w)
-      o.h = Math.min(dims[1], b.h)
+      const page = sheet()
+      o.w = Math.min(dims[0], page.w)
+      o.h = Math.min(dims[1], page.h)
       if (tool !== 'text') {
         o.x -= o.w / 2
         o.y -= o.h / 2
       }
-      o.x = clamp(o.x, 0, b.w - o.w)
-      o.y = clamp(o.y, 0, b.h - o.h)
+      o.x = clamp(o.x, 0, page.w - o.w)
+      o.y = clamp(o.y, 0, page.h - o.h)
     }
     if (tool === 'text') {
       o.w = Math.max(1, o.w)
@@ -802,10 +952,13 @@ surface.onpointerup = (e) => {
       return
     }
     if (tool !== 'pen') tool = 'select'
+    else if (whiteboard) sel = []
     commit()
   } else if (mode === 'pan') {
-    current = snapshot()
-    persist(false)
+    if (!whiteboard) {
+      current = snapshot()
+      persist(false)
+    }
     draw()
   } else if (mode === 'marquee' || !moved) {
     if (single) sel = [single]
@@ -817,9 +970,10 @@ function abort() {
   if (drag) {
     const { mode, list, x, y, o } = drag
     if (list) replace(list.concat(drag.related))
+    if (mode === 'erase') b.objects = drag.original
     if (mode === 'pan') {
-      b.ox = x
-      b.oy = y
+      view().ox = x
+      view().oy = y
     }
     if (o) b.objects = b.objects.filter((a) => a !== o)
     drag = null
@@ -831,6 +985,7 @@ function abort() {
 }
 surface.onpointercancel = abort
 surface.ondblclick = (e) => {
+  if (tool !== 'select') return
   const o = at(pos(e))
   if (o?.type === 'text' && !edit) editor(o)
 }
@@ -840,9 +995,10 @@ surface.onwheel = (e) => {
   const r = stage.getBoundingClientRect()
   if (e.ctrlKey || e.metaKey) zoom(z * Math.exp(-e.deltaY * 0.002), e.clientX - r.left, e.clientY - r.top)
   else {
-    b.ox -= e.shiftKey ? e.deltaY : e.deltaX
-    b.oy -= e.shiftKey ? 0 : e.deltaY
+    view().ox -= e.shiftKey ? e.deltaY : e.deltaX
+    view().oy -= e.shiftKey ? 0 : e.deltaY
     draw()
+    if (whiteboard) return
     current = snapshot()
     persist(false)
   }
@@ -890,7 +1046,9 @@ function confirmExit() {
   prompt.showModal()
 }
 web?.addEventListener('message', ({ data }) => {
-  if (data === 'confirm-exit') confirmExit()
+  if (data === 'fullscreen-on' || data === 'fullscreen-off') setWhiteboard(data === 'fullscreen-on')
+  else if (data === 'fullscreen-error') toast('全屏切换失败，请重试')
+  else if (data === 'confirm-exit') confirmExit()
   else if (data.startsWith('saved:')) {
     if (data.toLowerCase().endsWith('.qinghui') && manualRevision === revision) setDirty(false)
     toast('已保存 ' + data.slice(6))
@@ -944,11 +1102,12 @@ function help() {
         ['临时关闭吸附', 'Alt + 拖动'],
         ['移动 1 / 10 / 0.1 像素', '方向键 / Shift / Alt'],
         ['平移 / 缩放', '空格 + 拖动 / Ctrl + 滚轮'],
-        ['适应窗口 / 收起侧栏', 'Ctrl + 0 / Tab'],
+        ['切换白板布局', 'F11'],
+        ...(whiteboard ? [['擦除 / 翻页', 'E / Page Up、Page Down']] : []),
+        [whiteboard ? '适应窗口 / 属性' : '适应窗口 / 收起侧栏', 'Ctrl + 0 / Tab'],
         ['编辑文字 / 完成', '双击 / Ctrl + Enter'],
         ['组合 / 取消组合', 'Ctrl + G / Ctrl + Shift + G'],
-        ['上移 / 下移一层', 'Ctrl + ] / ['],
-        ['置顶 / 置底', 'Ctrl + Shift + ] / ['],
+        ...(whiteboard ? [] : [['上移 / 下移一层', 'Ctrl + ] / ['], ['置顶 / 置底', 'Ctrl + Shift + ] / [']]),
         ['复制一份 / 全选', 'Ctrl + D / Ctrl + A'],
         ['撤销 / 重做', 'Ctrl + Z / Ctrl + Y'],
         ['打开 / 保存工程副本', 'Ctrl + O / Ctrl + S'],
@@ -956,19 +1115,21 @@ function help() {
       ]
         .map(([n, k]) => '<div><span>' + k + '</span>' + n + '</div>')
         .join('') +
-      '</div><p>可直接粘贴截图，或将图片拖入画布。右键标签页可管理画布。自动保存仅保留本机最近一次工作，请及时保存工程副本。</p>',
+      '</div>' + (whiteboard ? '<p>再次点书写或擦除可调整工具。像素擦保留文字和图片，对象擦删除碰到的整个对象。</p>' :
+        '<p>可直接粘贴截图，或将图片拖入画布。右键标签页可管理画布。自动保存仅保留本机最近一次工作，请及时保存工程副本。</p>'),
     '知道了',
   )
 }
 function exportDialog() {
+  const page = sheet()
   modal(
     '导出当前画布',
     '<p>' +
       esc(b.name) +
       '　' +
-      b.w +
+      page.w +
       ' × ' +
-      b.h +
+      page.h +
       ' px</p><label class="row">文件格式<select id="format"><option value="png">PNG 图片</option><option value="jpg">JPG 图片</option><option value="pdf">PDF 文档</option></select></label><label class="row">导出比例<select id="scale">' +
       [0.1, 0.25, 0.5, 1, 2, 3, 4]
         .map((n) => '<option ' + (n === 1 ? 'selected' : '') + ' value="' + n + '">' + n + '×</option>')
@@ -979,8 +1140,8 @@ function exportDialog() {
       const format = $('#format').value,
         scale = Number($('#scale').value),
         name = b.name
-      if (validateSize(b, scale)) return false
-      exportImage(b, format, scale, $('#alpha').checked, render)
+      if (validateSize(page, scale)) return false
+      exportImage(page, format, scale, $('#alpha').checked, render)
         .then((blob) => download(blob, name + '.' + format))
         .catch((e) => toast(e.message))
     },
@@ -989,13 +1150,13 @@ function exportDialog() {
     const format = $('#format').value,
       scale = Number($('#scale').value)
     $('#alphaLabel').hidden = format !== 'png'
-    const error = validateSize(b, scale)
+    const error = validateSize(page, scale)
     $('#dimension').textContent =
       error ||
       '输出 ' +
-        Math.round(b.w * scale) +
+        Math.round(page.w * scale) +
         ' × ' +
-        Math.round(b.h * scale) +
+        Math.round(page.h * scale) +
         ' px' +
         (format === 'pdf' ? ' · 单页位图 PDF' : '')
     $('dialog .primary').disabled = !!error
@@ -1032,11 +1193,12 @@ async function importFiles(files, p, replaceId) {
         commit()
         return
       }
-      const s = Math.min(1, (b.w * 0.85) / img.width, (b.h * 0.85) / img.height),
+      const page = sheet()
+      const s = Math.min(1, (page.w * 0.85) / img.width, (page.h * 0.85) / img.height),
         w = img.width * s,
         h = img.height * s
-      const x = clamp((p?.x ?? b.w / 2) - w / 2 + list.length * 20, 0, b.w - w),
-        y = clamp((p?.y ?? b.h / 2) - h / 2 + list.length * 20, 0, b.h - h)
+      const x = clamp((p?.x ?? page.w / 2) - w / 2 + list.length * 20, 0, page.w - w),
+        y = clamp((p?.y ?? page.h / 2) - h / 2 + list.length * 20, 0, page.h - h)
       list.push(make('image', x, y, w, h, { src, name: file.name }))
     } catch {
       toast('图片无法读取，请检查格式与尺寸')
@@ -1112,7 +1274,9 @@ document.addEventListener('paste', (e) => {
   if (files.length) importFiles(files)
   else if (e.clipboardData.getData('application/x-qinghui') && clipboard.length) act('paste')
   else if (text) {
-    const o = make('text', b.w * 0.1, b.h * 0.1, b.w * 0.8, 56, { text: text.slice(0, 1000000) })
+    const page = sheet()
+    const o = make('text', page.w * 0.1, page.h * 0.1, page.w * 0.8, 56, { text: text.slice(0, 1000000) })
+    if (darkPaper(page.bg)) o.fill = '#ffffff'
     b.objects.push(o)
     choose([o])
     tool = 'select'
@@ -1120,11 +1284,12 @@ document.addEventListener('paste', (e) => {
   } else if (clipboard.length) act('paste')
 })
 function switchBoard(board, change = false) {
+  closeProps()
   d.active = board.id
   b = board
   sel = []
   hover = null
-  tool = 'select'
+  tool = whiteboard ? (tool === 'eraser' ? 'eraser' : 'pen') : 'select'
   layers = false
   panel.scrollTop = 0
   if (change) commit()
@@ -1153,6 +1318,10 @@ function setProp(key, value, live = false) {
   if (['x', 'y', 'w', 'h', 'angle'].includes(key) && list.some((o) => o[key] !== value))
     detachStandalone(list)
   if (!list.length) {
+    if (whiteboard && value !== 'custom') {
+      applyPageSize()
+      customized.add(b.id)
+    }
     if (key === 'preset') {
       if (value === 'custom') {
         panel.querySelector('input').select()
@@ -1160,7 +1329,7 @@ function setProp(key, value, live = false) {
       }
       ;[b.w, b.h] = value.split('x').map(Number)
     } else if (['w', 'h', 'bg'].includes(key)) b[key] = value
-    if (key !== 'bg') b.zoom = b.ox = b.oy = 0
+    if (key !== 'bg') view().zoom = view().ox = view().oy = 0
   } else
     for (const o of list) {
       if (
@@ -1226,13 +1395,30 @@ panel.onkeydown = (e) => {
 }
 function hideMenu() {
   if (menu.hidden) return
+  menuAnchor?.removeAttribute('aria-expanded')
+  menuAnchor = null
   menu.hidden = true
   menu.replaceChildren()
 }
+function positionBoardMenu() {
+  const r = menuAnchor.getBoundingClientRect()
+  const left = r.left + (r.width - menu.offsetWidth) / 2
+  menu.style.left = clamp(left, 8, innerWidth - menu.offsetWidth - 8) + 'px'
+  menu.style.top = Math.max(6, dock.getBoundingClientRect().top - menu.offsetHeight - 8) + 'px'
+}
 function popup(content, anchor, x, y) {
+  hideMenu()
   if (typeof content === 'string') menu.innerHTML = content
   else menu.replaceChildren(content)
   menu.hidden = false
+  menu.scrollTop = 0
+  if (whiteboard) {
+    closeProps()
+    menuAnchor = dock.contains(anchor) ? anchor : dock.querySelector('[data-act=boardMenu]')
+    menuAnchor.setAttribute('aria-expanded', 'true')
+    positionBoardMenu()
+    return
+  }
   if (anchor) {
     const r = anchor.getBoundingClientRect(),
       side = anchor.closest('nav')
@@ -1281,6 +1467,16 @@ function tabMenu(id, x, y) {
 }
 function contextMenu(e) {
   e.preventDefault()
+  if (whiteboard) {
+    if (e.target === surface && !drag) {
+      const o = at(pos(e))
+      if (!o || !sel.includes(unit(o))) choose(o ? [o] : [])
+      selectTool('select')
+      closeProps()
+      toggleProps()
+    }
+    return
+  }
   const el = e.target.closest('[data-act^="tab:"]')
   if (el) {
     tabMenu(el.dataset.act.split(':')[1], e.clientX, e.clientY)
@@ -1327,7 +1523,8 @@ document.addEventListener('contextmenu', (e) => {
 document.addEventListener(
   'pointerdown',
   (e) => {
-    if (!menu.contains(e.target)) hideMenu()
+    if (!menu.contains(e.target) && !menuAnchor?.contains(e.target)) hideMenu()
+    if (whiteboard && !aside.contains(e.target) && !e.target.closest('[data-act=boardProps]')) closeProps()
     if (panel.contains(e.target) && (edit || panel.contains(document.activeElement))) {
       preserveInspector = { count: selected().length }
       setTimeout(() => (preserveInspector = false), 0)
@@ -1350,8 +1547,71 @@ function act(action, el) {
   const [cmd, arg, val] = action.split(':'),
     list = selected(),
     a = list[0]
+  if (whiteboard && ['layers', 'lock', 'freeze', 'hide', 'up', 'down', 'front', 'back'].includes(cmd)) return
+  if (whiteboard && el && menuAnchor === el) return hideMenu()
+  if (whiteboard && !el && !menu.hidden) hideMenu()
   const group = arg ? b.objects.filter((o) => unit(o) === arg) : []
   switch (cmd) {
+    case 'whiteboard':
+      toggleWhiteboard()
+      return
+    case 'minimize':
+    case 'close':
+      web?.postMessage(cmd)
+      return
+    case 'boardMenu':
+      popup(boardMenu(d, $('#saved').textContent, !!web, z), el)
+      return
+    case 'insert':
+      popup(insertMenu(), el)
+      return
+    case 'boardSetup':
+      sel = []
+      draw()
+      closeProps()
+      toggleProps()
+      return
+    case 'boardProps':
+      hideMenu()
+      toggleProps()
+      return
+    case 'pages':
+      contextTab = b
+      popup(pageMenu(d, b), el)
+      menu.querySelector('.active').scrollIntoView({ block: 'nearest' })
+      return
+    case 'prev':
+    case 'next': {
+      const page = d.boards[d.boards.indexOf(b) + (cmd === 'prev' ? -1 : 1)]
+      if (page) switchBoard(page)
+      return
+    }
+    case 'palette': {
+      const tones = el.closest('.wb-colors').querySelector('.wb-tones')
+      tones.hidden = !tones.hidden
+      el.setAttribute('aria-expanded', !tones.hidden)
+      if (menuAnchor) positionBoardMenu()
+      else if (!tones.hidden) tones.scrollIntoView({ block: 'nearest' })
+      return
+    }
+    case 'ink':
+      ink = arg
+      toolbar()
+      return
+    case 'penSize':
+      penSize = Number(arg)
+      return
+    case 'lineSize':
+    case 'typeSize':
+      setProp(cmd === 'lineSize' ? 'sw' : 'size', Number(arg))
+      return
+    case 'eraseMode':
+      eraseMode = arg
+      toolbar()
+      return
+    case 'eraseSize':
+      eraseSize = Number(arg)
+      return
     case 'cancel':
       dialog.close()
       return
@@ -1367,6 +1627,7 @@ function act(action, el) {
     case 'new':
       confirmAction('新建工程将替换当前草稿。请先保存需要保留的工程。', '新建', async () => {
         const t = blank()
+        if (whiteboard) Object.assign(t, boardSize())
         await loadDoc({ ...d, name: '未命名工程', active: t.id, boards: [t], assets: {} })
         persist(false)
       })
@@ -1440,6 +1701,7 @@ function act(action, el) {
       let i = d.boards.length + 1
       while (d.boards.some((v) => v.name === '画布 ' + i)) i++
       const t = blank('画布 ' + i, b.w, b.h)
+      if (whiteboard) Object.assign(t, boardSize())
       d.boards.push(t)
       switchBoard(t, true)
       return
@@ -1466,6 +1728,7 @@ function act(action, el) {
       )
       return
     case 'focus': {
+      if (whiteboard) return toggleProps()
       const hidden = document.body.classList.toggle('focus')
       const button = $('[data-act=focus]')
       button.title = hidden ? '展开属性栏  Tab' : '收起属性栏  Tab'
@@ -1473,8 +1736,12 @@ function act(action, el) {
       return
     }
     case 'tool':
+      if (whiteboard && arg === tool && el && ['pen', 'eraser'].includes(arg)) {
+        popup(arg === 'pen' ? penMenu(penColor(), penSize) : eraserMenu(eraseMode, eraseSize), el)
+        return
+      }
       if (arg === 'shapes') {
-        popup(shapeLibrary(), el)
+        popup(shapeLibrary(), whiteboard ? dock.querySelector('[data-act=insert]') : el)
         $('#shapeSearch').focus({ preventScroll: true })
         return
       }
@@ -1492,6 +1759,7 @@ function act(action, el) {
       selectTool(arg)
       return
     case 'edit':
+      closeProps()
       if (a?.type === 'text') editor(a)
       return
     case 'replace':
@@ -1503,8 +1771,12 @@ function act(action, el) {
       d[arg] = !d[arg]
       break
     case 'swap':
+      if (whiteboard) {
+        applyPageSize()
+        customized.add(b.id)
+      }
       ;[b.w, b.h] = [b.h, b.w]
-      b.zoom = b.ox = b.oy = 0
+      view().zoom = view().ox = view().oy = 0
       break
     case 'ratio':
       ratio = !ratio
@@ -1541,6 +1813,7 @@ function act(action, el) {
     case 'copy':
     case 'cut':
       copySelection(cmd === 'cut')
+      if (whiteboard) sidebar()
       return
     case 'duplicate':
     case 'paste': {
@@ -1607,7 +1880,7 @@ function act(action, el) {
 }
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]')
-  if (el && menu.contains(e.target)) hideMenu()
+  if (el && menu.contains(e.target) && el.dataset.act !== 'palette') hideMenu()
   if (el) {
     act(el.dataset.act, el)
     return
@@ -1636,6 +1909,11 @@ window.addEventListener('keydown', (e) => {
   if (!b || dialog.open || exitPrompt || e.isComposing) return
   const k = e.key.toLowerCase(),
     ctrl = e.ctrlKey || e.metaKey
+  if (k === 'f11' && !ctrl && !e.altKey) {
+    e.preventDefault()
+    if (!e.repeat && !drag) toggleWhiteboard()
+    return
+  }
   if (!menu.hidden && k === 'escape') {
     e.preventDefault()
     hideMenu()
@@ -1652,10 +1930,25 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (k === 'escape') {
+    if (whiteboard && aside.classList.contains('open')) {
+      closeProps()
+      surface.focus({ preventScroll: true })
+      return
+    }
+    if (whiteboard && !drag && !sel.length && ['select', 'pen', 'eraser'].includes(tool))
+      return toggleWhiteboard()
     abort()
     return
   }
   if (drag) return
+  if (whiteboard && !ctrl && !e.altKey) {
+    const action = { e: 'tool:eraser', pageup: 'prev', pagedown: 'next' }[k]
+    if (action) {
+      e.preventDefault()
+      act(action)
+      return
+    }
+  }
   let command
   if (ctrl) {
     command = {

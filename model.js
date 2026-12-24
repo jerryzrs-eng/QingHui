@@ -147,6 +147,52 @@ function penPath(o) {
   o.points.forEach(([x, y]) => p.lineTo(x * o.w, y * o.h))
   return p
 }
+// A brush segment is a capsule, including the round ends of a single tap.
+export function capsule(ax, ay, bx, by, radius) {
+  const path = new Path2D()
+  const a = Math.atan2(by - ay, bx - ax) - Math.PI / 2
+  path.arc(bx, by, radius, a, a + Math.PI)
+  path.arc(ax, ay, radius, a + Math.PI, a + 2 * Math.PI)
+  path.closePath()
+  return path
+}
+
+// Clip the current object, never the board beneath it. Intersecting separate
+// inverse clips keeps crossing eraser strokes from filling each other back in.
+const cutCache = new WeakMap()
+function cutClips(o, cut) {
+  const sx = o.flipX ? -o.w : o.w, sy = !!o.flipX !== !!o.flipY ? -o.h : o.h
+  const pad = 2 + o.sw + (o.arrowSize ?? 16)
+  const cached = cutCache.get(cut)
+  if (cached && cached.sx === sx && cached.sy === sy && cached.pad === pad) return cached.clips
+  const clips = []
+  const { w, h, r, points } = cut
+  const matrix = new DOMMatrix([sx / w, 0, 0, sy / h, sx < 0 ? o.w : 0, sy < 0 ? o.h : 0])
+  // Disjoint capsules may share a clip. Keep the search bounded even for
+  // repeated scribbles over the same area.
+  const lanes = []
+  for (let i = points.length === 1 ? 0 : 1; i < points.length; i++) {
+    const [ax, ay] = points[Math.max(0, i - 1)], [bx, by] = points[i]
+    const left = Math.min(ax, bx) - r, right = Math.max(ax, bx) + r
+    const top = Math.min(ay, by) - r, bottom = Math.max(ay, by) + r
+    let lane = lanes.find((v) => right < v.left || left > v.right || top > v.bottom || bottom < v.top)
+    if (!lane) {
+      const clip = new Path2D()
+      clip.rect(-pad, -pad, o.w + 2 * pad, o.h + 2 * pad)
+      lane = { left, right, top, bottom, clip }
+      clips.push(clip)
+      if (lanes.length >= 32) lanes.shift()
+      lanes.push(lane)
+    }
+    lane.clip.addPath(capsule(ax, ay, bx, by, r), matrix)
+    lane.left = Math.min(lane.left, left)
+    lane.right = Math.max(lane.right, right)
+    lane.top = Math.min(lane.top, top)
+    lane.bottom = Math.max(lane.bottom, bottom)
+  }
+  cutCache.set(cut, { sx, sy, pad, clips })
+  return clips
+}
 function paint(ctx, o) {
   const { w, h } = o
   ctx.save()
@@ -154,6 +200,9 @@ function paint(ctx, o) {
   ctx.translate(o.x + w / 2, o.y + h / 2)
   ctx.rotate((o.angle * Math.PI) / 180)
   ctx.translate(-w / 2, -h / 2)
+  if (o.cuts)
+    for (const cut of o.cuts)
+      for (const clip of cutClips(o, cut)) ctx.clip(clip, 'evenodd')
   if (o.type === 'text') {
     ctx.font = font(o)
     ctx.fontKerning = 'none'
@@ -220,6 +269,12 @@ export function bounds(o) {
     h = t * o.h + s * o.w
   return { x: o.x + (o.w - w) / 2, y: o.y + (o.h - h) / 2, w, h }
 }
+export function inkBounds(o) {
+  if (o.type !== 'text') return bounds(o)
+  const h = Math.max(o.h, lines(o).length * o.size * o.leading)
+  const c = rotate({ x: o.x + o.w / 2, y: o.y + h / 2 }, center(o), o.angle)
+  return bounds({ ...o, x: c.x - o.w / 2, y: c.y - h / 2, h })
+}
 export function box(objects) {
   const list = objects.map(bounds)
   const x = Math.min(...list.map((o) => o.x)),
@@ -241,6 +296,10 @@ export function hit(o, p, z) {
     if (x < 0 || x > o.w || y < 0) return false
     return y <= o.h || (o.type === 'text' && y < lines(o).length * o.size * o.leading)
   }
+  if (o.cuts)
+    for (const cut of o.cuts)
+      for (const clip of cutClips(o, cut))
+        if (!measure.isPointInPath(clip, x, y, 'evenodd')) return false
   measure.lineWidth = Math.max(o.sw, 10 / z)
   return o.type === 'pen' ? measure.isPointInStroke(penPath(o), x, y) : hitShape(measure, o, x, y)
 }

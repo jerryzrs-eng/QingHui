@@ -16,6 +16,8 @@
 
 安装 `playwright Pillow PyMuPDF` 后执行 `.\build.bat -Test` 可在发布 EXE 前依次运行 `tests/text.py`、`tests/shapes.py`、`tests/files.py`、`tests/library.py`、`tests/interface.py` 和 `tests/connections.py`。形状库测试会把全部预设逐个插入空白画布，保存、重开并导出透明 PNG。界面测试覆盖文本溢出、组合缩放、标签和退出确认。连接符测试覆盖端点吸附、变换跟随、断开与重接、撤销、复制和工程重开。
 
+第七组 `tests/whiteboard.py` 覆盖白板切换、视图恢复、翻页、画笔、像素擦和对象擦、透明 PNG 和保存重开。测试模拟 WebView2 窗口消息，并在浏览器备用版验证全屏 API。桌面版需另行检查全屏、最小化和复原。
+
 测试访问的是本地拦截的页面，浏览器使用独立配置。可通过环境变量 `CHROMIUM` 指定浏览器可执行文件。未指定时优先查找 PATH 上的 Chromium 和 Windows 的 Edge，也可用 `py -3 -m playwright install chromium` 准备 Playwright 自带的 Chromium。
 
 Windows 上的剪贴板测试默认在页面内传递数据。仅在允许覆盖系统剪贴板时才设置 `QINGHUI_SYSTEM_CLIPBOARD=1`。测试不会操作 Windows 文件对话框。手工复测 EXE 时可在启动它的终端为 `WEBVIEW2_USER_DATA_FOLDER` 指定独立的空目录，避免覆盖日常草稿。请先退出其他轻绘实例。
@@ -36,6 +38,8 @@ python3 native/verify.py
 `verify.py` 读取 PE 表，检查架构、图形子系统、导入库、DPI 清单、图标、版本、许可证、加载器哈希和 HTML 内容。每次更新前端后都要重新执行构建与校验。安装 Chromium 及上述 Python 测试依赖后可运行 `npm test`。
 
 ## 宿主接口
+
+- 页面用 `fullscreen-on` 和 `fullscreen-off` 请求进入或退出白板，宿主在窗口线程切换边框，并以同名消息回传实际状态。切换失败另发 `fullscreen-error`。全屏使用所在显示器的完整边界，退出时恢复原窗口位置和最大化状态。`minimize` 最小化窗口，`close` 进入现有 WM_CLOSE 保存检查。
 
 - 内置 HTML 使用固定来源 `https://qinghui.invalid/`，由进程内的 WebResourceRequested 回调直接提供。其他 HTTP 请求返回 404。跳转、弹窗、浏览器缩放与浏览器快捷键已禁用。
 - 页面可调用 `window.chrome.webview.postMessage('dirty')` 标记未保存，成功保存后发送 `'clean'`。有未保存更改时，宿主拦截关闭请求并向页面发送 `confirm-exit`，由页面显示确认框并返回 `exit-cancelled` 或 `exit-confirmed`。宿主在 WebView2 回调返回后再关闭窗口，保存进行中仍会阻止退出。

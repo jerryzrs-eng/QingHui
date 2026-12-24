@@ -22,7 +22,7 @@ fs.mkdirSync('dist', { recursive: true })
 fs.writeFileSync(
   'dist/index.html',
   '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>轻绘</title><style>' +
-    read('style.css') +
+    read('style.css') + read('whiteboard.css') +
     '</style><body><!--' +
     read(path.join(lucide, 'LICENSE')) +
     '--><script>' +
