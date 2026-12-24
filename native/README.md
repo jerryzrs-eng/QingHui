@@ -4,6 +4,12 @@
 
 首次启动会把随 EXE 打包的微软加载器写入 `%LOCALAPPDATA%\QingHui`。每次启动都会核对加载器与内嵌文件是否一致。WebView2 用户资料、缓存和本机草稿保存在同一目录的 `WebView2` 子目录中。移动到其他电脑之前，请手动保存并复制 `.qinghui` 工程。彻底清理本机数据时，先备份工程，再关闭所有轻绘窗口并删除上述目录。
 
+## 启动与画布资源
+
+- 桌面版正常启动时，宿主在初始化 WebView2 之前切入全屏。前端优先恢复本机草稿，没有草稿时打开深色点阵无限画布。按 F11 可切换到编辑布局。最近使用的 12 种形状保存在当前 WebView2 用户资料的 `localStorage` 中，独立于工程文件。
+- 无限画布使用 `infinite.js` 按 1024 × 1024 个画布像素分块索引对象。渲染时查询当前视野，向外多预取一圈。空白区域无需分配额外画布，平移到远处会释放已离开预取范围的图片解码引用。工程中的对象和压缩原图仍在内存中，实际内存占用也受 WebView2 缓存与垃圾回收影响。
+- 无限画布默认导出当前视野。导出全部内容时，按可见对象的范围向四周各扩展 16 个画布像素，按绘制顺序解码所需图片。输出上限为 3200 万像素，单边不超过 32767 像素，超限时下调无限画布的导出比例。
+
 ## 在 Windows 11 x64 上构建
 
 先确保命令行能调用 Python 3（`py -3` 或 `python`）。在项目根目录运行 `.\build.bat`，也可以在允许执行脚本的 PowerShell 里运行 `.\build.ps1`。批处理使用 Windows 自带的 PowerShell 5.1，不修改系统执行策略。路径可以包含中文和空格。
@@ -14,7 +20,11 @@
 
 ### 测试
 
-安装 `playwright Pillow PyMuPDF` 后执行 `.\build.bat -Test` 可在发布 EXE 前依次运行 `tests/text.py`、`tests/shapes.py`、`tests/files.py`、`tests/library.py`、`tests/interface.py` 和 `tests/connections.py`。形状库测试会把全部预设逐个插入空白画布，保存、重开并导出透明 PNG。界面测试覆盖文本溢出、组合缩放、标签和退出确认。连接符测试覆盖端点吸附、变换跟随、断开与重接、撤销、复制和工程重开。
+安装 `playwright Pillow PyMuPDF` 后执行 `.\build.bat -Test`，会先校验 EXE，再运行 `tests/` 中的 11 套测试。测试使用独立的浏览器配置，模拟原生消息。
+
+- `text.py`、`shapes.py`、`files.py`、`library.py`、`interface.py` 和 `connections.py` 覆盖原有编辑、工程读写和导出。形状库测试逐个插入全部预设，保存、重开并导出透明 PNG。
+- `whiteboard.py`、`curves.py` 和 `gestures.py` 覆盖布局切换、退出确认、橡皮擦、函数曲线、特殊角吸附及拖动复制。
+- `quick.py` 验证触控菜单、混合选区和最近形状。`infinite.py` 验证跨区书写、位图释放与重新解码、视野恢复、旧页兼容和两种导出范围。
 
 第七组 `tests/whiteboard.py` 覆盖白板切换、视图恢复、翻页、画笔、像素擦和对象擦、透明 PNG 和保存重开。测试模拟 WebView2 窗口消息，并在浏览器备用版验证全屏 API。桌面版需另行检查全屏、最小化和复原。
 
@@ -48,4 +58,4 @@ python3 native/verify.py
 - 内置 HTML 使用固定来源 `https://qinghui.invalid/`，由进程内的 WebResourceRequested 回调直接提供。其他 HTTP 请求返回 404。跳转、弹窗、浏览器缩放与浏览器快捷键已禁用。
 - 页面可调用 `window.chrome.webview.postMessage('dirty')` 标记未保存，成功保存后发送 `'clean'`。处于全屏白板或有未保存更改时，宿主拦截关闭请求并向页面发送 `confirm-exit`，由页面显示确认框并返回 `exit-cancelled` 或 `exit-confirmed`。宿主在 WebView2 回调返回后再关闭窗口，保存进行中仍会阻止退出。
 - 页面通过 Blob 下载链接发起保存。宿主在 WebView2 回调之外打开 Windows 文件对话框，支持 qinghui、png、jpg、jpeg、pdf。保存完成时，通过 WebView2 的 message 事件返回 `saved:` 加用户选定的文件名。取消或失败时返回 `cancelled:` 或 `failed:` 和当时的文件名。
-- 建议发布前在 Windows 11 上复测中文输入与文件名、剪贴板、跨屏 DPI、项目保存和恢复、取消导出以及未保存退出提示。
+- 建议发布前在 Windows 11 上分别复测无草稿启动、恢复有限页与无限页、F11 切换、远距离平移后回到原点、当前视野和全部内容导出。另需检查中文输入与文件名、剪贴板、跨屏 DPI、项目保存和恢复、取消导出以及未保存退出提示。

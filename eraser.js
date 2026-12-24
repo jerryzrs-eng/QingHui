@@ -50,10 +50,10 @@ function addPoint(points, p) {
 
 // One gesture owns one snapshot. No source object is mutated, so cancelling
 // needs only the original array and mouseup commits a single history entry.
-export function createEraser(objects, mode, radius) {
+export function createEraser(objects, mode, radius, nearby = objects) {
   const pixel = mode === 'pixel'
   const candidates = new Map()
-  for (const o of objects) {
+  for (const o of nearby) {
     if (o.hidden || o.locked || !o.opacity || (pixel && ['image', 'text'].includes(o.type))) continue
     const { x, y, w, h } = inkBounds(o)
     const pad = radius + o.sw + (o.arrowSize ?? 16)

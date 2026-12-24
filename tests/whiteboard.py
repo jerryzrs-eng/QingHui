@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
-from browser import launch
+from browser import launch, legacy_project
 
 INDEX = Path(__file__).resolve().parents[1] / "dist" / "index.html"
 URL = "https://qinghui.invalid/"
@@ -17,6 +17,7 @@ def open_app(page):
     page.route(URL, lambda route: route.fulfill(path=INDEX, content_type="text/html"))
     page.set_default_timeout(10000)
     page.goto(URL)
+    legacy_project(page)
     expect(page.locator("#tabs button")).to_have_count(2)
 
 
@@ -45,7 +46,8 @@ def browser_fullscreen(page):
     page.wait_for_function("() => !!document.fullscreenElement")
     expect(page.locator("body.whiteboard #dock")).to_be_visible()
     expect(page.locator('#dock [data-act="minimize"]')).to_have_count(0)
-    page.locator('#dock [data-act="boardProps"]').click()
+    page.locator('#dock [data-act="more"]').click()
+    page.locator('#menu [data-act="boardProps"]').click()
     check_dots(True)
     switch.click()
     check_dots(False)
@@ -66,11 +68,11 @@ def touch_controls(page):
     page.locator("#tabs button").last.tap()
     tap("whiteboard", "header")
     expect(page.locator("#dock")).to_be_visible()
-    tap("insert")
-    tap("tool:shapes", "#menu")
+    tap("tool:shapes")
     tap("tool:rect", "#menu")
     page.touchscreen.tap(190, 230)
-    tap("boardProps")
+    tap("more")
+    tap("boardProps", "#menu")
     panel = page.locator("aside #panel")
     expect(panel.locator('[data-act^="paint:fill:"]:visible')).to_have_count(6)
     expect(panel.locator('[data-act^="paint:stroke:"]:visible')).to_have_count(6)
@@ -78,7 +80,7 @@ def touch_controls(page):
     tap("paint:fill:#ffcf45", "#panel")
     tap("lineSize:7", "#panel")
     expect(panel.locator('[data-prop="sw"]')).to_have_value("7")
-    tap("boardProps")
+    tap("boardProps", "#panel")
     tap("tool:eraser")
     tap("tool:eraser")
     tap("eraseSize:56", "#menu")
@@ -107,6 +109,8 @@ def exercise(page):
           }
         })""")
     open_app(page)
+    fullscreen_cycle = ["fullscreen-on", "fullscreen-off"]
+    assert page.evaluate("fullscreenRequests") == fullscreen_cycle
     key = page.keyboard.press
     tabs = page.locator("#tabs button")
     menu = page.locator("#menu")
@@ -126,6 +130,7 @@ def exercise(page):
 
     def transparent_png():
         key("Control+e")
+        expect(page.locator("#exportRange")).to_have_value("view")
         page.check("#alpha")
         with Image.open(io.BytesIO(download(submit.click))) as image:
             assert image.format == "PNG" and image.size == (1440, 900)
@@ -176,7 +181,7 @@ def exercise(page):
         expect(page.locator(selector)).to_be_visible()
     expect(page.locator("#percent")).to_contain_text("50%")
     assert save() == original
-    assert page.evaluate("fullscreenRequests") == ["fullscreen-on", "fullscreen-off"]
+    assert page.evaluate("fullscreenRequests") == fullscreen_cycle * 2
     print("PASS F11, WebView2 messages and editor view restoration")
 
     key("Tab")
@@ -195,6 +200,7 @@ def exercise(page):
     board = doc["boards"][-1]
     assert doc["boards"][:-1] == original["boards"]
     assert doc["active"] == board["id"] and not board["objects"]
+    assert board["infinite"]
     assert (board["w"], board["h"], board["bg"]) == (1440, 900, "#0f1b27")
     # This new page maps one project pixel to one CSS pixel.
     assert paper.bounding_box() == {"x": 0, "y": 0, **VIEWPORT}
@@ -214,28 +220,33 @@ def exercise(page):
     expect(menu.locator('[data-act^="tab:"]')).to_have_count(3)
     click("tab:" + original["active"], "#menu")
     assert save()["active"] == original["active"]
+    click("more")
+    click("boardProps", "#menu")
+    expect(page.locator('#panel [data-prop="w"]')).to_be_visible()
+    click("boardProps", "#panel")
     click("pages")
     click("tab:" + board["id"], "#menu")
-    click("boardProps")
-    expect(page.locator('#panel [data-prop="w"]')).to_be_visible()
+    click("more")
+    click("boardProps", "#menu")
+    expect(page.locator('#panel [data-act="homeView"]')).to_be_visible()
+    expect(page.locator('#panel [data-prop="w"]')).to_have_count(0)
     expect(page.locator('[data-act="layers"]:visible, [data-layer]:visible, [data-hex]:visible')).to_have_count(0)
-    click("boardProps")
+    click("boardProps", "#panel")
     expect(page.locator("#panel")).to_be_hidden()
     print("PASS fullscreen new page, unchanged existing pages, page list and simplified properties")
 
     # Stack a pen stroke, a rectangle, an image and text in separate horizontal bands.
-    click("insert")
-    click("tool:shapes", "#menu")
+    click("tool:shapes")
     click("tool:rect", "#menu")
     drag((360, 180), (1080, 320))
-    click("insert")
+    click("more")
     click("tool:text", "#menu")
     page.mouse.click(635, 560)
     page.fill("#editor", "MMMMMMMM")
     key("Control+Enter")
     image = io.BytesIO()
     Image.new("RGB", (200, 100), (32, 64, 220)).save(image, "PNG")
-    click("insert")
+    click("more")
     with page.expect_file_chooser() as chooser:
         click("tool:image", "#menu")
     chooser.value.set_files({"name": "blue.png", "mimeType": "image/png", "buffer": image.getvalue()})
@@ -304,7 +315,7 @@ def exercise(page):
     expect(page.locator("body.whiteboard")).to_have_count(0)
     expect(page.locator("header")).to_be_visible()
     expect(page.locator("aside")).to_be_hidden()
-    assert page.evaluate("fullscreenRequests") == ["fullscreen-on", "fullscreen-off"] * 2
+    assert page.evaluate("fullscreenRequests") == fullscreen_cycle * 3
     click("add", "footer")
     expect(tabs).to_have_count(4)
     page.locator("#file").set_input_files({
@@ -313,6 +324,9 @@ def exercise(page):
     submit.click()
     expect(tabs).to_have_count(3)
     assert save() == saved
+    # The viewport export must use the same 1440 × 900 whiteboard camera.
+    key("F11")
+    expect(dock).to_be_visible()
     assert transparent_png() == erased
     print("PASS moving erased shapes, object eraser, collapsed sidebar and project round trip")
 

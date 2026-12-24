@@ -8,6 +8,8 @@ import {
   blank,
   initial,
   decode,
+  readBitmap,
+  renderExport,
   images,
   render,
   center,
@@ -24,10 +26,11 @@ import {
 } from './model'
 import { snapMove, resize, rotateItems, align } from './geometry'
 import { snapAngle, snapPoint, lineOffset } from './angles'
-import { placeQuickBar, showAngle } from './selectionUI'
+import { placeQuickBar, showAngle, quickMenu, positionQuickMenu } from './selectionUI'
+import { visibleObjects, invalidateTiles, contentBounds, limitedScale } from './infinite'
 import { findConnection } from './connectionSites'
 import { handleLink, setEnds, syncConnections, relatedLines, detachStandalone } from './connections'
-import { shapeLibrary } from './library'
+import { shapeLibrary, rememberShape } from './library'
 import { strokeOnly } from './shapes'
 import { isCurve, curveVisible } from './curves'
 import { changePlot, trimPlot } from './plot'
@@ -41,6 +44,7 @@ import {
 
 const $ = (s) => document.querySelector(s)
 document.body.innerHTML = shell(logo)
+document.body.style.visibility = 'hidden'
 const surface = $('#surface'),
   ctx = surface.getContext('2d'),
   stage = $('main'),
@@ -95,10 +99,26 @@ const boardViews = new Map()
 const customized = new Set()
 let whiteboard = false, editorState, previewId, menuAnchor
 let eraseMode = 'pixel', eraseSize = 32, penSize = 4, ink
+let nearby = [], quickBounds
 
-// The whiteboard camera never overwrites the regular editor's zoom and pan.
+function endless(name) {
+  return { ...blank(name), ...boardSize(), infinite: true }
+}
+function viewport() {
+  return { x: -ox / z, y: -oy / z, w: W / z, h: H / z }
+}
+function workArea() {
+  const page = sheet()
+  return page.infinite ? viewport() : { x: 0, y: 0, w: page.w, h: page.h }
+}
+function dockHeight() {
+  return whiteboard ? parseFloat(getComputedStyle(document.body).getPropertyValue('--dock-base')) : 0
+}
+
+// Infinite pages share the same world center in both layouts. A fixed page
+// keeps its original editor camera while the board initially fits the sheet.
 function view() {
-  if (!whiteboard) return b
+  if (!whiteboard || b.infinite) return b
   if (!boardViews.has(b.id)) boardViews.set(b.id, { zoom: 0, ox: 0, oy: 0 })
   return boardViews.get(b.id)
 }
@@ -121,13 +141,13 @@ function penColor() {
 }
 function closeProps() {
   aside.classList.remove('open')
-  dock.querySelector('[data-act=boardProps]')?.removeAttribute('aria-expanded')
+  dock.querySelector('[data-act=more]')?.removeAttribute('aria-expanded')
 }
 function toggleProps() {
   if (aside.classList.contains('open')) return closeProps()
   aside.classList.add('open')
   sidebar()
-  dock.querySelector('[data-act=boardProps]').setAttribute('aria-expanded', 'true')
+  dock.querySelector('[data-act=more]').setAttribute('aria-expanded', 'true')
   panel.scrollTop = 0
 }
 function setWhiteboard(active) {
@@ -192,7 +212,11 @@ const cacheAssets = () => {
       delete d.assets[id]
     }
 }
-const selected = () => b.objects.filter((o) => sel.includes(unit(o)) && !o.locked && !o.hidden)
+const selected = () => {
+  if (!sel.length) return []
+  const ids = new Set(sel)
+  return b.objects.filter((o) => ids.has(unit(o)) && !o.locked && !o.hidden)
+}
 const choose = (list) => {
   sel = [...new Set(list.map(unit))]
 }
@@ -231,7 +255,9 @@ function saveLocal() {
   const rev = revision
   try {
     const tx = db.transaction('draft', 'readwrite')
-    tx.objectStore('draft').put(project(), 'doc')
+    const doc = project()
+    if (whiteboard && !b.infinite) doc.boardView = { ...view() }
+    tx.objectStore('draft').put(doc, 'doc')
     tx.oncomplete = () => {
       if (rev === revision) status('已自动保存')
     }
@@ -255,6 +281,8 @@ function history(state) {
   if (!list.length) return
   other.push(snapshot())
   const old = JSON.parse(list.pop())
+  const cameras = new Map(d.boards.filter((v) => v.infinite).map(({ id, zoom, ox, oy }) => [id, { zoom, ox, oy }]))
+  for (const board of old.boards) if (board.infinite) Object.assign(board, cameras.get(board.id))
   d = { ...old, assets: d.assets }
   b = d.boards.find((v) => v.id === d.active)
   choose([])
@@ -263,6 +291,7 @@ function history(state) {
   refresh()
 }
 function commit() {
+  invalidateTiles()
   if (b.objects.length) applyPageSize()
   syncConnections(b)
   const next = snapshot()
@@ -287,16 +316,54 @@ function replace(list) {
   const m = new Map(list.map((o) => [o.id, o]))
   b.objects = b.objects.map((o) => m.get(o.id) || o)
 }
-async function loadDoc(doc) {
-  for (const board of doc.boards) syncConnections(board)
-  const decoded = new Map()
-  for (const [k, url] of Object.entries(doc.assets)) {
-    const img = new Image()
-    img.src = url
-    await img.decode()
-    if (img.naturalWidth * img.naturalHeight > 64000000) throw Error('图片超过 6400 万像素')
-    decoded.set(k, img)
+// A project keeps its compressed sources. Only active tiles keep decoded
+// images. At most two outstanding decodes survive a rapid pan or page swap.
+let wanted = new Set(), bitmapFrame
+const loading = new Set(), failed = new Set()
+function loadVisible() {
+  const assets = d.assets
+  for (const src of wanted) {
+    if (loading.size >= 2) break
+    if (images.has(src) || loading.has(src) || failed.has(src) || !assets[src]) continue
+    loading.add(src)
+    readBitmap(assets[src]).then((image) => {
+      if (assets !== d.assets || !wanted.has(src)) return
+      images.set(src, image)
+      if (!bitmapFrame) bitmapFrame = requestAnimationFrame(() => {
+        bitmapFrame = null
+        draw()
+      })
+    }).catch(() => {
+      if (assets === d.assets && wanted.has(src)) {
+        failed.add(src)
+        toast('图片暂时无法显示')
+      }
+    }).finally(() => {
+      loading.delete(src)
+      loadVisible()
+    })
   }
+}
+function refreshImages(objects) {
+  wanted = new Set()
+  for (const o of objects) if (!o.hidden && o.type === 'image') wanted.add(o.src)
+  for (const src of images.keys()) if (!wanted.has(src)) images.delete(src)
+  for (const src of failed) if (!wanted.has(src)) failed.delete(src)
+  loadVisible()
+}
+async function loadDoc(doc, local = false) {
+  for (const board of doc.boards) syncConnections(board)
+  // Validate the import before replacing the current document, with a bounded
+  // warm cache. Local drafts already passed this check when first imported.
+  const decoded = new Map()
+  let remaining = 12_000_000
+  if (!local) for (const [k, url] of Object.entries(doc.assets)) {
+    const img = await readBitmap(url)
+    remaining -= img.naturalWidth * img.naturalHeight
+    if (remaining >= 0) decoded.set(k, img)
+  }
+  invalidateTiles()
+  failed.clear()
   images.clear()
   decoded.forEach((v, k) => images.set(k, v))
   d = doc
@@ -330,14 +397,17 @@ async function init() {
       r.onerror = fail
     })
     if (draft) {
-      await loadDoc(validate(draft))
+      await loadDoc(validate(draft), true)
       status('已自动保存')
-      return
+      // Previous releases and drafts last edited in the desktop layout store
+      // their camera directly on the page. Keep zoomed-in work in view.
+      return draft.boardView ?? (b.zoom && b.objects.length ? b : null)
     }
   } catch {
     toast(draft ? '本机草稿无法打开' : '本机自动保存不可用，请手动保存')
   }
-  await loadDoc(initial())
+  const t = endless()
+  await loadDoc({ version: 1, name: '未命名工程', active: t.id, boards: [t], assets: {}, snap: true, grid: false, guides: true })
   if (db && !draft) saveLocal()
   else status('请手动保存', 'Save')
 }
@@ -438,7 +508,7 @@ function tabs() {
   tabs.querySelector('.active').scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 function refresh() {
-  previewId = whiteboard && !b.objects.length && b.bg.toLowerCase() === '#ffffff' && !customized.has(b.id)
+  previewId = whiteboard && !b.infinite && !b.objects.length && b.bg.toLowerCase() === '#ffffff' && !customized.has(b.id)
     ? b.id : null
   connectionHint = null
   toolbar()
@@ -446,22 +516,30 @@ function refresh() {
   sidebar()
   draw()
 }
-function zoom(v, x = W / 2, y = H / 2) {
+function saveView() {
+  if (view() === b) current = snapshot()
+  persist(false)
+}
+function zoom(v, x = W / 2, y = H / 2, home = false) {
   connectionHint = null
   const camera = view()
-  if (!v) {
+  const r = !v && !home && b.infinite && contentBounds(b.objects)
+  if (r) {
+    const inset = dockHeight()
+    camera.zoom = clamp(Math.min((W - 48) / r.w, (H - inset - 48) / r.h), 0.00001, 10)
+    camera.ox = (b.w / 2 - r.x - r.w / 2) * camera.zoom
+    camera.oy = (b.h / 2 - r.y - r.h / 2) * camera.zoom - inset / 2
+  } else if (!v) {
     camera.zoom = camera.ox = camera.oy = 0
   } else {
-    v = clamp(v, 0.01, 10)
+    v = clamp(v, b.infinite ? Math.min(0.01, z) : 0.01, 10)
     const page = sheet()
     camera.ox = x - W / 2 - ((x - ox) / z - page.w / 2) * v
     camera.oy = y - H / 2 - ((y - oy) / z - page.h / 2) * v
     camera.zoom = v
   }
   draw()
-  if (whiteboard) return
-  current = snapshot()
-  persist(false)
+  saveView()
 }
 function draw() {
   if (!b) return
@@ -477,26 +555,33 @@ function draw() {
   const pad = W < 750 ? 25 : Math.min(W * 0.057, 72)
   const page = sheet(), camera = view()
   const full = whiteboard && page.bg === slate && Math.abs(page.w / page.h - W / H) < 0.01
-  const inset = whiteboard && !full && !camera.zoom ? (W <= 660 ? 132 : 72) : 0
-  const fit = whiteboard ? Math.min(W / page.w, (H - inset) / page.h)
+  const inset = !page.infinite && !full && !camera.zoom ? dockHeight() : 0
+  const fit = page.infinite ? 1 : whiteboard ? Math.min(W / page.w, (H - inset) / page.h)
     : Math.min((W - pad * 2) / page.w, (H - 96) / page.h, 2)
   z = camera.zoom || Math.max(0.002, fit)
+  if (page.infinite) {
+    const limit = 9_700_000 * z
+    camera.ox = clamp(camera.ox, -limit, limit)
+    camera.oy = clamp(camera.oy, -limit, limit)
+  }
   ox = (W - page.w * z) / 2 + camera.ox
   oy = (H - inset - page.h * z) / 2 + camera.oy
   const paper = $('#paper')
-  paper.classList.toggle('framed', whiteboard && (!full || z !== fit || camera.ox || camera.oy))
+  paper.classList.toggle('framed', !page.infinite && whiteboard && (!full || z !== fit || camera.ox || camera.oy))
   paper.classList.toggle('dotted', showDots(page))
   if (showDots(page)) {
     // Skip intermediate points at small scales. The origin stays fixed to the page.
     const pitch = 24 * z * Math.max(1, Math.ceil(0.5 / z))
+    paper.style.backgroundPosition = page.infinite
+      ? (ox % pitch - pitch / 2) + 'px ' + (oy % pitch - pitch / 2) + 'px' : ''
     paper.style.setProperty('--pitch', pitch + 'px')
     paper.style.setProperty('--dot', darkPaper(page.bg) ? '#ffffff12' : '#33496644')
   }
   Object.assign(paper.style, {
-    left: ox + 'px',
-    top: oy + 'px',
-    width: page.w * z + 'px',
-    height: page.h * z + 'px',
+    left: (page.infinite ? 0 : ox) + 'px',
+    top: (page.infinite ? 0 : oy) + 'px',
+    width: (page.infinite ? W : page.w * z) + 'px',
+    height: (page.infinite ? H : page.h * z) + 'px',
     backgroundColor: page.bg,
   })
   $('#percent').innerHTML = Math.round(z * 100) + '% ' + icon('ChevronDown', 13)
@@ -505,13 +590,23 @@ function draw() {
   ctx.translate(ox, oy)
   ctx.scale(z, z)
   ctx.save()
-  ctx.beginPath()
-  ctx.rect(0, 0, page.w, page.h)
-  ctx.clip()
-  render(ctx, b, edit?.id)
+  if (!page.infinite) {
+    ctx.beginPath()
+    ctx.rect(0, 0, page.w, page.h)
+    ctx.clip()
+  }
+  // Creating a stroke only appends one object. Keep the indexed neighborhood
+  // stable through its pointer moves, including when the pen crosses a tile.
+  if (page.infinite && drag?.mode === 'create') nearby = drag.base.concat(drag.o)
+  else {
+    const transforming = !!edit || (drag && !['pan', 'marquee'].includes(drag.mode))
+    nearby = page.infinite ? visibleObjects(b, viewport(), transforming) : b.objects
+  }
+  refreshImages(nearby)
+  render(ctx, { objects: nearby }, edit?.id)
   ctx.restore()
   handles = []
-  if (!whiteboard && oy >= 32 && !b.zoom) {
+  if (!page.infinite && !whiteboard && oy >= 32 && !b.zoom) {
     ctx.save()
     ctx.scale(1 / z, 1 / z)
     ctx.fillStyle = '#606e83'
@@ -525,7 +620,7 @@ function draw() {
     positionEditor()
     return
   }
-  const list = selected()
+  const list = drag?.mode === 'create' ? [] : selected()
   if (hover && !drag && tool === 'select' && !list.includes(hover) && b.objects.includes(hover))
     outline(hover, false)
   if (list.length && drag?.mode !== 'create') {
@@ -534,7 +629,7 @@ function draw() {
     const border = rotatingGroup ? { ...drag.originalFrame, angle: drag.degrees || 0 } : frame(list)
     outline(border, !drag || ['rotate', 'resize', 'trim'].includes(drag.mode))
   }
-  placeQuickBar(quickBar, !drag && tool === 'select' ? list : [], handles, b.objects,
+  quickBounds = placeQuickBar(quickBar, !drag && tool === 'select' ? list : [], handles, nearby,
     { W, H, ox, oy, z, whiteboard, copying: !!copySource })
   if (drag?.mode === 'marquee') {
     const r = drag.r
@@ -673,7 +768,7 @@ function pos(e) {
   const rect = surface.getBoundingClientRect()
   return { x: (e.clientX - rect.left - ox) / z, y: (e.clientY - rect.top - oy) / z }
 }
-const at = (p) => b.objects.findLast((o) => hit(o, p, z))
+const at = (p) => nearby.findLast((o) => hit(o, p, z))
 const knob = (p) => handles.find((h) => Math.hypot(p.x - h.x, p.y - h.y) * z <= (h.radius || 7))?.k
 function selectTool(t) {
   copySource = null
@@ -750,12 +845,12 @@ function rectangle(a, p) {
 function targetList(related) {
   const omit = new Set(related)
   return [
-    { x: 0, y: 0, w: b.w, h: b.h },
-    ...units(b.objects.filter((o) => !o.hidden && !sel.includes(unit(o)) && !omit.has(o))).map(box),
+    ...(b.infinite ? [] : [{ x: 0, y: 0, w: b.w, h: b.h }]),
+    ...units(nearby.filter((o) => !o.hidden && !sel.includes(unit(o)) && !omit.has(o))).map(box),
   ]
 }
 function previewConnection(e, p, other) {
-  connectionHint = d.snap && !e.altKey ? findConnection(b.objects, p, z) : null
+  connectionHint = d.snap && !e.altKey ? findConnection(nearby, p, z) : null
   if (!connectionHint?.point) return
   const id = connectionHint.target.id, site = connectionHint.point.site
   // Do not collapse the line by snapping both ends to the very same site.
@@ -782,13 +877,13 @@ surface.onpointerdown = (e) => {
   if (tool === 'hand' || space || e.button === 1) {
     drag = { ...state, mode: 'pan', x: view().ox, y: view().oy }
   } else if (tool === 'eraser') {
-    const erase = createEraser(b.objects, eraseMode, eraseSize / (2 * z))
+    const erase = createEraser(b.objects, eraseMode, eraseSize / (2 * z), nearby)
     drag = { ...state, mode: 'erase', original: b.objects, erase }
     showRubber(p)
     b.objects = erase(p)
   } else if (tool !== 'select') {
     const page = sheet()
-    if (p.x < 0 || p.y < 0 || p.x > page.w || p.y > page.h) return
+    if (!page.infinite && (p.x < 0 || p.y < 0 || p.x > page.w || p.y > page.h)) return
     const o = make(tool, p.x, p.y, 0.01, 0.01)
     if (tool === 'text' && darkPaper(page.bg)) o.fill = '#ffffff'
     if (isCurve(tool) && darkPaper(page.bg)) o.stroke = '#80c3ff'
@@ -803,7 +898,7 @@ surface.onpointerdown = (e) => {
     choose([o])
     layers = false
     panel.scrollTop = 0
-    drag = { ...state, mode: 'create', o, points: [p] }
+    drag = { ...state, mode: 'create', o, points: [p], base: nearby }
     if (lineType(tool)) {
       drag.startLink = previewConnection(e, p)
       if (drag.startLink) drag.p = connectionHint.point
@@ -971,7 +1066,7 @@ surface.onpointermove = (e) => {
     sel = [
       ...new Set([
         ...drag.sel,
-        ...b.objects
+        ...nearby
           .filter((o) => {
             const a = bounds(o)
             return (
@@ -1026,14 +1121,16 @@ surface.onpointerup = (e) => {
     if (!moved && tool !== 'pen') {
       const dims = defaultSize(tool)
       const page = sheet()
-      o.w = Math.min(dims[0], page.w)
-      o.h = Math.min(dims[1], page.h)
+      o.w = page.infinite ? dims[0] : Math.min(dims[0], page.w)
+      o.h = page.infinite ? dims[1] : Math.min(dims[1], page.h)
       if (tool !== 'text') {
         o.x -= o.w / 2
         o.y -= o.h / 2
       }
-      o.x = clamp(o.x, 0, page.w - o.w)
-      o.y = clamp(o.y, 0, page.h - o.h)
+      if (!page.infinite) {
+        o.x = clamp(o.x, 0, page.w - o.w)
+        o.y = clamp(o.y, 0, page.h - o.h)
+      }
     }
     if (tool === 'text') {
       o.w = Math.max(1, o.w)
@@ -1044,14 +1141,12 @@ surface.onpointerup = (e) => {
       editor(o)
       return
     }
+    if (meta(tool)) rememberShape(tool)
     if (tool !== 'pen') tool = 'select'
     else if (whiteboard) sel = []
     commit()
   } else if (mode === 'pan') {
-    if (!whiteboard) {
-      current = snapshot()
-      persist(false)
-    }
+    saveView()
     draw()
   } else if (mode === 'marquee' || !moved) {
     if (clickSelection) sel = clickSelection
@@ -1064,6 +1159,7 @@ surface.onpointerup = (e) => {
   }
 }
 function abort() {
+  invalidateTiles()
   if (drag?.originalObjects) {
     b.objects = drag.originalObjects
     sel = drag.sourceSelection
@@ -1100,15 +1196,14 @@ surface.ondblclick = (e) => {
 surface.onwheel = (e) => {
   e.preventDefault()
   if (drag || edit) return
+  hideMenu()
   const r = stage.getBoundingClientRect()
   if (e.ctrlKey || e.metaKey) zoom(z * Math.exp(-e.deltaY * 0.002), e.clientX - r.left, e.clientY - r.top)
   else {
     view().ox -= e.shiftKey ? e.deltaY : e.deltaX
     view().oy -= e.shiftKey ? 0 : e.deltaY
     draw()
-    if (whiteboard) return
-    current = snapshot()
-    persist(false)
+    saveView()
   }
 }
 new ResizeObserver(draw).observe(stage)
@@ -1128,6 +1223,7 @@ function confirmExit() {
   if (exitPrompt) return
   hideMenu()
   if (drag) abort()
+  if (b && db) saveLocal()
   const prompt = document.createElement('dialog')
   prompt.id = 'exitPrompt'
   prompt.setAttribute('aria-labelledby', 'exitTitle')
@@ -1238,46 +1334,59 @@ function help() {
 }
 function exportDialog() {
   const page = sheet()
+  const view = workArea()
+  const all = page.infinite ? contentBounds(page.objects) : null
+  function settings() {
+    const entire = $('#exportRange')?.value === 'all' && all
+    const rect = entire || view
+    const requested = Number($('#scale').value) * (page.infinite && !entire ? z : 1)
+    const scale = page.infinite ? limitedScale(rect, requested) : requested
+    const objects = entire ? page.objects : nearby
+    return { output: { ...page, ...rect, objects }, scale, limited: scale < requested }
+  }
   modal(
     '导出当前画布',
-    '<p>' +
-      esc(b.name) +
-      '　' +
-      page.w +
-      ' × ' +
-      page.h +
-      ' px</p><label class="row">文件格式<select id="format"><option value="png">PNG 图片</option><option value="jpg">JPG 图片</option><option value="pdf">PDF 文档</option></select></label><label class="row">导出比例<select id="scale">' +
+    '<p>' + esc(b.name) + (page.infinite ? '　无限画布' : '　' + page.w + ' × ' + page.h + ' px') + '</p>' +
+      (page.infinite ? '<label class="row">导出范围<select id="exportRange"><option value="view">当前视野</option>' +
+        '<option value="all"' + (all ? '' : ' disabled') + '>全部内容</option></select></label>' : '') +
+      '<label class="row">文件格式<select id="format"><option value="png">PNG 图片</option><option value="jpg">JPG 图片</option><option value="pdf">PDF 文档</option></select></label><label class="row">导出比例<select id="scale">' +
       [0.1, 0.25, 0.5, 1, 2, 3, 4]
         .map((n) => '<option ' + (n === 1 ? 'selected' : '') + ' value="' + n + '">' + n + '×</option>')
         .join('') +
       '</select></label><label id="alphaLabel"><input type="checkbox" id="alpha"> 透明背景</label><p id="dimension"></p>',
     '导出',
     () => {
-      const format = $('#format').value,
-        scale = Number($('#scale').value),
-        name = b.name
-      if (validateSize(page, scale)) return false
-      exportImage(page, format, scale, $('#alpha').checked, render)
+      const { output, scale } = settings()
+      const format = $('#format').value, name = b.name, assets = d.assets
+      if (validateSize(output, scale)) return false
+      // An offscreen bitmap may still be decoding when the user resumes editing.
+      output.objects = output.objects.map((o) => ({ ...o }))
+      exportImage(output, format, scale, $('#alpha').checked, (ctx, board) => {
+        ctx.translate(-board.x, -board.y)
+        return renderExport(ctx, board, assets)
+      })
         .then((blob) => download(blob, name + '.' + format))
         .catch((e) => toast(e.message))
     },
   )
   const update = () => {
-    const format = $('#format').value,
-      scale = Number($('#scale').value)
+    const format = $('#format').value
+    const { output, scale, limited } = settings()
     $('#alphaLabel').hidden = format !== 'png'
-    const error = validateSize(page, scale)
+    const error = validateSize(output, scale)
     $('#dimension').textContent =
       error ||
       '输出 ' +
-        Math.round(page.w * scale) +
+        Math.max(1, Math.round(output.w * scale)) +
         ' × ' +
-        Math.round(page.h * scale) +
+        Math.max(1, Math.round(output.h * scale)) +
         ' px' +
+        (limited ? ' · 已等比缩小' : '') +
         (format === 'pdf' ? ' · 单页位图 PDF' : '')
     $('dialog .primary').disabled = !!error
   }
   $('#format').onchange = $('#scale').onchange = update
+  if (page.infinite) $('#exportRange').onchange = update
   update()
 }
 function readImage(file) {
@@ -1309,12 +1418,12 @@ async function importFiles(files, p, replaceId) {
         commit()
         return
       }
-      const page = sheet()
+      const page = workArea()
       const s = Math.min(1, (page.w * 0.85) / img.width, (page.h * 0.85) / img.height),
         w = img.width * s,
         h = img.height * s
-      const x = clamp((p?.x ?? page.w / 2) - w / 2 + list.length * 20, 0, page.w - w),
-        y = clamp((p?.y ?? page.h / 2) - h / 2 + list.length * 20, 0, page.h - h)
+      const x = clamp((p?.x ?? page.x + page.w / 2) - w / 2 + list.length * 20, page.x, page.x + page.w - w),
+        y = clamp((p?.y ?? page.y + page.h / 2) - h / 2 + list.length * 20, page.y, page.y + page.h - h)
       list.push(make('image', x, y, w, h, { src, name: file.name }))
     } catch {
       toast('图片无法读取，请检查格式与尺寸')
@@ -1398,9 +1507,9 @@ document.addEventListener('paste', (e) => {
   if (files.length) importFiles(files)
   else if (e.clipboardData.getData('application/x-qinghui') && clipboard.length) act('paste')
   else if (text) {
-    const page = sheet()
-    const o = make('text', page.w * 0.1, page.h * 0.1, page.w * 0.8, 56, { text: text.slice(0, 1000000) })
-    if (darkPaper(page.bg)) o.fill = '#ffffff'
+    const r = workArea()
+    const o = make('text', r.x + r.w * 0.1, r.y + r.h * 0.1, r.w * 0.8, 56, { text: text.slice(0, 1000000) })
+    if (darkPaper(sheet().bg)) o.fill = '#ffffff'
     b.objects.push(o)
     choose([o])
     tool = 'select'
@@ -1476,8 +1585,10 @@ function setProp(key, value, live = false) {
       if (o.type === 'pen' && ['stroke', 'sw', 'opacity'].includes(key)) penStyle[key] = value
       o[key] = value
     }
-  if (live) draw()
-  else commit()
+  if (live) {
+    invalidateTiles()
+    draw()
+  } else commit()
 }
 function checkCurve(o) {
   if (!curveVisible(o.type, o.plot)) toast('当前范围内没有曲线，请调整显示范围或截断值')
@@ -1542,9 +1653,12 @@ function hideMenu() {
   menuAnchor?.removeAttribute('aria-expanded')
   menuAnchor = null
   menu.hidden = true
+  menu.style.maxHeight = ''
   menu.replaceChildren()
 }
 function positionBoardMenu() {
+  if (quickBounds && quickBar.contains(menuAnchor))
+    return positionQuickMenu(menu, menuAnchor, quickBounds, stage.getBoundingClientRect(), innerHeight - dockHeight())
   const r = menuAnchor.getBoundingClientRect()
   const left = r.left + (r.width - menu.offsetWidth) / 2
   menu.style.left = clamp(left, 8, innerWidth - menu.offsetWidth - 8) + 'px'
@@ -1556,9 +1670,9 @@ function popup(content, anchor, x, y) {
   else menu.replaceChildren(content)
   menu.hidden = false
   menu.scrollTop = 0
-  if (whiteboard) {
+  if (whiteboard || quickBar.contains(anchor)) {
     closeProps()
-    menuAnchor = dock.contains(anchor) ? anchor : dock.querySelector('[data-act=boardMenu]')
+    menuAnchor = dock.contains(anchor) || quickBar.contains(anchor) ? anchor : dock.querySelector('[data-act=boardMenu]')
     menuAnchor.setAttribute('aria-expanded', 'true')
     positionBoardMenu()
     return
@@ -1688,11 +1802,12 @@ window.onresize = hideMenu
 function act(action, el) {
   preserveInspector = false
   if (!b || drag) return
+  if (action.startsWith('recent:')) action = 'tool:' + action.slice(7)
   const [cmd, arg, val] = action.split(':'),
     list = selected(),
     a = list[0]
   if (whiteboard && ['layers', 'lock', 'freeze', 'hide', 'up', 'down', 'front', 'back'].includes(cmd)) return
-  if (whiteboard && el && menuAnchor === el) return hideMenu()
+  if (el && menuAnchor === el) return hideMenu()
   if (whiteboard && !el && !menu.hidden) hideMenu()
   const group = arg ? b.objects.filter((o) => unit(o) === arg) : []
   switch (cmd) {
@@ -1716,7 +1831,13 @@ function act(action, el) {
     case 'boardMenu':
       popup(boardMenu(d, $('#saved').textContent, z), el)
       return
-    case 'insert':
+    case 'quick':
+      popup(quickMenu(arg, list), el)
+      return
+    case 'dash':
+      setProp('dash', arg)
+      return
+    case 'more':
       popup(insertMenu(), el)
       return
     case 'boardSetup':
@@ -1780,8 +1901,7 @@ function act(action, el) {
       return
     case 'new':
       confirmAction('新建工程将替换当前草稿。请先保存需要保留的工程。', '新建', async () => {
-        const t = blank()
-        if (whiteboard) Object.assign(t, boardSize())
+        const t = endless()
         await loadDoc({ ...d, name: '未命名工程', active: t.id, boards: [t], assets: {} })
         persist(false)
       })
@@ -1854,12 +1974,15 @@ function act(action, el) {
     case 'add': {
       let i = d.boards.length + 1
       while (d.boards.some((v) => v.name === '画布 ' + i)) i++
-      const t = blank('画布 ' + i, b.w, b.h)
-      if (whiteboard) Object.assign(t, boardSize())
+      const name = '画布 ' + i
+      const t = whiteboard ? endless(name) : b.infinite ? blank(name) : blank(name, b.w, b.h)
       d.boards.push(t)
       switchBoard(t, true)
       return
     }
+    case 'homeView':
+      zoom(0, W / 2, H / 2, true)
+      return
     case 'fit':
       zoom(0)
       return
@@ -1895,8 +2018,8 @@ function act(action, el) {
         return
       }
       if (arg === 'shapes') {
-        popup(shapeLibrary(), whiteboard ? dock.querySelector('[data-act=insert]') : el)
-        $('#shapeSearch').focus({ preventScroll: true })
+        popup(shapeLibrary(), whiteboard ? dock.querySelector('[data-act="tool:shapes"]') : el)
+        if (!whiteboard) $('#shapeSearch').focus({ preventScroll: true })
         return
       }
       if (arg === 'image') {
@@ -1952,13 +2075,13 @@ function act(action, el) {
       else panel.querySelector('[data-color="' + arg + '"]').click()
       return
     case 'toggle':
-      setProp(arg, !a[arg])
+      setProp(arg, !list.every((o) => o[arg]))
       return
     case 'justify':
       setProp('align', arg)
       return
     case 'align':
-      replace(detachStandalone(align(list, arg, b)))
+      replace(detachStandalone(align(list, arg, workArea())))
       break
     case 'all':
       choose(b.objects.filter((o) => !o.hidden && !o.locked))
@@ -1987,12 +2110,12 @@ function act(action, el) {
       const src = cmd === 'paste' ? clipboard : list
       if (!src.length) return
       const copy = cloneList(src, 20)
-      const r = box(copy)
+      const r = box(copy), area = workArea()
       // Copying from a much larger canvas should still leave the selection reachable.
-      if (r.x > b.w || r.y > b.h || r.x + r.w < 0 || r.y + r.h < 0)
+      if (r.x > area.x + area.w || r.y > area.y + area.h || r.x + r.w < area.x || r.y + r.h < area.y)
         for (const o of copy) {
-          o.x += (b.w - r.w) / 2 - r.x
-          o.y += (b.h - r.h) / 2 - r.y
+          o.x += area.x + (area.w - r.w) / 2 - r.x
+          o.y += area.y + (area.h - r.h) / 2 - r.y
         }
       b.objects.push(...copy)
       choose(copy)
@@ -2195,4 +2318,13 @@ document.addEventListener('visibilitychange', () => {
     saveLocal()
   }
 })
-init()
+init().then((saved) => {
+  setWhiteboard(true)
+  if (!b.infinite && saved && [saved.zoom, saved.ox, saved.oy].every(Number.isFinite) &&
+      saved.zoom >= 0 && saved.zoom <= 10 && Math.max(Math.abs(saved.ox), Math.abs(saved.oy)) <= 1e7) {
+    Object.assign(view(), { zoom: saved.zoom, ox: saved.ox, oy: saved.oy })
+    draw()
+  }
+  document.body.style.visibility = ''
+  web?.postMessage('fullscreen-on')
+})

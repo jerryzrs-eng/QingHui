@@ -1,4 +1,5 @@
 import {
+  Ellipsis,
   ChartSpline,
   Fullscreen, Minimize, Menu, Eraser, CirclePlus, ChevronLeft, ChevronRight, PenLine,
   MousePointerSquareDashed,
@@ -103,6 +104,7 @@ import { iconPath, strokeOnly } from './shapes'
 import { isCurve } from './curves'
 import { lineOffset, snapAngle } from './angles'
 const icons = {
+  Ellipsis,
   ChartSpline,
   Fullscreen, Minimize, Menu, Eraser, CirclePlus, ChevronLeft, ChevronRight, PenLine,
   MousePointerSquareDashed,
@@ -363,12 +365,15 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
   const colors = boardColors ? () => '' : colorPresets
   if (!list.length)
     return (
-      section(
+      (b.infinite
+        ? section('无限画布', row(btn('fit', 'Maximize', '查看全部内容  Ctrl+0', 'outline', '查看全部内容', 17),
+            btn('homeView', 'Focus', '回到原点', 'outline', '原点', 17)))
+        : section(
         '画布尺寸',
         dropdown('preset', b.w + 'x' + b.h, presets) +
           row(field('w', '宽', b.w, 64), field('h', '高', b.h, 64)),
         btn('swap', 'ArrowRightLeft', '交换宽高', '', '', 16),
-      ) +
+      )) +
       section('画布背景', color('bg', b.bg, false) + colors('bg')) +
       section(
         '辅助设置',

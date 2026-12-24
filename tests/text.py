@@ -6,7 +6,7 @@ import sys
 
 from playwright.sync_api import sync_playwright
 
-from browser import launch
+from browser import launch, legacy_project
 
 
 # Even headless Edge shares the user's Windows clipboard. Send DOM clipboard
@@ -35,11 +35,14 @@ def test():
   page.on("pageerror",lambda e: errors.append(str(e)))
   page.add_init_script("""window.chrome ??= {}
     window.chrome.webview = Object.assign(new EventTarget(), {
-      postMessage(state) { window.saveState = state }
+      postMessage(state) {
+        window.saveState = state
+        if (state.startsWith('fullscreen-')) this.dispatchEvent(new MessageEvent('message', {data: state}))
+      }
     })""")
   page.route("https://qinghui.invalid/",lambda route: route.fulfill(path=str(Path(__file__).resolve().parents[1]/'dist/index.html'),content_type='text/html'))
   page.goto("https://qinghui.invalid/")
-  page.wait_for_selector('#tabs .active')
+  legacy_project(page)
   def act(name):page.locator('[data-act="'+name+'"]').first.click()
   def save():
    with page.expect_download() as dl:act('save')

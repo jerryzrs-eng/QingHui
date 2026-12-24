@@ -5,7 +5,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-from browser import launch
+from browser import enter_editor, launch
 
 URL = "https://qinghui.invalid/"
 INDEX = Path(__file__).resolve().parents[1] / "dist" / "index.html"
@@ -23,6 +23,7 @@ def exercise(page):
     page.route(URL, lambda route: route.fulfill(path=INDEX, content_type="text/html"))
     page.set_default_timeout(10000)
     page.goto(URL)
+    enter_editor(page)
     key = page.keyboard.press
     mouse = page.mouse
     find = page.locator
@@ -59,6 +60,7 @@ def exercise(page):
                 && document.elementFromPoint(x, y)?.id === 'surface'
         }""", point(*handle))
 
+    find('footer [data-act="add"]').click()
     expect(find("#tabs button")).to_have_count(2)
     find("#tabs button").last.click()
     for prop, value in (("w", 960), ("h", 600)):
@@ -175,7 +177,8 @@ def exercise(page):
     drag((759, 419), (459, 219))
     assert len(objects()) == 2
     expect(copy).to_have_attribute("aria-pressed", "false")
-    find('#dock [data-act="boardProps"]').click()
+    find('#dock [data-act="more"]').click()
+    find('#menu [data-act="boardProps"]').click()
     panel_copy = find('#panel [data-act="copy"]')
     panel_copy.click()
     expect(panel_copy).to_have_attribute("aria-pressed", "true")

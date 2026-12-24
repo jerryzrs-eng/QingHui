@@ -11,7 +11,7 @@ import pymupdf
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
-from browser import launch
+from browser import enter_editor, launch, legacy_project
 
 URL = "https://qinghui.invalid/"
 APP = Path(__file__).resolve().parents[1] / "dist" / "index.html"
@@ -77,6 +77,7 @@ def run(page):
 
     page.set_default_timeout(15000)
     page.goto(URL)
+    legacy_project(page)
     tabs = page.locator("#tabs button")
     active = page.locator("#tabs .active")
     expect(tabs).to_have_count(2)
@@ -173,6 +174,7 @@ def run(page):
     assert save() == doc
     wait_saved()
     page.reload()
+    enter_editor(page)
     expect(active).to_have_text("图文标注")
     wait_saved()
     assert save() == doc
@@ -220,6 +222,7 @@ def run(page):
     expected = save()
     assert [o["type"] for o in expected["boards"][1]["objects"]] == ["image", "pen", "pen"]
     page.reload()
+    enter_editor(page)
     expect(active).to_have_text("图文标注")
     assert save() == expected
     print("PASS horizontal and vertical pen stroke roundtrip")

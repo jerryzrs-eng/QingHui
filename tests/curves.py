@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
-from browser import launch
+from browser import enter_editor, launch, new_finite_project
 
 URL = "https://qinghui.invalid/"
 INDEX = Path(__file__).resolve().parents[1] / "dist" / "index.html"
@@ -17,8 +17,9 @@ def exercise(page):
     page.route(URL, lambda route: route.fulfill(path=INDEX, content_type="text/html"))
     page.set_default_timeout(10000)
     page.goto(URL)
+    enter_editor(page)
     tabs = page.locator("#tabs button")
-    expect(tabs).to_have_count(2)
+    expect(tabs).to_have_count(1)
     submit = page.locator("dialog .primary")
     key = page.keyboard.press
 
@@ -31,9 +32,7 @@ def exercise(page):
         field.press("Enter")
 
     def insert(kind, board=False):
-        if board:
-            act("insert", "#dock")
-        act("tool:shapes", "#menu" if board else "nav")
+        act("tool:shapes", "#dock" if board else "nav")
         page.locator("#shapeLibrary").get_by_role("button", name="函数曲线", exact=True).click()
         act("tool:" + kind, "#shapeLibrary")
         paper = page.locator("#paper").bounding_box()
@@ -72,10 +71,7 @@ def exercise(page):
         page.mouse.move(x + x2, y + y2, steps=6)
         page.mouse.up()
 
-    act("file", "header")
-    act("new", "#menu")
-    submit.click()
-    expect(tabs).to_have_count(1)
+    new_finite_project(page)
     change("w", 960, "prop")
     change("h", 600, "prop")
     act("zoomMenu", "footer")
@@ -171,7 +167,8 @@ def exercise(page):
     act("whiteboard", "header")
     act("add", "#dock")
     insert("fnHyperbola", board=True)
-    act("boardProps", "#dock")
+    act("more", "#dock")
+    act("boardProps", "#menu")
     act("plot:axes")
     act("axes:v-t")
     act("paint:stroke:#ffcf45")

@@ -81,14 +81,16 @@ export function initial() {
   }
 }
 export const images = new Map()
-export async function decode(src, url) {
-  if (images.has(src)) return images.get(src)
+export async function readBitmap(url) {
   const img = new Image()
   img.src = url
   await img.decode()
   if (img.naturalWidth * img.naturalHeight > 64000000) throw Error('图片太大，请缩小后重试')
-  images.set(src, img)
   return img
+}
+export async function decode(src, url) {
+  if (!images.has(src)) images.set(src, await readBitmap(url))
+  return images.get(src)
 }
 export function font(o) {
   const face =
@@ -196,7 +198,7 @@ function cutClips(o, cut) {
   cutCache.set(cut, { sx, sy, pad, clips })
   return clips
 }
-function paint(ctx, o) {
+function paint(ctx, o, bitmap) {
   const { w, h } = o
   ctx.save()
   ctx.globalAlpha = o.opacity / 100
@@ -239,7 +241,7 @@ function paint(ctx, o) {
       }
     })
   } else if (o.type === 'image') {
-    const img = images.get(o.src)
+    const img = bitmap || images.get(o.src)
     if (img) ctx.drawImage(img, 0, 0, w, h)
     if (o.sw && o.stroke !== 'none') {
       ctx.strokeStyle = o.stroke
@@ -256,6 +258,22 @@ function paint(ctx, o) {
 }
 export function render(ctx, b, except) {
   for (const o of b.objects) if (!o.hidden && o.id !== except) paint(ctx, o)
+}
+// Stream distant bitmaps into an export in layer order, without retaining an
+// additional decoded copy of every image in the project.
+export async function renderExport(ctx, page, assets) {
+  const sources = new Map()
+  for (const o of page.objects) {
+    if (!o.hidden && o.type === 'image') sources.set(o.src, images.get(o.src) || assets[o.src])
+  }
+  for (const o of page.objects) {
+    if (o.hidden) continue
+    if (o.type !== 'image') paint(ctx, o)
+    else {
+      const source = sources.get(o.src)
+      paint(ctx, o, typeof source === 'string' ? await readBitmap(source) : source)
+    }
+  }
 }
 export const center = (o) => ({ x: o.x + o.w / 2, y: o.y + o.h / 2 })
 export function rotate(p, c, a) {

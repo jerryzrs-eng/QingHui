@@ -27,7 +27,9 @@ export function dockMarkup(native) {
       tile('tool:eraser', 'Eraser', '擦除', '擦除  E · 再点切换橡皮') +
       tile('tool:select', 'MousePointerSquareDashed', '选择', '选择  V') + '<i></i>' +
       tile('undo', 'Undo2', '撤销', '撤销  Ctrl+Z') + tile('redo', 'Redo2', '恢复', '恢复  Ctrl+Y')) +
-    group('插入与设置', tile('insert', 'CirclePlus', '插入') + tile('boardProps', 'SlidersHorizontal', '属性', '属性  Tab')) +
+    group('形状与工具',
+      tile('tool:shapes', 'Shapes', '形状') + tile('tool:hand', 'Hand', '抓手', '抓手  H') +
+      tile('more', 'Ellipsis', '更多')) +
     '</div>' +
     group('画布',
       btn('prev', 'ChevronLeft', '上一页  Page Up') +
@@ -48,14 +50,16 @@ export function updateDock(dock, tool, doc, board, ink, eraseMode, undo, redo) {
   const eraser = control('tool:eraser'), mode = eraseMode === 'pixel' ? '像素擦' : '对象擦'
   eraser.title = mode + ' · 再点切换'
   eraser.querySelector('span').textContent = tool === 'eraser' ? mode : '擦除'
-  const insert = control('insert')
-  const inserting = !['pen', 'eraser', 'select'].includes(tool)
-  insert.querySelector('span').textContent = inserting ? toolName(tool) : '插入'
-  const glyph = { text: 'Type', hand: 'Hand', line: 'Slash', arrow: 'MoveUpRight' }[tool] || 'Shapes'
-  insert.querySelector('svg').outerHTML = icon(inserting ? glyph : 'CirclePlus', 21)
+  const direct = ['tool:pen', 'tool:eraser', 'tool:select', 'tool:hand']
+  const current = direct.includes('tool:' + tool) ? 'tool:' + tool
+    : ['text', 'image'].includes(tool) ? 'more' : 'tool:shapes'
+  const shape = control('tool:shapes')
+  const drawing = current === 'tool:shapes'
+  shape.querySelector('svg').outerHTML = icon(drawing ? tool : 'Shapes', 21)
+  shape.title = drawing ? '形状 · ' + toolName(tool) : '形状'
   dock.style.setProperty('--ink-color', ink)
-  for (const action of ['tool:pen', 'tool:eraser', 'tool:select', 'insert']) {
-    const active = action === (inserting ? 'insert' : 'tool:' + tool)
+  for (const action of [...direct, 'tool:shapes', 'more']) {
+    const active = action === current
     control(action).classList.toggle('active', active)
     control(action).setAttribute('aria-pressed', active)
   }
@@ -69,15 +73,15 @@ export function boardMenu(d, status, zoom) {
       ['save', 'Save', '保存工程'], ['export', 'Download', '导出'],
       ['boardSetup', 'Settings2', '画布设置'], ['sample', 'LayoutTemplate', '示例'],
       ['help', 'CircleHelp', '帮助'], ['whiteboard', 'PanelsTopLeft', '编辑布局', '返回编辑布局  F11'],
-    ]) + '<hr><div class="wb-row">' + btn('tool:hand', 'Hand', '抓手  H') +
+    ]) + '<hr><div class="wb-row">' +
     btn('minus', 'Minus', '缩小') + btn('zoomMenu', '', '缩放比例', '', Math.round(zoom * 100) + '%') +
     btn('plus', 'Plus', '放大') + btn('fit', 'Maximize', '适应窗口') + '</div></div>'
 }
 
 export function insertMenu() {
   return grid([
-    ['tool:shapes', 'Shapes', '形状'], ['tool:text', 'Type', '文本'], ['tool:image', 'Image', '图片'],
-    ['tool:line', 'Slash', '直线'], ['tool:arrow', 'MoveUpRight', '箭头'], ['tool:hand', 'Hand', '抓手'],
+    ['boardProps', 'SlidersHorizontal', '属性', '属性  Tab'], ['tool:text', 'Type', '文本'], ['tool:image', 'Image', '图片'],
+    ['boardSetup', 'Settings2', '画布设置'], ['tool:line', 'Slash', '直线'], ['tool:arrow', 'MoveUpRight', '箭头'],
   ])
 }
 

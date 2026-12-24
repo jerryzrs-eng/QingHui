@@ -6,20 +6,25 @@ from pathlib import Path
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
-from browser import launch
+from browser import enter_editor, launch
 
 
 def exercise(page):
     page.add_init_script("""window.chrome ??= {}
         window.hostMessages = []
         window.chrome.webview = Object.assign(new EventTarget(), {
-          postMessage(value) { hostMessages.push(value) }
+          postMessage(value) {
+            hostMessages.push(value)
+            if (value.startsWith('fullscreen-')) this.dispatchEvent(new MessageEvent('message', {data: value}))
+          }
         })""")
     url = "https://qinghui.invalid/"
     index = Path(__file__).resolve().parents[1] / "dist" / "index.html"
     page.route(url, lambda route: route.fulfill(path=index, content_type="text/html"))
     page.goto(url)
     page.set_default_timeout(8000)
+    enter_editor(page)
+    page.locator('footer [data-act="add"]').click()
     key = page.keyboard.press
     tabs = page.locator("#tabs button")
     expect(tabs).to_have_count(2)

@@ -1,9 +1,9 @@
 // Keep the offscreen RGBA buffer under 128 MB, leaving room for the encoder.
-const maxPixels = 32_000_000
-const maxSide = 32_767
+export const maxPixels = 32_000_000
+export const maxSide = 32_767
 
 function dimensions(board, scale) {
-  return [Math.round(board.w * scale), Math.round(board.h * scale)]
+  return [board.w, board.h].map((n) => Math.max(board.infinite ? 1 : 0, Math.round(n * scale)))
 }
 
 export function validateSize(board, scale) {
@@ -81,7 +81,7 @@ export async function exportImage(board, format, scale, transparent, render) {
     }
     ctx.scale(width / board.w, height / board.h)
     ctx.imageSmoothingQuality = 'high'
-    render(ctx, board)
+    await render(ctx, board)
     const mime = format === 'png' ? 'image/png' : 'image/jpeg'
     const image = await new Promise((resolve) => canvas.toBlob(resolve, mime, 0.98))
     if (!image || image.type !== mime) throw new Error('图像编码失败，请降低导出比例。')

@@ -1,0 +1,180 @@
+"""Touch selection menus, cross-layout shape history and mixed selections."""
+import json
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+from browser import launch
+
+URL = "https://qinghui.invalid/"
+INDEX = Path(__file__).resolve().parents[1] / "dist" / "index.html"
+
+
+def exercise(page):
+    page.route(URL, lambda route: route.fulfill(path=INDEX, content_type="text/html"))
+    page.set_default_timeout(8000)
+    page.goto(URL)
+    find, key = page.locator, page.keyboard.press
+    dock, bar, menu = find("#dock"), find("#quickBar"), find("#menu")
+    picker = find("#shapeLibrary")
+    expect(dock).to_be_visible()
+
+    def tap(action, scope=dock):
+        scope.locator(f'[data-act="{action}"]').tap()
+
+    def actions(scope, prefix):
+        return scope.locator(f'[data-act^="{prefix}:"]').evaluate_all(
+            "buttons => buttons.map(b => b.dataset.act.split(':')[1])"
+        )
+
+    def objects():
+        with page.expect_download() as event:
+            key("Control+s")
+        doc = json.loads(event.value.path().read_bytes())
+        return next(b["objects"] for b in doc["boards"] if b["id"] == doc["active"])
+
+    def check_targets(scope):
+        assert scope.locator("button:visible").evaluate_all("""buttons =>
+            buttons.length && buttons.every(b => b.offsetWidth >= 44 && b.offsetHeight >= 44)
+        """)
+
+    def open_style(name):
+        tap("quick:" + name, bar)
+        expect(menu.locator(f'.quick-menu[data-style="{name}"]')).to_be_visible()
+        check_targets(menu)
+        assert menu.evaluate("""el => {
+            const r = el.getBoundingClientRect()
+            return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+        }""")
+
+    def choose(name, action):
+        open_style(name)
+        tap(action, menu)
+        expect(menu).to_be_hidden()
+
+    def place(kind, x, y):
+        tap("tool:shapes")
+        tap("tool:" + kind, picker)
+        page.touchscreen.tap(x, y)
+        expect(bar).to_be_visible()
+
+    # Picking a tool is not an insertion. The first gallery has no recent items.
+    tap("tool:shapes")
+    assert not actions(picker, "recent")
+    check_targets(picker.locator(".shapegrid").first)
+    tap("tool:ellipse", picker)
+    key("Escape")
+    place("rect", 760, 390)
+    check_targets(bar)
+    assert actions(bar, "quick") == ["fill", "stroke", "sw", "dash"]
+    open_style("fill")
+    expect(menu.locator('[data-act^="paint:fill:"]:visible')).to_have_count(6)
+    tap("palette", menu)
+    check_targets(menu)
+    tap("paint:fill:#9253f3", menu)
+    expect(bar.locator('[data-act="quick:fill"] .quick-sample')).to_have_attribute("data-color", "#9253f3")
+    choose("stroke", "paint:stroke:#ffcf45")
+    choose("sw", "lineSize:7")
+    choose("dash", "dash:dot")
+    rect, = objects()
+    assert (rect["fill"], rect["stroke"], rect["sw"], rect["dash"]) == ("#9253f3", "#ffcf45", 7, "dot")
+    key("Control+z")
+    key("Control+a")
+    open_style("dash")
+    expect(menu.locator('[data-act="dash:solid"]')).to_have_class("active")
+    key("Escape")
+    print("PASS touch gallery and floating fill, palette, border, weight, line style and undo")
+
+    place("fnQuadratic", 260, 210)
+    assert actions(bar, "quick") == ["stroke", "sw", "dash"]
+    open_style("stroke")
+    expect(menu.locator('[data-act="none:stroke"]')).to_have_count(0)
+    tap("paint:stroke:#38cf91", menu)
+    choose("sw", "lineSize:5")
+    choose("dash", "dash:dash")
+    rect, curve = objects()
+    assert (curve["stroke"], curve["sw"], curve["dash"]) == ("#38cf91", 5, "dash")
+    key("Control+a")
+    assert actions(bar, "quick") == ["stroke", "sw", "dash"]
+    expect(bar.locator('[data-act="group"]')).to_be_visible()
+    choose("dash", "dash:dot")
+    assert all(o["dash"] == "dot" for o in objects())
+
+    tap("more")
+    tap("tool:text", menu)
+    page.touchscreen.tap(210, 340)
+    find("#editor").fill("速度")
+    key("Control+Enter")
+    expect(bar.locator('[data-act="edit"]')).to_be_visible()
+    assert actions(bar, "quick") == ["fill", "size", "format"]
+    choose("size", "typeSize:56")
+    choose("fill", "paint:fill:#ff615f")
+    for action in ("toggle:bold", "toggle:italic", "toggle:underline", "justify:center"):
+        choose("format", action)
+    text = objects()[-1]
+    assert text["bold"] and text["italic"] and text["underline"]
+    assert (text["size"], text["fill"], text["align"]) == (56, "#ff615f", "center")
+    key("Control+a")
+    expect(bar.locator('[data-act="delete"]')).to_be_visible()
+    assert not actions(bar, "quick")
+    # A mixed bold selection becomes uniformly bold on the first tap,
+    # then uniformly normal on the second.
+    tap("add")
+    for x in (80, 470):
+        tap("more")
+        tap("tool:text", menu)
+        page.touchscreen.tap(x, 205)
+        find("#editor").fill(str(x))
+        key("Control+Enter")
+        if x == 80:
+            choose("format", "toggle:bold")
+    key("Control+a")
+    choose("format", "toggle:bold")
+    assert [o["bold"] for o in objects()] == [True, True]
+    choose("format", "toggle:bold")
+    assert [o["bold"] for o in objects()] == [False, False]
+    print("PASS curve, text and common multi-selection styles")
+
+    tap("tool:shapes")
+    expect(picker.locator(".shape-results h4").first).to_have_text("最近")
+    assert actions(picker, "recent") == ["fnQuadratic", "rect"]
+    tap("recent:rect", picker)
+    page.touchscreen.tap(530, 250)
+    tap("boardMenu")
+    tap("whiteboard", menu)
+    expect(dock).to_be_hidden()
+    tap("tool:shapes", find("nav"))
+    assert actions(picker, "recent") == ["rect", "fnQuadratic"]
+    kinds = [name for name in actions(picker, "tool") if name not in ("rect", "fnQuadratic")][:13]
+    key("Escape")
+    tap("tool:line", find("nav"))
+    find("#surface").click(position={"x": 220, "y": 250})
+    assert actions(bar, "quick") == ["stroke", "sw", "dash"]
+    tap("quick:dash", bar)
+    tap("dash:dash", menu)
+    expect(find('#panel [data-prop="dash"]')).to_have_value("dash")
+    assert objects()[-1]["dash"] == "dash"
+    print("PASS editor line menu and synchronized inspector")
+
+    # Insert distinct shapes through the editor and reopen the app to verify
+    # the persisted order and 12-item cap without relying on storage internals.
+    for kind in kinds:
+        page.evaluate("""type => {
+            document.querySelector('nav [data-act="tool:shapes"]').click()
+            document.querySelector('#shapeLibrary [data-act="tool:' + type + '"]').click()
+        }""", kind)
+        page.locator("#surface").click(position={"x": 200, "y": 230})
+    page.reload()
+    expect(dock).to_be_visible()
+    tap("tool:shapes")
+    assert actions(picker, "recent") == kinds[::-1][:12]
+    print("PASS insert-only, deduplicated recent shapes across layouts and reload")
+
+
+if __name__ == "__main__":
+    with sync_playwright() as p, launch(p) as browser:
+        page = browser.new_page(viewport={"width": 920, "height": 620}, has_touch=True)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(error.stack))
+        exercise(page)
+        assert not errors, errors

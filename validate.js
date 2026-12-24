@@ -157,12 +157,13 @@ function readBoard(b, assets) {
   return {
     id: id(b.id),
     name: string(b.name),
+    ...(b.infinite === undefined ? {} : { infinite: bool(b.infinite) }),
     w: number(b.w, 64, 20000),
     h: number(b.h, 64, 20000),
     bg: color(b.bg),
     zoom: number(b.zoom, 0, 10),
-    ox: number(b.ox),
-    oy: number(b.oy),
+    ox: b.infinite ? number(b.ox, -1e8, 1e8) : number(b.ox),
+    oy: b.infinite ? number(b.oy, -1e8, 1e8) : number(b.oy),
     objects,
   }
 }

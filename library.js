@@ -1,5 +1,29 @@
-import { shapes } from './shapes'
+import { catalog, shapes } from './shapes'
 import { btn, esc, icon } from './ui'
+
+const historyKey = 'qinghui.recentShapes'
+const recentLimit = 12
+function loadRecent() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(historyKey))
+    if (Array.isArray(saved)) return [...new Set(saved)].filter((type) => catalog.has(type)).slice(0, recentLimit)
+  } catch {
+    // Storage may be blocked in a standalone browser tab.
+  }
+  return []
+}
+let recent = loadRecent()
+
+// Called after a shape is placed, never on picking a tool or loading a project.
+export function rememberShape(type) {
+  if (!catalog.has(type) || recent[0] === type) return
+  recent = [type, ...recent.filter((t) => t !== type)].slice(0, recentLimit)
+  try {
+    localStorage.setItem(historyKey, JSON.stringify(recent))
+  } catch {
+    // Keep the per-session list even if the preference cannot be persisted.
+  }
+}
 
 const groups = new Map()
 for (const shape of shapes) {
@@ -25,7 +49,8 @@ const flowSymbols = shapes
 export function shapeLibrary() {
   const root = document.createElement('div')
   root.id = 'shapeLibrary'
-  const categories = ['全部', ...groups.keys()]
+  const whiteboard = document.body.classList.contains('whiteboard')
+  const categories = ['全部', ...(recent.length ? ['最近'] : []), ...groups.keys()]
   root.innerHTML = `
     <div class="library-head">
       <b>形状库</b><span role="status"></span>
@@ -41,11 +66,25 @@ export function shapeLibrary() {
   const counter = root.querySelector('[role=status]')
   const results = root.querySelector('.shape-results')
   const tabs = root.querySelectorAll('.shape-categories button')
+  function section(category, matches) {
+    const curves = category === '函数曲线'
+    const action = category === '最近' ? 'recent:' : 'tool:'
+    const buttons = matches.map(({ type, name }) => {
+      const label = whiteboard || curves ? '<span>' + esc(name) + '</span>' : ''
+      return btn(action + type, type, name, '', label, whiteboard ? 32 : 25)
+    })
+    return '<h4>' + esc(category) + '</h4><div class="shapegrid' + (curves ? ' curves' : '') + '">' +
+      buttons.join('') + '</div>'
+  }
   function show(index) {
     const query = search.value.trim().toLowerCase()
     let count = 0
     let html = ''
     tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === index)))
+    if (!query && recent.length && (!index || categories[index] === '最近')) {
+      html += section('最近', recent.map((type) => catalog.get(type)))
+      if (index) count = recent.length
+    }
     for (const [category, list] of groups) {
       if (index && categories[index] !== category) continue
       let matches = list
@@ -57,10 +96,7 @@ export function shapeLibrary() {
       }
       if (!matches.length) continue
       count += matches.length
-      const curves = category === '函数曲线'
-      html += '<h4>' + esc(category) + '</h4><div class="shapegrid' + (curves ? ' curves' : '') + '">'
-      html += matches.map((s) => btn('tool:' + s.type, s.type, s.name, '', curves ? esc(s.name) : '', 25)).join('')
-      html += '</div>'
+      html += section(category, matches)
     }
     counter.textContent = count + ' 种'
     results.innerHTML = html || '<div class="empty">没有找到匹配的形状</div>'

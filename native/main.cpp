@@ -528,6 +528,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                   nullptr, nullptr, instance, nullptr);
     if (!window) return 1;
     ShowWindow(window, show == SW_SHOWNORMAL ? SW_SHOWMAXIMIZED : show);
+    if (!IsIconic(window)) setFullscreen(true);
     UpdateWindow(window);
     HRESULT hr = startBrowser();
     if (FAILED(hr)) failure(hr);

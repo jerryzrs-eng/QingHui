@@ -7,7 +7,7 @@ from pathlib import Path
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
-from browser import launch
+from browser import enter_editor, launch, new_finite_project
 
 
 URL = "https://qinghui.invalid/"
@@ -83,18 +83,16 @@ def exercise(page):
     page.set_default_timeout(15000)
     page.route(URL, lambda route: route.fulfill(path=INDEX, content_type="text/html"))
     page.goto(URL)
+    enter_editor(page)
     tabs = page.locator("#tabs button")
-    expect(tabs).to_have_count(2)
+    expect(tabs).to_have_count(1)
     types = picker(page)
 
-    # Start without the poster. One cell per default-size object keeps pixels
+    # A finite page with one cell per default-size object keeps pixels
     # independent, so a blank shape cannot hide behind a different object.
     page.set_viewport_size({"width": 1440, "height": 900})
-    page.locator('header [data-act="file"]').click()
-    page.locator('#menu [data-act="new"]').click()
+    new_finite_project(page)
     submit = page.locator("dialog .primary")
-    submit.click()
-    expect(tabs).to_have_count(1)
     columns = math.ceil(math.sqrt(1.5 * len(types)))
     rows = math.ceil(len(types) / columns)
     width, height = 256 * columns, 224 * rows

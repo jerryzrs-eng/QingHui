@@ -1,5 +1,122 @@
-import { inkBounds, clamp, units } from './model.js'
+import { inkBounds, clamp, unit } from './model.js'
 import { btn } from './ui.js'
+import { strokeOnly } from './shapes.js'
+import { boardColors, stylePresets } from './whiteboard.js'
+
+// Offer a style only when the whole selection can use it. A text object's
+// "fill" means glyph color, so it isn't interchangeable with a shape fill.
+function quickTools(list) {
+  if (list.every((o) => o.type === 'text')) return ['fill', 'size', 'format']
+  if (list.some((o) => o.type === 'text')) return []
+  const keys = ['stroke', 'sw']
+  if (list.every((o) => o.type !== 'image' && !strokeOnly(o.type))) keys.unshift('fill')
+  if (list.every((o) => o.type !== 'image' && o.type !== 'pen')) keys.push('dash')
+  return keys
+}
+
+function common(list, key) {
+  const first = list[0][key]
+  return list.every((o) => o[key] === first) ? first : null
+}
+
+const glyph = (paths) =>
+  '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" ' +
+  'stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + paths + '</svg>'
+const bucket = glyph('<path d="m3 11 8-8 9 9-8 8a2 2 0 0 1-3 0l-6-6a2 2 0 0 1 0-3ZM5 2l6 7M3 13h16"/>' +
+  '<path d="M21 16q-4 6 0 6t0-6Z" fill="currentColor" stroke="none"/>')
+const weights = glyph('<path d="M3 5h18" stroke-width="1"/><path d="M3 11h18" stroke-width="2.5"/>' +
+  '<path d="M3 19h18" stroke-width="4"/>')
+const dashes = glyph('<path d="M3 5h18"/><path d="M3 12h18" stroke-dasharray="3 4.5"/>' +
+  '<path d="M3 19h18" stroke-dasharray=".1 4.4"/>')
+
+function styleButton(key, text, line) {
+  const sample = '<span class="quick-sample"></span>'
+  switch (key) {
+    case 'fill': return btn('quick:fill', text ? 'Type' : '', text ? '文字颜色' : '填充颜色',
+      'quick-color', (text ? '' : bucket) + sample)
+    case 'stroke': return btn('quick:stroke', 'Pencil', line ? '线条颜色' : '边框颜色', 'quick-color', sample)
+    case 'sw': return btn('quick:sw', '', '粗细', '', weights)
+    case 'dash': return btn('quick:dash', '', '线型', '', dashes)
+    case 'size': return btn('quick:size', '', '字号', 'quick-size')
+    case 'format': return btn('quick:format', '', '文字格式与对齐', 'quick-format', 'Aa')
+  }
+}
+
+const extraButtons = {
+  group: ['Group', '组合'],
+  ungroup: ['Ungroup', '取消组合'],
+  edit: ['FilePenLine', '编辑文字'],
+}
+
+function populateBar(bar, list) {
+  const first = unit(list[0])
+  const extra = list.some((o) => unit(o) !== first) ? 'group'
+    : list[0].groups.length ? 'ungroup' : list[0].type === 'text' ? 'edit' : ''
+  const keys = quickTools(list)
+  const text = keys.includes('format'), line = list.some((o) => strokeOnly(o.type))
+  const layout = [extra, line, ...keys].join(':')
+  if (bar.dataset.layout !== layout) {
+    bar.dataset.layout = layout
+    bar.innerHTML = btn('copy', 'Copy', '复制') +
+      (extra ? btn(extra, ...extraButtons[extra]) : '') + '<i></i>' +
+      keys.map((key) => styleButton(key, text, line)).join('') +
+      (keys.length ? '<i></i>' : '') + btn('delete', 'Trash2', '删除')
+  }
+  // Preserve the active menu's anchor and keyboard focus during redraws.
+  for (const key of ['fill', 'stroke']) {
+    if (!keys.includes(key)) continue
+    const sample = bar.querySelector('[data-act="quick:' + key + '"] .quick-sample')
+    const color = common(list, key) ?? 'mixed'
+    if (sample.dataset.color !== color) {
+      sample.dataset.color = color
+      sample.style.backgroundColor = color === 'none' || color === 'mixed' ? '' : color
+    }
+  }
+  if (text) {
+    const size = bar.querySelector('.quick-size')
+    const n = common(list, 'size')
+    const value = n == null ? 'T↕' : String(n < 100 ? Math.round(n * 10) / 10 : Math.round(n))
+    if (size.textContent !== value) size.textContent = value
+    const format = bar.querySelector('.quick-format')
+    for (const key of ['bold', 'italic', 'underline']) format.classList.toggle(key, !!common(list, key))
+  }
+}
+
+function formatChoices(list) {
+  const current = common(list, 'align')
+  const row = (items) => '<div class="wb-row">' + items.join('') + '</div>'
+  return row(['bold', 'italic', 'underline'].map((key, i) =>
+    btn('toggle:' + key, ['Bold', 'Italic', 'Underline'][i], ['加粗', '斜体', '下划线'][i],
+      common(list, key) ? 'active' : ''))) + '<hr>' +
+    row(['left', 'center', 'right'].map((align, i) =>
+      btn('justify:' + align, ['AlignLeft', 'AlignCenter', 'AlignRight'][i], ['左对齐', '居中', '右对齐'][i],
+        current === align ? 'active' : '')))
+}
+
+export function quickMenu(key, list) {
+  if (!list.length || !quickTools(list).includes(key)) return ''
+  const value = common(list, key)
+  let content
+  if (key === 'fill' || key === 'stroke') {
+    const none = list.every((o) => o.type !== 'text' && !strokeOnly(o.type))
+    content = boardColors(key, value ?? 'transparent', none)
+  } else if (key === 'dash') {
+    content = '<div class="wb-row quick-lines">' + ['solid', 'dash', 'dot'].map((dash, i) =>
+      btn('dash:' + dash, '', ['实线', '虚线', '点线'][i], value === dash ? 'active' : '',
+        '<span style="border-top-style:' + ['solid', 'dashed', 'dotted'][i] + '"></span>')).join('') + '</div>'
+  } else if (key === 'sw') {
+    // Include the 3 px curve and 5 px pen/line defaults.
+    content = '<div class="wb-row wb-sizes">' + [1, 2, 3, 4, 5, 7, 11, 16].map((n) =>
+      btn('lineSize:' + n, '', n + ' 像素', value === n ? 'active' : '',
+        '<span style="--size:' + n + 'px"></span>')).join('') + '</div>'
+  } else if (key === 'size') {
+    content = '<div class="wb-row wb-type">' + [10, 12, 14, 16, 18].map((n) =>
+      btn('typeSize:' + n, '', '字号 ' + n, value === n ? 'active' : '', n)).join('') +
+      '</div>' + stylePresets('size', value)
+  } else content = formatChoices(list)
+  return '<div class="quick-menu" data-style="' + key + '"' +
+    (value === null ? ' data-mixed' : '') + '>' + content + '</div>'
+}
 
 // Keep the controls in screen pixels. A large selection can fill the viewport,
 // so try outer edges before falling back to visible space inside the frame.
@@ -8,32 +125,27 @@ export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, wh
     bar.hidden = true
     return
   }
-  const items = list.map(inkBounds)
-  const left = ox + z * Math.min(...items.map((r) => r.x))
-  const top = oy + z * Math.min(...items.map((r) => r.y))
-  const right = ox + z * Math.max(...items.map((r) => r.x + r.w))
-  const bottom = oy + z * Math.max(...items.map((r) => r.y + r.h))
+  // Selecting a whole infinite page can include thousands of offscreen objects.
+  // Accumulate visible ink extents without allocating arrays for each edge.
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+  for (const o of list) {
+    const r = inkBounds(o)
+    left = Math.min(left, ox + z * r.x)
+    top = Math.min(top, oy + z * r.y)
+    right = Math.max(right, ox + z * (r.x + r.w))
+    bottom = Math.max(bottom, oy + z * (r.y + r.h))
+  }
   const dock = whiteboard ? parseFloat(getComputedStyle(document.body).getPropertyValue('--dock-base')) : 0
   if (bottom < 0 || top > H || right < 0 || left > W) {
     bar.hidden = true
     return
   }
-  const extra = units(list).length > 1 ? 'group'
-    : list[0].groups.length ? 'ungroup' : list[0].type === 'text' ? 'edit' : ''
-  if (bar.dataset.extra !== extra) {
-    const buttons = {
-      group: ['Group', '组合'],
-      ungroup: ['Ungroup', '取消组合'],
-      edit: ['FilePenLine', '编辑文字'],
-    }
-    bar.dataset.extra = extra
-    bar.innerHTML = btn('copy', 'Copy', '复制') +
-      (extra ? btn(extra, ...buttons[extra]) : '') +
-      '<i></i>' + btn('delete', 'Trash2', '删除')
-  }
+  populateBar(bar, list)
   const copy = bar.firstElementChild
-  copy.setAttribute('aria-pressed', String(copying))
-  copy.title = copying ? '已复制 · 拖动选区创建副本，再点取消' : '复制 · 可拖动创建副本'
+  if (copy.getAttribute('aria-pressed') !== String(copying)) {
+    copy.setAttribute('aria-pressed', String(copying))
+    copy.title = copying ? '已复制 · 拖动选区创建副本，再点取消' : '复制 · 可拖动创建副本'
+  }
   bar.hidden = false
 
   const w = bar.offsetWidth, h = bar.offsetHeight
@@ -69,6 +181,39 @@ export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, wh
   const [x, y] = available[0] || outside[0] || inside.find(clear) || [cx, edge]
   bar.style.left = Math.round(x) + 'px'
   bar.style.top = Math.round(y) + 'px'
+  return { left, top, right, bottom }
+}
+
+// Try all four sides of the bar. Prefer keeping the selected ink visible,
+// even if opening a large palette moves the popup to the side.
+export function positionQuickMenu(menu, anchor, bounds, stage, bottom) {
+  const button = anchor.getBoundingClientRect()
+  const bar = anchor.parentElement.getBoundingClientRect()
+  const gap = 8
+  menu.style.maxHeight = bottom - 2 * gap + 'px'
+  const w = menu.offsetWidth, h = menu.offsetHeight
+  const cx = clamp(button.left + (button.width - w) / 2, gap, innerWidth - w - gap)
+  const cy = clamp(bar.top + (bar.height - h) / 2, gap, bottom - h - gap)
+  let best, min = Infinity
+  for (const [x, y] of [
+    [cx, bar.top - gap - h], [cx, bar.bottom + gap], [bar.left - w - gap, cy], [bar.right + gap, cy],
+  ]) {
+    if (x < gap || x + w > innerWidth - gap || y < gap || y + h > bottom - gap) continue
+    const dx = Math.min(x + w, stage.left + bounds.right) - Math.max(x, stage.left + bounds.left)
+    const dy = Math.min(y + h, stage.top + bounds.bottom) - Math.max(y, stage.top + bounds.top)
+    const overlap = Math.max(0, dx) * Math.max(0, dy)
+    if (overlap < min) {
+      best = [x, y]
+      min = overlap
+    }
+  }
+  if (!best) {
+    const above = bar.top - 2 * gap, below = bottom - bar.bottom - 2 * gap
+    menu.style.maxHeight = Math.max(above, below) + 'px'
+    best = [cx, above >= below ? gap : bar.bottom + gap]
+  }
+  menu.style.left = best[0] + 'px'
+  menu.style.top = best[1] + 'px'
 }
 
 export function showAngle(badge, angle, pointer, whiteboard) {

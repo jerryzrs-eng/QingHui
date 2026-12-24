@@ -5,7 +5,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
-from browser import launch
+from browser import enter_editor, launch
 
 INDEX = Path(__file__).resolve().parents[1] / "dist" / "index.html"
 URL = "https://qinghui.invalid/"
@@ -28,7 +28,7 @@ def exercise(page):
     page.set_default_timeout(15000)
     page.route(URL, lambda route: route.fulfill(path=INDEX, content_type="text/html"))
     page.goto(URL)
-    page.locator("#tabs button.active").wait_for()
+    enter_editor(page)
     key = page.keyboard.press
 
     def action(name, parent=""):

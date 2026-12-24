@@ -1,0 +1,77 @@
+/* The bar is measured before positioning. Keep its width independent of left. */
+#quickBar:not([hidden]) {
+  width: max-content;
+  max-width: calc(100% - 14px);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+#quickBar .quick-color {
+  flex-direction: column;
+  gap: 2px;
+}
+.quick-sample {
+  width: 20px;
+  height: 4px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px #7e90a84d;
+}
+.quick-sample[data-color=none] {
+  background: linear-gradient(140deg, transparent 43%, #ef5151 44% 56%, transparent 57%);
+}
+.quick-sample[data-color=mixed] {
+  background: linear-gradient(90deg, #f04751 33%, #50bd47 33% 67%, #347afa 67%);
+}
+#quickBar .quick-size {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+}
+#quickBar .quick-format { font-size: 17px }
+#quickBar .quick-format.bold { font-weight: 700 }
+#quickBar .quick-format.italic { font-style: italic }
+#quickBar .quick-format.underline { text-decoration: underline }
+
+#menu .quick-menu {
+  width: min(220px, 100vw - 48px);
+  touch-action: manipulation;
+}
+#menu .quick-menu:is([data-style=stroke], [data-style=fill]) {
+  width: min(310px, 100vw - 48px);
+}
+#menu .quick-menu .wb-row { flex-wrap: wrap }
+#menu .quick-menu .wb-row button { height: 38px; padding: 0 }
+#menu .quick-menu .wb-sizes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+#menu .quick-menu .wb-type + .wb-type { margin-top: 4px }
+#menu .quick-menu .quick-lines span { width: 42px; border-top-width: 3px }
+#menu .quick-menu .wb-chip::before {
+  box-shadow: inset 0 0 0 1px #7e90a852;
+}
+#menu .quick-menu .wb-sample { border-color: var(--border) }
+#menu .quick-menu[data-mixed] .wb-sample { display: none }
+
+.whiteboard #quickBar button {
+  width: clamp(40px, (100vw - 60px) / 7, 48px);
+  height: 46px;
+}
+.whiteboard #quickBar svg, .whiteboard #menu .quick-menu svg { width: 21px; height: 21px }
+.whiteboard #quickBar .quick-sample { width: 23px; height: 5px }
+.whiteboard #quickBar .quick-size,
+.whiteboard #menu .quick-menu .wb-type { font-size: 16px }
+.whiteboard #quickBar .quick-format { font-size: 20px }
+.whiteboard #menu .quick-menu { width: min(264px, 100vw - 48px) }
+.whiteboard #menu .quick-menu:is([data-style=stroke], [data-style=fill]) {
+  width: min(440px, 100vw - 48px);
+}
+.whiteboard #menu .quick-menu .wb-row button {
+  min-width: 44px;
+  min-height: 48px;
+}
+.whiteboard #menu .quick-menu .wb-tones .wb-chip { height: 44px }
+.whiteboard #menu .quick-menu .wb-chip::before { width: 28px; height: 28px }
+@media (max-width: 480px) {
+  .whiteboard #menu .quick-menu .wb-tones:not([hidden]) { grid-template-columns: repeat(5, 1fr) }
+  .whiteboard #menu .quick-menu .wb-colors .wb-row button { flex-basis: 25% }
+}
