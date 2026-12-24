@@ -130,6 +130,7 @@ body.whiteboard {
 }
 .wb-list {
   overflow-y: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
   max-height: min(55dvh, 462px, 100dvh - var(--dock-base) - 104px);
 }
@@ -145,6 +146,23 @@ body.whiteboard {
 .wb-page.open { --reveal: var(--action-width) }
 .wb-page.open .wb-page-name:not(.active) { background: var(--soft) }
 .wb-page, .wb-page button { touch-action: pan-y }
+.wb-list.reordering, .wb-list.reordering button { cursor: grabbing }
+.wb-list.reordering .wb-page:not(.moving) { transition: transform 140ms ease-out }
+.wb-page.moving {
+  z-index: 1;
+  box-shadow: 0 5px 15px #08132080;
+}
+.whiteboard .wb-page.moving button.wb-page-name {
+  background: #365c84;
+  color: white;
+  box-shadow: inset 0 0 0 2px #93c5ff;
+}
+.wb-page.moving .wb-page-name::after {
+  content: "";
+  width: 12px;
+  height: 18px;
+  background: radial-gradient(circle, #c7e2ff 1.4px, transparent 1.6px) 0 0 / 6px 6px;
+}
 .wb-page .wb-page-name {
   width: calc(100% - var(--reveal));
   height: 100%;
@@ -189,6 +207,7 @@ body.whiteboard {
 .wb-page-actions button:disabled svg { background: #45515d; color: #8494a6 }
 @media (prefers-reduced-motion: reduce) {
   .wb-page-menu { --page-transition: 0s }
+  .wb-list.reordering .wb-page:not(.moving) { transition: none }
 }
 .wb-pen { width: 304px; padding: 4px }
 .wb-rubber { width: 248px; padding: 4px }

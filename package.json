@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "轻绘 · Windows 11 轻量画板",
   "scripts": {
-    "test": "npm run build && python3 tests/text.py && python3 tests/shapes.py && python3 tests/files.py && python3 tests/library.py && python3 tests/interface.py && python3 tests/connections.py && python3 tests/whiteboard.py && python3 tests/curves.py && python3 tests/gestures.py && python3 tests/quick.py && python3 tests/infinite.py && python3 tests/multitouch.py && python3 tests/pages.py",
+    "test": "npm run build && python3 tests/text.py && python3 tests/shapes.py && python3 tests/files.py && python3 tests/library.py && python3 tests/interface.py && python3 tests/connections.py && python3 tests/whiteboard.py && python3 tests/curves.py && python3 tests/gestures.py && python3 tests/quick.py && python3 tests/infinite.py && python3 tests/multitouch.py && python3 tests/pages.py && python3 tests/page_order.py",
     "build": "node build.js"
   },
   "license": "ISC",

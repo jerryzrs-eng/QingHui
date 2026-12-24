@@ -1,4 +1,5 @@
 import { btn, esc, icon } from './ui.js'
+import { previewOrder } from './pageOrder.js'
 
 // Build only the controls the user reveals. A project can contain thousands of pages.
 function actionsFor(row, single) {
@@ -37,7 +38,7 @@ export function closePageSlide(menu) {
   return !!row
 }
 
-export function pageMenu(doc, board) {
+export function pageMenu(doc, board, movePage) {
   const root = document.createElement('div')
   root.className = 'wb-page-menu'
   const single = doc.boards.length === 1
@@ -61,29 +62,51 @@ export function pageMenu(doc, board) {
     }
   }
 
-  let drag, swiped = false
-  // Chromium can swallow the first tap after a fast swipe as a fling stop.
-  // Intercept only an established horizontal drag and keep vertical scrolling native.
+  let drag, suppressClick = false
+  function startOrder() {
+    collapse()
+    suppressClick = true
+    drag.order = previewOrder(list, drag.row, drag.y, movePage)
+  }
+  // Leave vertical panning native until the hold wins. Changing touch-action
+  // after pointerdown would be too late to prevent Chromium taking the drag.
   list.addEventListener('touchmove', (e) => {
-    if (drag?.width && e.cancelable) e.preventDefault()
+    if ((drag?.width || drag?.order) && e.cancelable) e.preventDefault()
   }, { passive: false })
+  list.onscroll = () => {
+    if (drag?.order) drag.order.render()
+    else if (drag && list.scrollTop !== drag.scroll) root.cancelGesture()
+  }
   list.onpointerdown = (e) => {
-    if (e.button !== 0 || !e.isPrimary || drag) return
-    swiped = false
+    if (drag) return root.cancelGesture()
+    if (e.button !== 0 || !e.isPrimary) return
+    suppressClick = false
     const row = e.target.closest('.wb-page')
     if (!row) return
-    drag = { row, id: e.pointerId, x: e.clientX, y: e.clientY, open: row.classList.contains('open') }
-    // Keep taps on the original button even if a drag ends over an action.
     const button = e.target.closest('button') || row
+    const sortable = !single && button === row.firstElementChild
+    const mouse = e.pointerType === 'mouse'
+    drag = {
+      row, id: e.pointerId, x: e.clientX, y: e.clientY, scroll: list.scrollTop,
+      open: row.classList.contains('open'), sortable, mouse,
+    }
+    if (sortable && !mouse) drag.timer = setTimeout(startOrder, 450)
+    // Keep taps on the original button even if a drag ends over an action.
     if (e.isTrusted) button.setPointerCapture(e.pointerId)
   }
   list.onpointermove = (e) => {
     if (e.pointerId !== drag?.id) return
+    if (drag.order) return drag.order.move(e.clientY)
     const { row, x, y, open } = drag
     const dx = x - e.clientX, dy = Math.abs(y - e.clientY)
     if (!drag.width) {
       if (Math.max(Math.abs(dx), dy) < 8) return
-      swiped = true
+      clearTimeout(drag.timer)
+      suppressClick = true
+      if (dy >= Math.abs(dx) && drag.sortable && drag.mouse) {
+        startOrder()
+        return drag.order.move(e.clientY)
+      }
       if (Math.abs(dx) <= dy || (!open && dx < 0)) {
         collapse()
         drag = null
@@ -97,18 +120,26 @@ export function pageMenu(doc, board) {
     row.style.setProperty('--reveal', reveal + 'px')
     drag.reveal = reveal
   }
-  function end(e) {
-    if (e.pointerId !== drag?.id) return
-    const { row, width, reveal, open } = drag
+  function finish(drop) {
+    const { row, width, reveal, open, order, timer } = drag
+    clearTimeout(timer)
     drag = null
-    if (!row.classList.contains('sliding')) return
-    const keep = e.type === 'pointerup' ? reveal > width * (open ? 0.75 : 0.25) : open
-    settle(row, keep)
+    if (order) order.finish(drop)
+    else if (width) settle(row, drop ? reveal > width * (open ? 0.75 : 0.25) : open)
   }
-  list.onpointerup = list.onpointercancel = list.onlostpointercapture = end
+  root.cancelGesture = () => {
+    if (!drag) return false
+    suppressClick = true
+    finish(false)
+    return true
+  }
+  list.onpointerup = list.onpointercancel = list.onlostpointercapture = (e) => {
+    if (e.pointerId === drag?.id) finish(e.type === 'pointerup')
+  }
   list.oncontextmenu = (e) => {
     e.preventDefault()
     e.stopPropagation()
+    if (drag || e.pointerType === 'touch' || e.sourceCapabilities?.firesTouchEvents) return
     const row = e.target.closest('.wb-page')
     if (!row || row.classList.contains('open')) collapse()
     else expand(row)
@@ -116,17 +147,23 @@ export function pageMenu(doc, board) {
   root.onclick = (e) => {
     const actions = e.target.closest('.wb-page-actions')
     const onTitle = e.target.closest('.wb-page-name')
-    // A horizontal swipe can still be followed by a browser-generated click.
-    if ((swiped && e.detail && list.contains(e.target)) || actions?.inert ||
+    // Chromium may synthesize a click after a swipe or a completed drop.
+    if ((suppressClick && e.detail && list.contains(e.target)) || actions?.inert ||
         (onTitle?.getAttribute('aria-expanded') === 'true')) {
       e.stopPropagation()
-      if (!swiped || !e.detail) collapse()
+      if (!suppressClick || !e.detail) collapse()
     } else if (!e.target.closest('button')) collapse()
-    swiped = false
+    suppressClick = false
   }
   root.onkeydown = (e) => {
+    // A native fullscreen change may arrive after the pointer is released.
+    if (e.key === 'F11') {
+      root.cancelGesture()
+      return
+    }
     if (e.key === 'Escape' || e.ctrlKey || e.metaKey || e.altKey) return
     e.stopPropagation()
+    if (drag?.order) return e.preventDefault()
     const row = e.target.closest('.wb-page')
     if (e.key === 'ArrowLeft' || e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
       e.preventDefault()

@@ -1375,6 +1375,7 @@ function help() {
         ...(whiteboard ? [
           ['平移 / 缩放视野', '双指拖动 / 捏合'],
           ['管理画布', '在列表中左滑或右键'],
+          ['调整页序', '长按拖动或用鼠标直接拖动'],
           ['擦除 / 翻页', 'E / Page Up、Page Down'],
           ['新建画布', 'Ctrl + T'],
         ] : []),
@@ -1578,6 +1579,14 @@ document.addEventListener('paste', (e) => {
     commit()
   } else if (clipboard.length) act('paste')
 })
+function movePage(id, to) {
+  const from = d.boards.findIndex((page) => page.id === id)
+  if (drag || from < 0 || from === to || to < 0 || to >= d.boards.length) return false
+  const [page] = d.boards.splice(from, 1)
+  d.boards.splice(to, 0, page)
+  commit()
+  return true
+}
 function switchBoard(board, change = false) {
   if (removedPage && board !== b) removedPage.navigated = true
   closeProps()
@@ -1759,6 +1768,7 @@ panel.onkeydown = (e) => {
 }
 function hideMenu() {
   if (menu.hidden) return
+  menu.firstElementChild?.cancelGesture?.()
   menuAnchor?.removeAttribute('aria-expanded')
   menuAnchor = null
   menu.hidden = true
@@ -1979,7 +1989,7 @@ function act(action, el) {
       toggleProps()
       return
     case 'pages': {
-      popup(pageMenu(d, b), el)
+      popup(pageMenu(d, b, movePage), el)
       const currentPage = menu.querySelector('.active')
       currentPage.scrollIntoView({ block: 'nearest' })
       currentPage.focus({ preventScroll: true })
@@ -2348,7 +2358,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (!menu.hidden && k === 'escape') {
     e.preventDefault()
-    if (whiteboard && closePageSlide(menu)) return
+    if (whiteboard && (menu.firstElementChild?.cancelGesture?.() || closePageSlide(menu))) return
     hideMenu()
     surface.focus({ preventScroll: true })
     return
