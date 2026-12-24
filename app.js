@@ -26,6 +26,9 @@ import { snapMove, resize, rotateItems, align } from './geometry'
 import { findConnection } from './connectionSites'
 import { handleLink, setEnds, syncConnections, relatedLines, detachStandalone } from './connections'
 import { shapeLibrary } from './library'
+import { strokeOnly } from './shapes'
+import { isCurve, curveVisible } from './curves'
+import { changePlot, trimPlot } from './plot'
 import { exportImage, validateSize } from './export'
 import { validate } from './validate'
 import { createEraser } from './eraser'
@@ -368,6 +371,12 @@ function sidebar() {
         if (match) input.value = match.value
         if (match && key === 'color') input.parentNode.style.backgroundColor = match.value
       }
+      const formula = panel.querySelector('.plot-formula')
+      if (formula && updated.querySelector('.plot-formula')) formula.replaceWith(updated.querySelector('.plot-formula'))
+      for (const button of panel.querySelectorAll('.plot-axes [aria-pressed]')) {
+        const match = updated.querySelector('[data-act="' + button.dataset.act + '"]')
+        if (match) button.setAttribute('aria-pressed', match.getAttribute('aria-pressed'))
+      }
       return
     }
     const expanded = panel.querySelector('.wb-details')?.open
@@ -512,7 +521,7 @@ function draw() {
     outline(hover, false)
   if (list.length && drag?.mode !== 'create') {
     if (list.length > 1) list.forEach((o) => outline(o, false))
-    outline(frame(list), !drag || ['rotate', 'resize'].includes(drag.mode))
+    outline(frame(list), !drag || ['rotate', 'resize', 'trim'].includes(drag.mode))
   }
   if (drag?.mode === 'marquee') {
     const r = drag.r
@@ -587,10 +596,58 @@ function outline(o, full) {
       ctx.fill()
       ctx.stroke()
     }
+    if (isCurve(o.type)) trimHandles(o, c)
+  }
+  ctx.restore()
+}
+// Gold tabs sit below the regular size handles. They follow the two domain
+// boundaries even when the curve itself leaves the frame or has two branches.
+function trimHandles(o, c) {
+  const { xMin, xMax } = o.plot
+  ctx.save()
+  ctx.scale(1 / z, 1 / z)
+  const h = o.h * z
+  for (const k of ['start', 'end']) {
+    const value = o.plot[k]
+    const x = (value - xMin) / (xMax - xMin) * o.w * z
+    const active = drag?.mode === 'trim' && drag.k === k
+    const dir = k === 'start' ? -1 : 1
+    const cx = x + dir * 7, cy = h + 18
+    handles.push({ k, radius: 10, ...rotate({ x: o.x + cx / z, y: o.y + cy / z }, c, o.angle) })
+    ctx.strokeStyle = '#db8300'
+    ctx.lineWidth = 1.5
+    if (active) {
+      ctx.beginPath()
+      ctx.setLineDash([4, 4])
+      ctx.moveTo(x, 0)
+      ctx.lineTo(x, h)
+      ctx.stroke()
+      ctx.setLineDash([])
+      const text = String(+value.toPrecision(7))
+      ctx.font = 'bold 13px Segoe UI'
+      ctx.textAlign = 'center'
+      const w = ctx.measureText(text).width + 16
+      ctx.fillStyle = '#26354c'
+      ctx.beginPath()
+      ctx.roundRect(x - w / 2, h + 32, w, 24, 6)
+      ctx.fill()
+      ctx.fillStyle = 'white'
+      ctx.fillText(text, x, h + 49)
+    }
+    ctx.beginPath()
+    ctx.moveTo(x, h + 5)
+    ctx.lineTo(x, cy + 7)
+    ctx.lineTo(cx + dir * 6, cy + 7)
+    ctx.lineTo(cx + dir * 6, cy - 4)
+    ctx.closePath()
+    ctx.fillStyle = active ? '#ffae19' : '#ffcf53'
+    ctx.fill()
+    ctx.stroke()
   }
   ctx.restore()
 }
 function cursor(handle) {
+  if (drag?.mode === 'trim' || handle === 'start' || handle === 'end') return 'ew-resize'
   if (drag?.mode === 'pan') return 'grabbing'
   if (space || tool === 'hand') return 'grab'
   if (tool === 'eraser') return 'none'
@@ -603,7 +660,7 @@ function pos(e) {
   return { x: (e.clientX - rect.left - ox) / z, y: (e.clientY - rect.top - oy) / z }
 }
 const at = (p) => b.objects.findLast((o) => hit(o, p, z))
-const knob = (p) => handles.find((h) => Math.hypot(p.x - h.x, p.y - h.y) * z <= 7)?.k
+const knob = (p) => handles.find((h) => Math.hypot(p.x - h.x, p.y - h.y) * z <= (h.radius || 7))?.k
 function selectTool(t) {
   tool = t
   hover = null
@@ -719,6 +776,7 @@ surface.onpointerdown = (e) => {
     if (p.x < 0 || p.y < 0 || p.x > page.w || p.y > page.h) return
     const o = make(tool, p.x, p.y, 0.01, 0.01)
     if (tool === 'text' && darkPaper(page.bg)) o.fill = '#ffffff'
+    if (isCurve(tool) && darkPaper(page.bg)) o.stroke = '#80c3ff'
     if (tool === 'pen')
       Object.assign(o, whiteboard ? { stroke: penColor(), sw: penSize } : penStyle, {
         points: [
@@ -740,7 +798,7 @@ surface.onpointerdown = (e) => {
       c = center(frame(list))
     drag = {
       ...state,
-      mode: k === 'rotate' ? 'rotate' : 'resize',
+      mode: k === 'rotate' ? 'rotate' : k === 'start' || k === 'end' ? 'trim' : 'resize',
       k,
       list,
       related: relatedLines(b.objects, list),
@@ -860,6 +918,10 @@ surface.onpointermove = (e) => {
       else dx = 0
     }
     transformSelection(list.map((o) => ({ ...o, x: o.x + dx, y: o.y + dy })))
+  } else if (mode === 'trim') {
+    const original = list[0]
+    const delta = rotate(p, c, -original.angle).x - rotate(start, c, -original.angle).x
+    replace([{ ...original, plot: trimPlot(original, k, delta) }])
   } else if (mode === 'resize') {
     const next = resize(list, k, p, e.shiftKey || (ratio && list.length === 1))
     if (list.length === 1 && lineType(list[0].type)) {
@@ -911,6 +973,7 @@ surface.onpointerleave = () => {
   }
 }
 function defaultSize(type) {
+  if (isCurve(type)) return [440, 300]
   if (type === 'text') return [330, 58]
   if (type === 'line' || type === 'arrow') return [210, 0.01]
   if (lineType(type)) return [210, 104]
@@ -964,7 +1027,10 @@ surface.onpointerup = (e) => {
     if (single) sel = [single]
     sidebar()
     draw()
-  } else commit()
+  } else {
+    commit()
+    if (mode === 'trim') checkCurve(selected()[0])
+  }
 }
 function abort() {
   if (drag) {
@@ -1341,14 +1407,14 @@ function setProp(key, value, live = false) {
     for (const o of list) {
       if (
         key === 'fill' &&
-        (lineType(o.type) ||
-          ['image', 'pen'].includes(o.type) ||
+        (strokeOnly(o.type) ||
+          o.type === 'image' ||
           (o.type === 'text' && (value === 'none' || list.some((a) => a.type !== 'text'))))
       )
         continue
       if (['stroke', 'sw', 'dash'].includes(key) && o.type === 'text') continue
-      if (key === 'stroke' && value === 'none' && (lineType(o.type) || o.type === 'pen')) continue
-      if (key === 'sw' && (lineType(o.type) || o.type === 'pen')) value = Math.max(1, value)
+      if (key === 'stroke' && value === 'none' && strokeOnly(o.type)) continue
+      if (key === 'sw' && strokeOnly(o.type)) value = Math.max(1, value)
       if (key === 'stroke' && value !== 'none' && !o.sw) o.sw = 2
       if (key === 'sw' && value > 0 && o.stroke === 'none') o.stroke = '#192737'
       if (ratio && list.length === 1 && ['w', 'h'].includes(key)) {
@@ -1361,6 +1427,20 @@ function setProp(key, value, live = false) {
   if (live) draw()
   else commit()
 }
+function checkCurve(o) {
+  if (!curveVisible(o.type, o.plot)) toast('当前范围内没有曲线，请调整显示范围或截断值')
+}
+function updatePlot(o, changes) {
+  try {
+    o.plot = changePlot(meta(o.type), o.plot, changes)
+  } catch (error) {
+    sidebar()
+    toast(error.message)
+    return
+  }
+  commit()
+  checkCurve(o)
+}
 panel.oninput = (e) => {
   const input = e.target
   if (input.dataset.color) {
@@ -1371,6 +1451,11 @@ panel.oninput = (e) => {
 panel.onchange = (e) => {
   const input = e.target,
     key = input.dataset.prop || input.dataset.color || input.dataset.hex
+  if (input.dataset.plot) {
+    if (input.type === 'number' && !Number.isFinite(input.valueAsNumber)) return sidebar()
+    const value = input.type === 'number' ? input.valueAsNumber : input.value
+    return updatePlot(selected()[0], { [input.dataset.plot]: value })
+  }
   if (!key) return
   let value = input.value
   if (input.type === 'number') {
@@ -1394,7 +1479,7 @@ panel.onchange = (e) => {
   setProp(key, value)
 }
 panel.onkeydown = (e) => {
-  if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.target.blur()
+  if (e.key === 'Enter' && !e.isComposing && e.target.tagName === 'INPUT') e.target.blur()
   if (e.key === 'Tab') {
     preserveInspector = { count: selected().length }
     setTimeout(() => (preserveInspector = false), 0)
@@ -1559,6 +1644,13 @@ function act(action, el) {
   if (whiteboard && !el && !menu.hidden) hideMenu()
   const group = arg ? b.objects.filter((o) => unit(o) === arg) : []
   switch (cmd) {
+    case 'plot':
+      if (arg === 'full') return updatePlot(a, { start: a.plot.xMin, end: a.plot.xMax })
+      return updatePlot(a, { [arg]: !a.plot[arg] })
+    case 'axes': {
+      const [yLabel, xLabel] = arg.split('-')
+      return updatePlot(a, { xLabel, yLabel })
+    }
     case 'whiteboard':
       toggleWhiteboard()
       return

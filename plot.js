@@ -1,0 +1,74 @@
+import { curveParamError } from './curves.js'
+
+export function defaultPlot(spec) {
+  const [xMin, xMax, yMin, yMax] = spec.range
+  return {
+    xMin, xMax, yMin, yMax, start: xMin, end: xMax,
+    axes: false, ticks: false, numbers: false, xLabel: 'x', yLabel: 'y',
+    ...Object.fromEntries(spec.coeffs.map((p) => [p.key, p.default])),
+  }
+}
+
+// Rebuild only known fields. The file loader and interactive edits enforce the
+// same limits, including bounds that involve more than one property.
+export function readPlot(spec, source) {
+  if (!source || typeof source !== 'object' || Array.isArray(source)) throw Error('缺少函数曲线设置')
+  const plot = {}
+  for (const key of ['xMin', 'xMax', 'yMin', 'yMax', 'start', 'end']) {
+    const v = source[key]
+    if (!Number.isFinite(v) || Math.abs(v) > 1e5) throw Error('坐标范围请设在 ±100000 以内')
+    plot[key] = v
+  }
+  const { xMin, xMax, yMin, yMax, start, end } = plot
+  if (xMax - xMin < 0.001 - 1e-11 || yMax - yMin < 0.001 - 1e-11)
+    throw Error('上限应比下限至少大 0.001')
+  if (start < xMin || end > xMax || start >= end)
+    throw Error('截断起点应小于终点，两者都要在横轴范围内')
+  for (const key of ['axes', 'ticks', 'numbers']) {
+    if (typeof source[key] !== 'boolean') throw Error('无效的坐标轴设置')
+    plot[key] = source[key]
+  }
+  for (const key of ['xLabel', 'yLabel']) {
+    const text = source[key]
+    if (typeof text !== 'string' || !text.trim() || text.length > 24 || /[\u0000-\u001f]/u.test(text))
+      throw Error('轴名请输入 1 至 24 个字符')
+    plot[key] = text.trim()
+  }
+  for (const { key } of spec.coeffs) plot[key] = source[key]
+  const problem = curveParamError(spec.type, plot)
+  if (problem) throw Error(problem)
+  return plot
+}
+
+export function changePlot(spec, current, changes) {
+  const p = { ...current, ...changes }
+  if (p.xMin !== current.xMin || p.xMax !== current.xMax) {
+    // Uncut ends follow the viewport. Keep a manual cut in graph coordinates
+    // while it overlaps the new range, otherwise show the entire new interval.
+    p.start = current.start === current.xMin ? p.xMin : Math.max(p.start, p.xMin)
+    p.end = current.end === current.xMax ? p.xMax : Math.min(p.end, p.xMax)
+    if (p.start >= p.end) {
+      p.start = p.xMin
+      p.end = p.xMax
+    }
+  }
+  return readPlot(spec, p)
+}
+
+export function trimPlot(o, key, delta) {
+  const { xMin, xMax, start, end } = o.plot
+  const span = xMax - xMin
+  const gap = span / 100000
+  // Snap to a useful fraction of the visible range. The numeric fields can
+  // still address arbitrary values, including an interval smaller than a pixel.
+  const step = 10 ** Math.floor(Math.log10(span / 100))
+  const x = o.plot[key] + (delta / o.w) * span
+  let value = Math.round(x / step) * step
+  if (key === 'start')
+    value = x <= xMin ? xMin : Math.max(xMin, Math.min(end - gap, value))
+  else value = x >= xMax ? xMax : Math.min(xMax, Math.max(start + gap, value))
+  const rounded = value === xMin || value === xMax ? value : +value.toPrecision(14)
+  const next = { ...o.plot, [key]: rounded }
+  if (next.start < xMin || next.end > xMax || next.start >= next.end) return o.plot
+  return next
+}

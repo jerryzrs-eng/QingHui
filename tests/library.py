@@ -110,10 +110,17 @@ def exercise(page):
             document.querySelector('nav [data-act="tool:shapes"]').click()
             document.querySelector('#shapeLibrary [data-act="tool:' + kind + '"]').click()
         }""", kind)
-        page.mouse.click(
-            paper["x"] + (i % columns + 0.5) * paper["width"] / columns,
-            paper["y"] + (i // columns + 0.5) * paper["height"] / rows,
-        )
+        x = paper["x"] + (i % columns + 0.5) * paper["width"] / columns
+        y = paper["y"] + (i // columns + 0.5) * paper["height"] / rows
+        if kind.startswith("fn"):
+            # Plots default to a larger teaching size. Drag them into one cell.
+            scale = paper["width"] / width
+            page.mouse.move(x - 100 * scale, y - 80 * scale)
+            page.mouse.down()
+            page.mouse.move(x + 100 * scale, y + 80 * scale)
+            page.mouse.up()
+        else:
+            page.mouse.click(x, y)
 
     def download(action):
         with page.expect_download() as event:

@@ -1,0 +1,208 @@
+// The picker, inspector and file reader share this list. Formulas are for display only.
+const coeff = (key, label, value, min = -10000, max = 10000, step = 0.1) =>
+  ({ key, label, default: value, min, max, step })
+const a = coeff('a', '系数 a', 1)
+const h = coeff('h', '横移 h', 0)
+const k = coeff('k', '纵移 k', 0)
+const base = coeff('b', '底数 b', 2, 0.001, 1000)
+const trig = [a, coeff('w', '角频率 ω', 1, -1000, 1000), coeff('p', '相位 φ', 0), k]
+const pi = Math.PI
+const period = [-2 * pi, 2 * pi, -2, 2]
+const curve = (type, name, keywords, formula, coeffs, range, icon) =>
+  ({ type, name, keywords, category: '函数曲线', params: [], formula, coeffs, range, icon })
+
+export const curvePresets = [
+  curve('fnLinear', '直线', '一次函数 正比例 斜率 截距 匀速', 'y = ax + b',
+    [coeff('a', '斜率 a', 1), coeff('b', '截距 b', 0)], [-4, 4, -3, 3], 'M2 19L22 5'),
+  curve('fnQuadratic', '抛物线', '二次函数 顶点 匀变速 平抛', 'y = a(x − h)² + k',
+    [a, h, k], [-3, 3, -1, 5], 'M3 3Q12 39 21 3'),
+  curve('fnReciprocal', '反比例函数', '双曲线 倒数 1/x', 'y = a/(x − h) + k',
+    [a, h, k], [-4, 4, -3, 3], 'M2 14C8 15 9 16 10 22M14 2C15 8 16 9 22 10'),
+  curve('fnHyperbola', '双曲线', '圆锥曲线 双支 焦点', '(x − h)²/a² − (y − k)²/b² = 1',
+    [coeff('a', '实半轴 a', 2, 0.001), coeff('b', '虚半轴 b', 1.5, 0.001), h, k],
+    [-5, 5, -4, 4], 'M2 3Q16 12 2 21M22 3Q8 12 22 21'),
+  curve('fnPower', '幂函数', '三次函数 立方 平方 负幂', 'y = a(x − h)ⁿ + k',
+    [a, coeff('n', '幂次 n', 3, -20, 20), h, k], [-2, 2, -4, 4], 'M3 22C6 2 18 22 21 2'),
+  curve('fnRoot', '根号函数', '平方根 开方 根式 sqrt', 'y = a√(x − h) + k',
+    [a, h, k], [-1, 8, -1, 4], 'M3 20Q3 8 21 4'),
+  curve('fnAbs', '绝对值函数', '折线 abs', 'y = a|x − h| + k',
+    [a, h, k], [-4, 4, -1, 5], 'M2 3L12 21L22 3'),
+  curve('fnExp', '指数函数', 'exponential exp 增长 衰减', 'y = a·b^(x − h) + k',
+    [a, base, h, k], [-4, 4, -1, 6], 'M2 20C15 20 18 16 21 2'),
+  curve('fnLog', '对数函数', 'log ln lg 自然对数', 'y = a·logᵦ(x − h) + k',
+    [a, base, h, k], [-1, 7, -4, 4], 'M3 22C4 9 8 6 22 3'),
+  curve('fnSin', '正弦曲线', '三角函数 sin 简谐振动 波动', 'y = a·sin(ωx + φ) + k',
+    trig, period, 'M2 12C5 1 9 1 12 12S19 23 22 12'),
+  curve('fnCos', '余弦曲线', '三角函数 cos 简谐振动 波动', 'y = a·cos(ωx + φ) + k',
+    trig, period, 'M2 4C7 4 7 20 12 20S17 4 22 4'),
+  curve('fnTan', '正切曲线', '三角函数 tan', 'y = a·tan(ωx + φ) + k',
+    trig, [-pi, pi, -3, 3], 'M2 12Q5 10 5 3M8 21C9 10 15 14 16 3M19 21Q19 14 22 12'),
+]
+
+const presets = new Map(curvePresets.map((spec) => [spec.type, spec]))
+export const isCurve = (type) => presets.has(type)
+
+export function curveParamError(type, plot) {
+  const spec = presets.get(type)
+  if (!spec) return '未知的函数曲线'
+  for (const { key, label, min, max } of spec.coeffs) {
+    const value = plot[key]
+    if (!Number.isFinite(value) || value < min || value > max) return label + ' 应在 ' + min + ' 至 ' + max + ' 之间'
+  }
+  if (type !== 'fnLinear' && !plot.a) return '系数 a 不能为 0'
+  if ((type === 'fnLog' || type === 'fnExp') && plot.b === 1) return '底数 b 不能为 1'
+  if (spec.coeffs === trig) {
+    if (!plot.w) return '角频率 ω 不能为 0'
+    // Validate the entire window so dragging either trim handle is always reversible.
+    if (Math.abs(plot.w) * (plot.xMax - plot.xMin) > 128 * pi + 1e-6)
+      return '周期过密，请缩小横轴范围或降低角频率'
+  }
+  return ''
+}
+
+// Each piece is continuous, monotone and has no inflection. Splitting at exact
+// extrema and poles keeps narrow peaks and prevents chords across asymptotes.
+function branches(type, p, trace) {
+  const { a, b, h, k, n, w, start, end } = p
+  switch (type) {
+    case 'fnLinear':
+      return trace(start, end, (x) => a * x + b)
+    case 'fnQuadratic':
+    case 'fnAbs':
+    case 'fnPower': {
+      const power = type === 'fnQuadratic' ? 2 : type === 'fnAbs' ? 1 : n
+      if (Number.isInteger(power)) {
+        const sign = type === 'fnPower' && power % 2 ? -1 : 1
+        trace(start, h, (x) => sign * a * (h - x) ** power + k)
+      }
+      return trace(h, end, (x) => a * (x - h) ** power + k)
+    }
+    case 'fnRoot':
+      return trace(h, end, (x) => a * Math.sqrt(x - h) + k)
+    case 'fnReciprocal':
+      trace(start, h, (x) => k - a / (h - x))
+      return trace(h, end, (x) => k + a / (x - h))
+    case 'fnHyperbola':
+      for (const side of [-1, 1]) {
+        const vertex = h + side * a
+        const left = side < 0 ? start : vertex
+        const right = side < 0 ? vertex : end
+        const offset = (x) => {
+          const distance = Math.abs(x - vertex) / a
+          return b * Math.sqrt(distance * (distance + 2))
+        }
+        // Traverse into the vertex and back out so dashed strokes remain continuous.
+        trace(left, right, (x) => k + offset(x), side > 0)
+        trace(left, right, (x) => k - offset(x), side < 0)
+      }
+      return
+    case 'fnExp':
+      return trace(start, end, (x) => a * b ** (x - h) + k)
+    case 'fnLog':
+      return trace(h, end, (x) => a * Math.log(x - h) / Math.log(b) + k)
+  }
+  const quarter = pi / 2
+  const first = (w * start + p.p) / quarter
+  const last = (w * end + p.p) / quarter
+  const trigFn = type === 'fnSin' ? Math.sin : type === 'fnCos' ? Math.cos : Math.tan
+  for (let i = Math.floor(Math.min(first, last)); i < Math.ceil(Math.max(first, last)); i++) {
+    const from = (i * quarter - p.p) / w
+    const to = ((i + 1) * quarter - p.p) / w
+    trace(Math.min(from, to), Math.max(from, to), (x) => {
+      if (x === from || x === to) {
+        const step = x === from ? i : i + 1
+        if (type === 'fnTan') return step % 2 ? a * (x === from ? -Infinity : Infinity) : k
+        // Round sine/cosine at multiples of π/2 to eliminate spurious gaps at zero.
+        return k + a * Math.round(trigFn(step * quarter))
+      }
+      return k + a * trigFn(w * x + p.p)
+    }, w < 0)
+  }
+}
+
+const cache = new WeakMap()
+
+function build(type, p, width, height) {
+  const path = new Path2D()
+  let visible = false
+  const result = () => ({ type, width, height, visible, path })
+  if (curveParamError(type, p)) return result()
+  const { xMin, xMax, yMin, yMax, start, end } = p
+  const pixelX = (x) => (x - xMin) / (xMax - xMin) * width
+  const pixelY = (y) => (yMax - y) / (yMax - yMin) * height
+  const tolerance = Math.max(0.05, Math.max(width, height) / 65536)
+  let penX, penY
+  branches(type, p, (left, right, fn, reverse) => {
+    left = Math.max(left, start, xMin)
+    right = Math.min(right, end, xMax)
+    if (!(left < right)) return
+    let lo = fn(left), hi = fn(right)
+    if (Math.min(lo, hi) > yMax || Math.max(lo, hi) < yMin) return
+
+    // Locate frame intersections before sampling, even for infinite endpoints.
+    // This keeps all Path2D coordinates finite and inside the selection frame.
+    function crossing(y) {
+      let l = left, r = right
+      for (let i = 0; i < 56; i++) {
+        const mid = (l + r) / 2
+        if (mid === l || mid === r) break
+        if ((fn(mid) < y) === (lo < hi)) l = mid
+        else r = mid
+      }
+      return (l + r) / 2
+    }
+    if (lo < yMin || lo > yMax) {
+      const edge = lo < yMin ? yMin : yMax
+      left = crossing(edge)
+      lo = edge
+    }
+    if (hi < yMin || hi > yMax) {
+      const edge = hi < yMin ? yMin : yMax
+      right = crossing(edge)
+      hi = edge
+    }
+    if (reverse) {
+      ;[left, right] = [right, left]
+      ;[lo, hi] = [hi, lo]
+    }
+    if (penX !== left || penY !== lo) path.moveTo(pixelX(left), pixelY(lo))
+    penX = right
+    penY = hi
+    visible = true
+
+    // Adapt to curvature in screen space. Near-vertical strokes do not need
+    // many samples if the midpoint stays close to the chord.
+    function sample(x0, y0, x1, y1, depth) {
+      const x = (x0 + x1) / 2
+      if (depth < 18 && x !== x0 && x !== x1) {
+        const y = pixelY(Math.max(yMin, Math.min(yMax, fn(x))))
+        const dx = pixelX(x1) - pixelX(x0), dy = y1 - y0
+        const error = (y - (y0 + y1) / 2) * dx
+        if (error * error > tolerance * tolerance * (dx * dx + dy * dy)) {
+          sample(x0, y0, x, y, depth + 1)
+          sample(x, y, x1, y1, depth + 1)
+          return
+        }
+      }
+      path.lineTo(pixelX(x1), y1)
+    }
+    sample(left, pixelY(lo), right, pixelY(hi), 0)
+  })
+  return result()
+}
+
+// Property changes replace plot. Moving or rotating the object reuses its path.
+export function curvePath(o) {
+  const { type, plot, w, h } = o
+  let item = cache.get(plot)
+  if (!item || item.width !== w || item.height !== h || item.type !== type) {
+    item = build(type, plot, w, h)
+    cache.set(plot, item)
+  }
+  return item.path
+}
+
+export function curveVisible(type, plot) {
+  const item = cache.get(plot)
+  return item?.type === type ? item.visible : build(type, plot, 1, 1).visible
+}

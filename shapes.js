@@ -1,4 +1,6 @@
 import { categories, presets, presetIcon, presetPaths } from './shapePresets.js'
+import { curvePresets, curvePath, isCurve } from './curves.js'
+import { drawAxes, hitAxes } from './curveAxes.js'
 
 // Dimensions and corner radii are canvas pixels. Ratios are percentages of
 // the enclosing box, so editing the shape size preserves its proportions.
@@ -76,11 +78,12 @@ for (const spec of originals) {
   if ('ellipse triangle diamond polygon star heart ring cylinder plus cross arc'.split(' ').includes(spec.type))
     spec.aspect = 1
 }
-const all = originals.concat(presets)
+const all = originals.concat(presets, curvePresets)
 export const shapes = categories.flatMap((name) => all.filter((s) => s.category === name))
 
 export const catalog = new Map(shapes.map((s) => [s.type, s]))
 export const lineType = (type) => catalog.get(type)?.category === '线条与连接符'
+export const strokeOnly = (type) => type === 'pen' || lineType(type) || isCurve(type)
 const tau = Math.PI * 2
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n))
 
@@ -148,6 +151,7 @@ function linePaths(o, w, h, params) {
 }
 
 function geometry(o) {
+  if (isCurve(o.type)) return { path: curvePath(o) }
   const w = Math.max(0, o.w),
     h = Math.max(0, o.h)
   const cx = w / 2,
@@ -354,9 +358,10 @@ export function shapePath(o, includeDetails = true) {
 
 // Avoid the implicit closing edge of an open connector when hit testing.
 export function hitShape(ctx, o, x, y) {
+  if (isCurve(o.type) && hitAxes(ctx, o, x, y)) return true
   const { path, head, lines } = geometry(o)
   return !!(
-    (o.fill !== 'none' && !lineType(o.type) && ctx.isPointInPath(path, x, y)) ||
+    (o.fill !== 'none' && !strokeOnly(o.type) && ctx.isPointInPath(path, x, y)) ||
     (head && ctx.isPointInPath(head, x, y)) ||
     ctx.isPointInStroke(path, x, y) ||
     (lines && ctx.isPointInStroke(lines, x, y))
@@ -366,7 +371,8 @@ export function hitShape(ctx, o, x, y) {
 export function drawShape(ctx, o) {
   const { path, head, lines } = geometry(o)
   ctx.save()
-  if (!lineType(o.type) && o.fill && o.fill !== 'none') {
+  if (isCurve(o.type)) drawAxes(ctx, o)
+  if (!strokeOnly(o.type) && o.fill && o.fill !== 'none') {
     ctx.fillStyle = o.fill
     ctx.fill(path)
   }
@@ -418,5 +424,5 @@ const icons = {
 export function iconPath(type) {
   const spec = catalog.get(type)
   if (spec?.body) return presetIcon(spec)
-  return `<path d="${icons[type] || icons.rect}" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"/>`
+  return `<path d="${spec?.icon || icons[type] || icons.rect}" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"/>`
 }

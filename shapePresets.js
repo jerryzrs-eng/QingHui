@@ -5,7 +5,7 @@ import { addDecorations } from './shapeDecorations.js'
 // Presets share a 100 × 100 viewBox. The same outlines drive Canvas rendering,
 // hit testing, and SVG previews. Detail lines are stroked but never filled.
 export const categories = [
-  '矩形', '基本形状', '线条与连接符', '箭头', '公式', '流程图', '星与旗帜', '标注', '动作按钮', '符号与图示',
+  '矩形', '基本形状', '线条与连接符', '函数曲线', '箭头', '公式', '流程图', '星与旗帜', '标注', '动作按钮', '符号与图示',
 ]
 export const presets = []
 let category

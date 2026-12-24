@@ -1,5 +1,7 @@
 import poster from './poster.webp'
 import { catalog, drawShape, hitShape, lineType } from './shapes.js'
+import { isCurve } from './curves.js'
+import { defaultPlot } from './plot.js'
 export { lineType }
 export const uid = () => crypto.randomUUID()
 export const clamp = (n, min, max) => Math.max(min, Math.min(n, max))
@@ -36,6 +38,7 @@ export function make(type, x, y, w, h, props = {}) {
     })
   if (type === 'image') Object.assign(base, { sw: 0, fill: 'none' })
   if (lineType(type) || type === 'pen') Object.assign(base, { stroke: '#fc523d', sw: 5, fill: 'none' })
+  if (isCurve(type)) Object.assign(base, { fill: 'none', sw: 3, plot: defaultPlot(meta(type)) })
   return Object.assign(base, props)
 }
 export function blank(name = '画布 1', w = 1600, h = 1000) {

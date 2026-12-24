@@ -1,4 +1,5 @@
 import {
+  ChartSpline,
   Fullscreen, Minimize, Menu, Eraser, CirclePlus, ChevronLeft, ChevronRight, PenLine,
   MousePointerSquareDashed,
   MousePointer2,
@@ -97,9 +98,11 @@ import {
   Focus,
   FlipHorizontal2,
 } from 'lucide'
-import { meta, round, units, lineType } from './model'
-import { iconPath } from './shapes'
+import { meta, round, units } from './model'
+import { iconPath, strokeOnly } from './shapes'
+import { isCurve } from './curves'
 const icons = {
+  ChartSpline,
   Fullscreen, Minimize, Menu, Eraser, CirclePlus, ChevronLeft, ChevronRight, PenLine,
   MousePointerSquareDashed,
   MousePointer2,
@@ -304,8 +307,43 @@ const colorPresets = (k) =>
     .map((c) => `<button data-act="paint:${k}:${c}" title="${c}" style="background:${c}"></button>`)
     .join('') +
   '</div>'
-const toggle = (k, n, i, v) =>
-  `<button role="switch" aria-checked="${v}" data-act="switch:${k}" class="switch">${icon(i, 17)}${n}<span class="grow"></span><b></b></button>`
+const toggle = (k, n, i, v, action = 'switch') =>
+  `<button role="switch" aria-checked="${v}" data-act="${action}:${k}" class="switch">${icon(i, 17)}${n}<span class="grow"></span><b></b></button>`
+
+function plotControls(o) {
+  const { formula, coeffs } = meta(o.type)
+  const p = o.plot
+  // Use the short variable before an optional unit in the inspector formula.
+  const display = formula.replace(/[xy]/g, (key) =>
+    p.axes && p[key + 'Label'].match(/^[a-zA-Zα-ω](?=$|[\s/(（])/u)?.[0] || key)
+  const number = (key, label, title = label, step = 0.1) =>
+    `<label class="field" title="${esc(title)}"><span>${esc(label)}</span>
+      <input type="number" data-plot="${key}" aria-label="${esc(title)}"
+        value="${+p[key].toPrecision(7)}" step="${step}"></label>`
+  const name = (key, label) =>
+    `<label class="field"><span>${label}</span><input type="text" maxlength="24"
+      data-plot="${key}" aria-label="${label}名称" value="${esc(p[key])}"></label>`
+  const choice = (action, text, on) =>
+    `<button type="button" class="expand" data-act="${action}" aria-pressed="${on}">${text}</button>`
+  const preset = (v) => choice('axes:' + v, v.replace('-', '–'), p.yLabel + '-' + p.xLabel === v)
+  const controls =
+    '<div class="plot-formula">' + esc(display).replace(/\^(\(.+?\))/, '<sup>$1</sup>').replace('logᵦ', 'log<sub>b</sub>') + '</div>' +
+    '<div class="plot-pairs">' + coeffs.map(({ key, label, step }) => number(key, label, label, step)).join('') + '</div>' +
+    '<div class="plot-caption">显示范围</div>' +
+    row(number('xMin', '横', '横轴下限'), '–', number('xMax', '', '横轴上限')) +
+    row(number('yMin', '纵', '纵轴下限'), '–', number('yMax', '', '纵轴上限')) +
+    '<div class="plot-caption">' + icon('Scissors', 15) + '截断<span class="grow"></span>' +
+      btn('plot:full', 'RefreshCw', '恢复完整曲线', '', '还原', 13) + '</div>' +
+    row(number('start', '起点'), number('end', '终点')) +
+    toggle('axes', '显示坐标轴', 'ChartSpline', p.axes, 'plot') +
+    (p.axes
+      ? '<div class="plot-axes">' +
+        row(...['y-x', 'x-t', 'y-t', 'v-t'].map(preset)) +
+        row(name('yLabel', '纵轴'), name('xLabel', '横轴')) +
+        row(choice('plot:ticks', '刻度', p.ticks), choice('plot:numbers', '数字', p.numbers)) + '</div>'
+      : '')
+  return '<section class="plot-controls">' + controls + '</section>'
+}
 export const presets = [
   ['custom', '自定义'],
   ['1600x1000', '宽屏  16∶10'],
@@ -359,7 +397,9 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
       )
   let s = section(
     head,
-    boardColors ? '<details class="wb-details"><summary>位置与大小</summary>' + geometry + '</details>' : geometry,
+    boardColors || (single && isCurve(a.type))
+      ? '<details class="wb-details"><summary>位置与大小</summary>' + geometry + '</details>'
+      : geometry,
     (boardColors ? '' : btn('lock', 'LockKeyhole', '锁定')) + btn('delete', 'Trash2', '删除'),
   )
   if (same && a.type === 'text') {
@@ -408,6 +448,7 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
       single ? btn('edit', 'FilePenLine', '编辑文字', '', '', 16) : '',
     )
   }
+  if (single && isCurve(a.type)) s += plotControls(a)
   if (same && meta(a.type)?.params.length)
     s += section(
       '形状参数',
@@ -415,16 +456,13 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
         .params.map((p) => row(field(p.key, p.label, a[p.key] ?? p.default, p.min, p.max, p.step)))
         .join(''),
     )
-  if (list.some((o) => meta(o.type) && !lineType(o.type)))
-    s += section(
-      '填充',
-      color('fill', list.find((o) => meta(o.type) && !lineType(o.type)).fill) + colors('fill'),
-    )
+  const filled = list.find((o) => meta(o.type) && !strokeOnly(o.type))
+  if (filled) s += section('填充', color('fill', filled.fill) + colors('fill'))
   const stroke = list.find((o) => o.type !== 'text')
   if (stroke)
     s += section(
-      lineType(stroke.type) || stroke.type === 'pen' ? '线条' : '边框',
-      color('stroke', stroke.stroke, !lineType(stroke.type) && stroke.type !== 'pen') +
+      strokeOnly(stroke.type) ? '线条' : '边框',
+      color('stroke', stroke.stroke, !strokeOnly(stroke.type)) +
         (boardColors ? stylePresets('sw', stroke.sw) : '') +
         row(
           field('sw', '粗细', stroke.sw, 0, 500),

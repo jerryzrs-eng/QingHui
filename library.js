@@ -57,8 +57,9 @@ export function shapeLibrary() {
       }
       if (!matches.length) continue
       count += matches.length
-      html += '<h4>' + esc(category) + '</h4><div class="shapegrid">'
-      html += matches.map((s) => btn('tool:' + s.type, s.type, s.name, '', '', 25)).join('')
+      const curves = category === '函数曲线'
+      html += '<h4>' + esc(category) + '</h4><div class="shapegrid' + (curves ? ' curves' : '') + '">'
+      html += matches.map((s) => btn('tool:' + s.type, s.type, s.name, '', curves ? esc(s.name) : '', 25)).join('')
       html += '</div>'
     }
     counter.textContent = count + ' 种'

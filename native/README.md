@@ -18,6 +18,8 @@
 
 第七组 `tests/whiteboard.py` 覆盖白板切换、视图恢复、翻页、画笔、像素擦和对象擦、透明 PNG 和保存重开。测试模拟 WebView2 窗口消息，并在浏览器备用版验证全屏 API。桌面版需另行检查全屏、最小化和复原。
 
+第八组 `tests/curves.py` 覆盖函数参数、显示范围、可恢复截断、旋转后的手柄操作、物理量轴名、渐近线分支、白板快选样式和工程读写。
+
 测试访问的是本地拦截的页面，浏览器使用独立配置。可通过环境变量 `CHROMIUM` 指定浏览器可执行文件。未指定时优先查找 PATH 上的 Chromium 和 Windows 的 Edge，也可用 `py -3 -m playwright install chromium` 准备 Playwright 自带的 Chromium。
 
 Windows 上的剪贴板测试默认在页面内传递数据。仅在允许覆盖系统剪贴板时才设置 `QINGHUI_SYSTEM_CLIPBOARD=1`。测试不会操作 Windows 文件对话框。手工复测 EXE 时可在启动它的终端为 `WEBVIEW2_USER_DATA_FOLDER` 指定独立的空目录，避免覆盖日常草稿。请先退出其他轻绘实例。

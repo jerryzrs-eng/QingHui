@@ -699,6 +699,56 @@ dialog {
   background: var(--light);
   color: var(--blue);
 }
+#shapeLibrary .shapegrid.curves {
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 5px;
+}
+#shapeLibrary .curves button {
+  gap: 4px;
+  height: 66px;
+  font-size: 13px;
+  flex-direction: column;
+}
+.curves button svg { color: var(--blue) }
+.plot-formula {
+  font: italic 18px/1.35 'Cambria Math', Cambria, serif;
+  text-align: center;
+  color: var(--blue);
+}
+.plot-pairs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 10px;
+}
+.plot-caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sub);
+  margin-top: 12px;
+  font-size: 13px;
+}
+.plot-caption button {
+  height: 24px;
+  padding: 0 5px;
+  color: var(--blue);
+}
+.plot-controls .field input { min-width: 0 }
+.plot-controls .field span:empty { margin: 0 }
+.plot-controls .switch { margin-top: 8px }
+.plot-axes .row { margin-top: 6px }
+.plot-axes button {
+  background: var(--soft);
+  min-height: 34px;
+  color: var(--sub);
+}
+.plot-axes button[aria-pressed=true] {
+  background: var(--light);
+  color: var(--blue);
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+.whiteboard .plot-controls button { min-height: 38px }
 dialog {
   padding: 20px 24px 23px;
   width: 374px;
