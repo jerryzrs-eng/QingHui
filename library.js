@@ -46,9 +46,10 @@ const flowSymbols = shapes
   .map((s) => ({ ...s, name: flowNames[s.type] }))
 
 // Build the gallery only while it is open. Search always spans all categories.
-export function shapeLibrary() {
+export function shapeLibrary(initialCategory = '全部') {
   const root = document.createElement('div')
   root.id = 'shapeLibrary'
+  if (initialCategory === '函数曲线') root.className = 'curve-shortcut'
   const whiteboard = document.body.classList.contains('whiteboard')
   const categories = ['全部', ...(recent.length ? ['最近'] : []), ...groups.keys()]
   root.innerHTML = `
@@ -128,6 +129,6 @@ export function shapeLibrary() {
     }
     if (e.key !== 'Escape') e.stopPropagation()
   }
-  show(0)
+  show(Math.max(0, categories.indexOf(initialCategory)))
   return root
 }

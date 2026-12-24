@@ -37,8 +37,9 @@ import { changePlot, trimPlot } from './plot'
 import { exportImage, validateSize } from './export'
 import { validate } from './validate'
 import { createEraser } from './eraser'
+import { boardTouch } from './boardTouch'
 import {
-  boardSize, boardColors, boardMenu, dockMarkup, updateDock, selectionTools, pageMenu,
+  boardSize, boardColors, boardMenu, dockMarkup, updateDock, selectionTools, pageMenu, closePageSlide,
   penMenu, eraserMenu, insertMenu, darkPaper, slate, stylePresets,
 } from './whiteboard'
 
@@ -93,7 +94,11 @@ dock.setAttribute('aria-label', '白板工具')
 const rubber = document.createElement('div')
 rubber.id = 'rubber'
 rubber.hidden = true
-stage.append(rubber)
+const zoomBadge = document.createElement('output')
+zoomBadge.id = 'zoomBadge'
+zoomBadge.setAttribute('aria-label', '缩放比例')
+zoomBadge.hidden = true
+stage.append(rubber, zoomBadge)
 const aside = $('aside')
 const boardViews = new Map()
 const customized = new Set()
@@ -153,6 +158,7 @@ function toggleProps() {
 function setWhiteboard(active) {
   if (!b || active === whiteboard) return
   if (edit) $('#editor').blur()
+  touches.reset()
   if (drag) abort()
   hideMenu()
   closeProps()
@@ -203,6 +209,8 @@ document.addEventListener('fullscreenchange', () => {
 const cacheAssets = () => {
   // Only retain bitmaps reachable from the document, object clipboard or undo history.
   const keep = new Set(clipboard.map((o) => o.src))
+  // A short-lived recovery may outlast the bounded undo stack.
+  if (removedPage) for (const o of removedPage.board.objects) if (o.src) keep.add(o.src)
   for (const item of [...past, current, ...future]) {
     for (const m of item.matchAll(/"src":"([0-9a-f-]+|poster)"/gi)) keep.add(m[1])
   }
@@ -275,17 +283,19 @@ function persist(changed = true) {
   clearTimeout(saveTimer)
   saveTimer = setTimeout(saveLocal, 350)
 }
-function history(state) {
+function history(state, stayOnPage = false) {
   const list = state === 'undo' ? past : future,
     other = list === past ? future : past
   if (!list.length) return
   other.push(snapshot())
   const old = JSON.parse(list.pop())
+  if (stayOnPage) old.active = b.id
+  if (removedPage && old.boards.some((v) => v.id === removedPage.board.id)) dismissRecovery()
   const cameras = new Map(d.boards.filter((v) => v.infinite).map(({ id, zoom, ox, oy }) => [id, { zoom, ox, oy }]))
   for (const board of old.boards) if (board.infinite) Object.assign(board, cameras.get(board.id))
   d = { ...old, assets: d.assets }
   b = d.boards.find((v) => v.id === d.active)
-  choose([])
+  if (!stayOnPage) choose([])
   current = snapshot()
   persist()
   refresh()
@@ -364,6 +374,8 @@ async function loadDoc(doc, local = false) {
   }
   invalidateTiles()
   failed.clear()
+  dismissRecovery()
+  contextTab = null
   images.clear()
   decoded.forEach((v, k) => images.set(k, v))
   d = doc
@@ -599,7 +611,7 @@ function draw() {
   // stable through its pointer moves, including when the pen crosses a tile.
   if (page.infinite && drag?.mode === 'create') nearby = drag.base.concat(drag.o)
   else {
-    const transforming = !!edit || (drag && !['pan', 'marquee'].includes(drag.mode))
+    const transforming = !!edit || (drag && !['pan', 'pinch', 'marquee'].includes(drag.mode))
     nearby = page.infinite ? visibleObjects(b, viewport(), transforming) : b.objects
   }
   refreshImages(nearby)
@@ -865,13 +877,51 @@ function showRubber(p) {
     left: ox + p.x * z + 'px', top: oy + p.y * z + 'px',
   })
 }
+const touches = boardTouch(surface, {
+  busy: () => !!drag,
+  remember: () => ({ sel, ratio, copySource, tool }),
+  rewind(before, keepPan) {
+    rewindDrag(keepPan)
+    ;({ sel, ratio, copySource, tool } = before)
+    if (!keepPan) refresh()
+  },
+  begin(at) {
+    drag = { mode: 'pinch' }
+    const origin = { x: (at.x - ox) / z, y: (at.y - oy) / z, z }
+    draw()
+    return origin
+  },
+  move(origin, at, factor) {
+    // Pin the world point under the original midpoint to the live midpoint.
+    // Using the fitted scale also handles a fixed page with a dock inset.
+    const page = sheet(), camera = view()
+    const scale = clamp(origin.z * factor, Math.min(0.01, origin.z), 10)
+    camera.ox = at.x - W / 2 - (origin.x - page.w / 2) * scale
+    camera.oy = at.y - H / 2 - (origin.y - page.h / 2) * scale
+    camera.zoom = scale
+    draw()
+    if (!zoomBadge.hidden || Math.abs(factor - 1) > 0.002) {
+      zoomBadge.textContent = (z >= 0.01 ? Math.round(z * 100) : Number((z * 100).toPrecision(2))) + '%'
+      zoomBadge.hidden = false
+    }
+  },
+  hide() { zoomBadge.hidden = true },
+  finish() {
+    zoomBadge.hidden = true
+    drag = null
+    refresh()
+    saveView()
+  },
+})
 surface.onpointerdown = (e) => {
-  if (drag || !b || e.button === 2) return
+  if (!b || e.button === 2) return
   if (edit) $('#editor').blur()
+  if (whiteboard && touches.down(e)) return
+  if (drag) return
   surface.focus({ preventScroll: true })
   const p = pos(e),
     k = knob(p)
-  const state = { p, sx: e.clientX, sy: e.clientY, id: e.pointerId, moved: false }
+  const state = { p, sx: e.clientX, sy: e.clientY, id: e.pointerId, kind: e.pointerType, moved: false }
   connectionHint = null
   surface.setPointerCapture(e.pointerId)
   if (tool === 'hand' || space || e.button === 1) {
@@ -956,6 +1006,7 @@ surface.onpointerdown = (e) => {
 }
 surface.onpointermove = (e) => {
   if (!b) return
+  if (whiteboard && touches.update(e)) return
   let p = pos(e)
   if (tool === 'eraser' && !space && (!drag || drag.id === e.pointerId)) showRubber(p)
   if (!drag) {
@@ -1107,6 +1158,7 @@ function defaultSize(type) {
   return [215, 140]
 }
 surface.onpointerup = (e) => {
+  if (whiteboard && touches.end(e)) return
   if (!drag || drag.id !== e.pointerId) return
   const { mode, moved, o, single, clickSelection } = drag
   if (mode === 'erase') {
@@ -1158,34 +1210,38 @@ surface.onpointerup = (e) => {
     if (mode === 'trim') checkCurve(selected()[0])
   }
 }
-function abort() {
+function rewindDrag(keepPan) {
   invalidateTiles()
   if (drag?.originalObjects) {
     b.objects = drag.originalObjects
     sel = drag.sourceSelection
-    drag = null
-    hover = null
-    guides = []
-    refresh()
-    return
-  }
-  if (drag) {
+  } else if (drag) {
     const { mode, list, x, y, o } = drag
     if (list) replace(list.concat(drag.related))
     if (mode === 'erase') b.objects = drag.original
-    if (mode === 'pan') {
+    if (mode === 'pan' && !keepPan) {
       view().ox = x
       view().oy = y
     }
-    if (o) b.objects = b.objects.filter((a) => a !== o)
-    drag = null
-    guides = []
+    if (o && b.objects.at(-1) === o) b.objects.pop()
+    else if (o) b.objects = b.objects.filter((a) => a !== o)
   }
+  drag = null
+  guides = []
+  hover = connectionHint = null
+  rubber.hidden = true
+}
+function abort() {
+  if (touches.active) return touches.reset()
+  const copying = drag?.originalObjects
+  rewindDrag(false)
+  if (copying) return refresh()
   sel = []
   selectTool('select')
   sidebar()
 }
 surface.onpointercancel = surface.onlostpointercapture = (e) => {
+  if (whiteboard && touches.end(e, true)) return
   if (drag?.id === e.pointerId) abort()
 }
 surface.ondblclick = (e) => {
@@ -1222,6 +1278,7 @@ let exitPrompt
 function confirmExit() {
   if (exitPrompt) return
   hideMenu()
+  touches.reset()
   if (drag) abort()
   if (b && db) saveLocal()
   const prompt = document.createElement('dialog')
@@ -1315,7 +1372,12 @@ function help() {
         ['移动 1 / 10 / 0.1 像素', '方向键 / Shift / Alt'],
         ['平移 / 缩放', '空格 + 拖动 / Ctrl + 滚轮'],
         ['切换白板布局', 'F11'],
-        ...(whiteboard ? [['擦除 / 翻页', 'E / Page Up、Page Down']] : []),
+        ...(whiteboard ? [
+          ['平移 / 缩放视野', '双指拖动 / 捏合'],
+          ['管理画布', '在列表中左滑或右键'],
+          ['擦除 / 翻页', 'E / Page Up、Page Down'],
+          ['新建画布', 'Ctrl + T'],
+        ] : []),
         [whiteboard ? '适应窗口 / 属性' : '适应窗口 / 收起侧栏', 'Ctrl + 0 / Tab'],
         ['编辑文字 / 完成', '双击 / Ctrl + Enter'],
         ['组合 / 取消组合', 'Ctrl + G / Ctrl + Shift + G'],
@@ -1517,6 +1579,7 @@ document.addEventListener('paste', (e) => {
   } else if (clipboard.length) act('paste')
 })
 function switchBoard(board, change = false) {
+  if (removedPage && board !== b) removedPage.navigated = true
   closeProps()
   d.active = board.id
   b = board
@@ -1530,6 +1593,52 @@ function switchBoard(board, change = false) {
     current = snapshot()
     persist(false)
     refresh()
+  }
+}
+
+// This button undoes one particular deletion. It must never consume a new
+// stroke or navigate away from a page the user has since started editing.
+let removedPage, recoveryTimer
+const pageUndo = document.createElement('div')
+pageUndo.id = 'pageUndo'
+pageUndo.hidden = true
+pageUndo.innerHTML = '<span class="undo-count" aria-hidden="true"></span>' +
+  '<span class="undo-message" role="status"></span>' +
+  btn('restorePage', 'Undo2', '撤销删除画布', '', '撤销', 19)
+document.body.append(pageUndo)
+function dismissRecovery() {
+  clearTimeout(recoveryTimer)
+  removedPage = null
+  pageUndo.hidden = true
+}
+function showRecovery(board, index, wasActive) {
+  dismissRecovery()
+  const until = performance.now() + 10000
+  removedPage = { board, index, wasActive, revision, until, navigated: false }
+  const message = pageUndo.querySelector('.undo-message')
+  message.textContent = '已删除「' + board.name + '」'
+  message.title = message.textContent
+  pageUndo.hidden = false
+  function tick() {
+    const ms = until - performance.now()
+    if (ms <= 0) return dismissRecovery()
+    const seconds = Math.ceil(ms / 1000)
+    pageUndo.querySelector('.undo-count').textContent = seconds
+    pageUndo.style.setProperty('--remaining', seconds / 10 + 'turn')
+    recoveryTimer = setTimeout(tick, Math.ceil(ms - (seconds - 1) * 1000))
+  }
+  tick()
+}
+function restorePage() {
+  const item = removedPage
+  dismissRecovery()
+  if (!item || performance.now() >= item.until || d.boards.some((v) => v.id === item.board.id)) return
+  if (revision === item.revision) {
+    // A pure undo keeps normal redo available, even if the user has flipped pages.
+    history('undo', !item.wasActive || item.navigated)
+  } else {
+    d.boards.splice(item.index, 0, item.board)
+    commit()
   }
 }
 function reorder(direction) {
@@ -1781,6 +1890,16 @@ document.addEventListener('contextmenu', (e) => {
 document.addEventListener(
   'pointerdown',
   (e) => {
+    if (whiteboard && !menu.hidden && menu.querySelector('.wb-page-menu')) {
+      if (e.target === menu) closePageSlide(menu)
+      if (e.target === surface) {
+        // A tap outside the picker dismisses it without drawing a stray dot.
+        if (!closePageSlide(menu)) hideMenu()
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
+    }
     if (!menu.contains(e.target) && !menuAnchor?.contains(e.target)) hideMenu()
     if (whiteboard && !aside.contains(e.target) && !e.target.closest('[data-act=boardProps]')) closeProps()
     if (panel.contains(e.target) && (edit || panel.contains(document.activeElement))) {
@@ -1792,6 +1911,11 @@ document.addEventListener(
 )
 window.onblur = () => {
   space = false
+  touches.reset()
+  if (whiteboard && drag?.kind === 'pen') {
+    rewindDrag(false)
+    refresh()
+  }
   if (connectionHint && !drag) {
     connectionHint = null
     draw()
@@ -1809,7 +1933,11 @@ function act(action, el) {
   if (whiteboard && ['layers', 'lock', 'freeze', 'hide', 'up', 'down', 'front', 'back'].includes(cmd)) return
   if (el && menuAnchor === el) return hideMenu()
   if (whiteboard && !el && !menu.hidden) hideMenu()
-  const group = arg ? b.objects.filter((o) => unit(o) === arg) : []
+  const group = ['freeze', 'hide'].includes(cmd) ? b.objects.filter((o) => unit(o) === arg) : []
+  if (['renameTab', 'cloneTab', 'removeTab'].includes(cmd)) {
+    contextTab = d.boards.find((v) => v.id === (arg || contextTab?.id))
+    if (!contextTab) return
+  }
   switch (cmd) {
     case 'plot':
       if (arg === 'full') return updatePlot(a, { start: a.plot.xMin, end: a.plot.xMax })
@@ -1850,11 +1978,13 @@ function act(action, el) {
       hideMenu()
       toggleProps()
       return
-    case 'pages':
-      contextTab = b
+    case 'pages': {
       popup(pageMenu(d, b), el)
-      menu.querySelector('.active').scrollIntoView({ block: 'nearest' })
+      const currentPage = menu.querySelector('.active')
+      currentPage.scrollIntoView({ block: 'nearest' })
+      currentPage.focus({ preventScroll: true })
       return
+    }
     case 'prev':
     case 'next': {
       const page = d.boards[d.boards.indexOf(b) + (cmd === 'prev' ? -1 : 1)]
@@ -1965,10 +2095,19 @@ function act(action, el) {
     }
     case 'removeTab': {
       if (d.boards.length === 1) return
+      dismissRecovery()
       const i = d.boards.indexOf(contextTab)
+      const wasActive = contextTab === b
       d.boards.splice(i, 1)
-      switchBoard(contextTab === b ? d.boards[Math.min(i, d.boards.length - 1)] : b, true)
-      toast('画布已删除，可按 Ctrl+Z 撤销')
+      if (wasActive) switchBoard(d.boards[Math.min(i, d.boards.length - 1)], true)
+      else commit()
+      if (whiteboard) showRecovery(contextTab, i, wasActive)
+      else toast('画布已删除，可按 Ctrl+Z 撤销')
+      contextTab = null
+      return
+    }
+    case 'restorePage': {
+      restorePage()
       return
     }
     case 'add': {
@@ -2018,7 +2157,10 @@ function act(action, el) {
         return
       }
       if (arg === 'shapes') {
-        popup(shapeLibrary(), whiteboard ? dock.querySelector('[data-act="tool:shapes"]') : el)
+        const curves = val === 'curves'
+        const anchor = whiteboard ? dock.querySelector(curves ? '[data-act=more]' : '[data-act="tool:shapes"]') : el
+        popup(shapeLibrary(curves ? '函数曲线' : '全部'), anchor)
+        if (curves) menu.querySelector('.shape-categories [aria-pressed=true]').scrollIntoView({ block: 'nearest' })
         if (!whiteboard) $('#shapeSearch').focus({ preventScroll: true })
         return
       }
@@ -2206,6 +2348,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (!menu.hidden && k === 'escape') {
     e.preventDefault()
+    if (whiteboard && closePageSlide(menu)) return
     hideMenu()
     surface.focus({ preventScroll: true })
     return

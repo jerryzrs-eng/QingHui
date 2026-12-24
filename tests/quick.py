@@ -85,7 +85,26 @@ def exercise(page):
     key("Escape")
     print("PASS touch gallery and floating fill, palette, border, weight, line style and undo")
 
-    place("fnQuadratic", 260, 210)
+    # The direct shortcut and the normal gallery share a single category,
+    # including its live count and insertion history.
+    tap("more")
+    more = menu.locator(".wb-more button")
+    expect(more).to_have_text(["属性", "文本", "图片", "直线", "箭头", "函数曲线"])
+    check_targets(menu)
+    assert more.evaluate_all("""buttons => {
+        const pos = buttons.map(el => el.getBoundingClientRect())
+        return pos.every((r, i) => r.width === pos[0].width && r.height === pos[0].height &&
+            r.x === pos[i % 3].x && r.y === pos[i < 3 ? 0 : 3].y) &&
+            pos[0].right <= pos[1].left && pos[1].right <= pos[2].left && pos[0].bottom <= pos[3].top
+    }""")
+    more.last.tap()
+    expect(picker.locator('.shape-categories [aria-pressed=true]')).to_have_text("函数曲线")
+    expect(picker.locator(".shape-results h4")).to_have_text("函数曲线")
+    expect(picker.locator(".shapegrid button")).to_have_count(12)
+    tap("tool:fnQuadratic", picker)
+    page.touchscreen.tap(260, 210)
+    expect(bar).to_be_visible()
+    print("PASS equal 3 by 2 More menu, direct curve category and touch insertion")
     assert actions(bar, "quick") == ["stroke", "sw", "dash"]
     open_style("stroke")
     expect(menu.locator('[data-act="none:stroke"]')).to_have_count(0)

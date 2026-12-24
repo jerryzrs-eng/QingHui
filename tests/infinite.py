@@ -63,7 +63,7 @@ def exercise(page):
         }""", arg=[x, y, color])
 
     def home():
-        click("more")
+        click("boardMenu")
         click("boardSetup", "#menu")
         click("homeView", "#panel")
         key("Escape")

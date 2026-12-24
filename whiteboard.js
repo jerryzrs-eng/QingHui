@@ -1,5 +1,6 @@
 import { btn, icon, esc, toolName } from './ui.js'
 import { clamp } from './model.js'
+export { pageMenu, closePageSlide } from './pageList.js'
 
 export const slate = '#0f1b27'
 export function darkPaper(bg) {
@@ -34,15 +35,22 @@ export function dockMarkup(native) {
     group('画布',
       btn('prev', 'ChevronLeft', '上一页  Page Up') +
       btn('pages', '', '管理画布', 'wb-pages') +
-      btn('next', 'ChevronRight', '下一页  Page Down') +
-      btn('add', 'Plus', '新建画布  Ctrl+T', '', '', 20))
+      btn('next', 'ChevronRight', '下一页  Page Down', 'wb-forward'))
 }
 
 export function updateDock(dock, tool, doc, board, ink, eraseMode, undo, redo) {
   const control = (action) => dock.querySelector('[data-act="' + action + '"]')
   const i = doc.boards.indexOf(board)
   control('prev').disabled = !i
-  control('next').disabled = i === doc.boards.length - 1
+  const forward = dock.querySelector('.wb-forward')
+  const last = i === doc.boards.length - 1
+  const action = last ? 'add' : 'next'
+  if (forward.dataset.act !== action) {
+    forward.dataset.act = action
+    forward.title = last ? '新建画布  Ctrl+T' : '下一页  Page Down'
+    forward.setAttribute('aria-label', forward.title)
+    forward.innerHTML = last ? icon('Plus', 20) : icon('ChevronRight')
+  }
   control('pages').innerHTML = '<b>' + (i + 1) + '</b> / ' + doc.boards.length
   control('pages').title = board.name
   control('undo').disabled = !undo
@@ -79,19 +87,12 @@ export function boardMenu(d, status, zoom) {
 }
 
 export function insertMenu() {
-  return grid([
-    ['boardProps', 'SlidersHorizontal', '属性', '属性  Tab'], ['tool:text', 'Type', '文本'], ['tool:image', 'Image', '图片'],
-    ['boardSetup', 'Settings2', '画布设置'], ['tool:line', 'Slash', '直线'], ['tool:arrow', 'MoveUpRight', '箭头'],
-  ])
-}
-
-export function pageMenu(d, b) {
-  return '<div class="wb-list">' + d.boards.map((item, i) =>
-    btn('tab:' + item.id, '', item.name, item === b ? 'active' : '',
-      '<b>' + (i + 1) + '</b><span>' + esc(item.name) + '</span>' + (item === b ? icon('Check', 17) : ''))
-  ).join('') + '</div><hr><div class="wb-row">' +
-    btn('renameTab', 'FilePenLine', '重命名画布') + btn('cloneTab', 'Files', '复制画布') +
-    btn('removeTab', 'Trash2', '删除画布', '', '', 18, d.boards.length < 2) + '</div>'
+  return '<div class="wb-more">' + grid([
+    ['boardProps', 'SlidersHorizontal', '属性', '属性  Tab'],
+    ['tool:text', 'Type', '文本'], ['tool:image', 'Image', '图片'],
+    ['tool:line', 'Slash', '直线'], ['tool:arrow', 'MoveUpRight', '箭头'],
+    ['tool:shapes:curves', 'ChartSpline', '函数曲线'],
+  ]) + '</div>'
 }
 
 export function selectionTools(selected, copied) {

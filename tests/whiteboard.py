@@ -188,7 +188,10 @@ def exercise(page):
     expect(page.locator("aside")).to_be_hidden()
     click("whiteboard", "header")
     expect(dock).to_be_visible()
-    click("add")
+    expect(dock.locator('[data-act="next"]')).to_be_enabled()
+    expect(dock.locator('[data-act="add"]')).to_have_count(0)
+    click("pages")
+    click("add", "#menu")
     click("close")
     expect(prompt.locator("button")).to_have_text(["返回", "不保存退出"])
     prompt.locator(".danger").click()
@@ -204,7 +207,8 @@ def exercise(page):
     assert (board["w"], board["h"], board["bg"]) == (1440, 900, "#0f1b27")
     # This new page maps one project pixel to one CSS pixel.
     assert paper.bounding_box() == {"x": 0, "y": 0, **VIEWPORT}
-    expect(dock.locator('[data-act="next"]')).to_be_disabled()
+    expect(dock.locator('[data-act="next"]')).to_have_count(0)
+    expect(dock.locator('[data-act="add"]')).to_be_enabled()
     click("prev")
     # Viewing a blank white page previews the dark background. Only drawing commits it.
     assert save() == {**doc, "active": doc["boards"][-2]["id"]}
@@ -221,6 +225,7 @@ def exercise(page):
     click("tab:" + original["active"], "#menu")
     assert save()["active"] == original["active"]
     click("more")
+    expect(menu.locator('[data-act="boardSetup"]')).to_have_count(0)
     click("boardProps", "#menu")
     expect(page.locator('#panel [data-prop="w"]')).to_be_visible()
     click("boardProps", "#panel")

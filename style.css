@@ -271,6 +271,77 @@ main {
   font-variant-numeric: tabular-nums;
   border-radius: 8px;
 }
+#zoomBadge {
+  position: absolute;
+  top: clamp(18px, 5vh, 52px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  pointer-events: none;
+  min-width: 98px;
+  padding: 9px 20px;
+  text-align: center;
+  font: 600 22px/30px 'Segoe UI', sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: #233343f2;
+  border: 1px solid #a1c4ed40;
+  border-radius: 26px;
+  box-shadow: 0 4px 16px #04101b30;
+}
+/* Only the recovery button intercepts input. Writing can continue through
+   the message and timer, including directly across the center of the page. */
+#pageUndo { display: none }
+.whiteboard #pageUndo:not([hidden]) {
+  position: fixed;
+  z-index: 3;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(462px, 95vw);
+  width: max-content;
+  padding: 8px 8px 8px 16px;
+  border-radius: 18px;
+  color: #f3f7fe;
+  background: #233343f5;
+  border: 1px solid #a1c4ed35;
+  box-shadow: 0 8px 32px #04101b42;
+  font-size: 16px;
+  pointer-events: none;
+}
+#pageUndo .undo-message {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#pageUndo .undo-count {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #233343 83%, transparent 87%),
+    conic-gradient(#91c7ff var(--remaining), #50657c 0);
+  font: 600 15px 'Segoe UI', sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+#pageUndo button {
+  pointer-events: auto;
+  flex: none;
+  color: #d7ebff;
+  background: #365883;
+  border-radius: 11px;
+  font-size: 16px;
+  min-height: 48px;
+  padding: 0 16px;
+  gap: 7px;
+}
+#pageUndo button:hover { background: #41699a }
+#pageUndo button:active { background: #284873 }
 #hint,
 #toast {
   position: absolute;
