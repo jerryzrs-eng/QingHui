@@ -169,6 +169,19 @@ def exercise(page):
                {"id": rect["id"], "site": "n"}, {"id": ellipse["id"], "site": "e"})
     point = zoom(1)
 
+    # Drag-copying an entire diagram must not move or rewire its source.
+    originals = objects()
+    key("Control+a")
+    drag((240, 200), (295, 250), "Control")
+    moved = objects()
+    assert moved[:5] == originals and len(moved) == 10
+    links = {o["id"]: n["id"] for o, n in zip(originals, moved[5:])}
+    for original, cloned in zip(originals[2:], moved[7:]):
+        for side in ("startLink", "endLink"):
+            assert cloned[side] == {**original[side], "id": links[original[side]["id"]]}
+    key("Control+z")
+    assert objects() == originals
+
     # Duplicate via Ctrl+D to avoid changing the OS clipboard.
     key("Control+a")
     key("Control+d")

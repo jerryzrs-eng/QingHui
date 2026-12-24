@@ -20,6 +20,8 @@
 
 第八组 `tests/curves.py` 覆盖函数参数、显示范围、可恢复截断、旋转后的手柄操作、物理量轴名、渐近线分支、白板快选样式和工程读写。
 
+第九组 `tests/gestures.py` 覆盖角度吸附、实时读数、悬浮工具栏、复制模式、取消拖动、Ctrl 拖动及白板小窗口布局。复制按钮的测试使用独立的剪贴板事件，不覆盖 Windows 剪贴板。
+
 测试访问的是本地拦截的页面，浏览器使用独立配置。可通过环境变量 `CHROMIUM` 指定浏览器可执行文件。未指定时优先查找 PATH 上的 Chromium 和 Windows 的 Edge，也可用 `py -3 -m playwright install chromium` 准备 Playwright 自带的 Chromium。
 
 Windows 上的剪贴板测试默认在页面内传递数据。仅在允许覆盖系统剪贴板时才设置 `QINGHUI_SYSTEM_CLIPBOARD=1`。测试不会操作 Windows 文件对话框。手工复测 EXE 时可在启动它的终端为 `WEBVIEW2_USER_DATA_FOLDER` 指定独立的空目录，避免覆盖日常草稿。请先退出其他轻绘实例。

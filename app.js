@@ -23,6 +23,8 @@ import {
   font,
 } from './model'
 import { snapMove, resize, rotateItems, align } from './geometry'
+import { snapAngle, snapPoint, lineOffset } from './angles'
+import { placeQuickBar, showAngle } from './selectionUI'
 import { findConnection } from './connectionSites'
 import { handleLink, setEnds, syncConnections, relatedLines, detachStandalone } from './connections'
 import { shapeLibrary } from './library'
@@ -42,6 +44,8 @@ document.body.innerHTML = shell(logo)
 const surface = $('#surface'),
   ctx = surface.getContext('2d'),
   stage = $('main'),
+  quickBar = $('#quickBar'),
+  angleBadge = $('#angleBadge'),
   panel = $('#panel'),
   menu = $('#menu'),
   dialog = $('dialog')
@@ -56,6 +60,7 @@ let d,
   edit,
   space = false,
   clipboard = [],
+  copySource = null,
   replaceId,
   contextTab
 let z = 1,
@@ -381,6 +386,7 @@ function sidebar() {
     }
     const expanded = panel.querySelector('.wb-details')?.open
     panel.innerHTML = markup
+    if (whiteboard) panel.querySelector('[data-act=copy]').setAttribute('aria-pressed', String(copySource === sel))
     if (expanded) panel.querySelector('.wb-details')?.setAttribute('open', '')
     return
   }
@@ -459,6 +465,8 @@ function zoom(v, x = W / 2, y = H / 2) {
 }
 function draw() {
   if (!b) return
+  if (copySource !== sel || edit || tool !== 'select') copySource = null
+  showAngle(angleBadge, drag?.degrees, drag?.pointer, whiteboard)
   W = stage.clientWidth
   H = stage.clientHeight
   const dp = window.devicePixelRatio || 1
@@ -512,6 +520,7 @@ function draw() {
     ctx.restore()
   }
   if (edit) {
+    quickBar.hidden = true
     outline(edit.o, false)
     positionEditor()
     return
@@ -521,8 +530,12 @@ function draw() {
     outline(hover, false)
   if (list.length && drag?.mode !== 'create') {
     if (list.length > 1) list.forEach((o) => outline(o, false))
-    outline(frame(list), !drag || ['rotate', 'resize', 'trim'].includes(drag.mode))
+    const rotatingGroup = drag?.mode === 'rotate' && list.length > 1
+    const border = rotatingGroup ? { ...drag.originalFrame, angle: drag.degrees || 0 } : frame(list)
+    outline(border, !drag || ['rotate', 'resize', 'trim'].includes(drag.mode))
   }
+  placeQuickBar(quickBar, !drag && tool === 'select' ? list : [], handles, b.objects,
+    { W, H, ox, oy, z, whiteboard, copying: !!copySource })
   if (drag?.mode === 'marquee') {
     const r = drag.r
     ctx.fillStyle = '#3167ee17'
@@ -653,6 +666,7 @@ function cursor(handle) {
   if (tool === 'eraser') return 'none'
   if (tool !== 'select') return tool === 'text' ? 'text' : 'crosshair'
   if (handle) return handle === 'rotate' ? 'grab' : handle + '-resize'
+  if (drag?.originalObjects || (copySource && hover && sel.includes(unit(hover)))) return 'copy'
   return hover ? 'move' : 'default'
 }
 function pos(e) {
@@ -662,6 +676,7 @@ function pos(e) {
 const at = (p) => b.objects.findLast((o) => hit(o, p, z))
 const knob = (p) => handles.find((h) => Math.hypot(p.x - h.x, p.y - h.y) * z <= (h.radius || 7))?.k
 function selectTool(t) {
+  copySource = null
   tool = t
   hover = null
   connectionHint = null
@@ -794,30 +809,38 @@ surface.onpointerdown = (e) => {
       if (drag.startLink) drag.p = connectionHint.point
     }
   } else if (k) {
+    copySource = null
     const list = selected(),
-      c = center(frame(list))
+      originalFrame = frame(list),
+      c = center(originalFrame)
     drag = {
       ...state,
       mode: k === 'rotate' ? 'rotate' : k === 'start' || k === 'end' ? 'trim' : 'resize',
       k,
       list,
       related: relatedLines(b.objects, list),
+      originalFrame,
       c,
       angle: Math.atan2(p.y - c.y, p.x - c.x),
     }
   } else {
-    let o = at(p)
-    const add = e.shiftKey || e.ctrlKey
+    const o = at(p)
+    const ctrl = e.ctrlKey || e.metaKey
+    const add = e.shiftKey || ctrl
     if (o) {
       const id = unit(o)
-      if (add && sel.includes(id)) {
+      const picked = sel.includes(id)
+      if (e.shiftKey && !ctrl && picked && !copySource) {
         sel = sel.filter((a) => a !== id)
         sidebar()
         draw()
         return
       }
-      if (!sel.includes(id)) {
-        sel = add ? [...sel, id] : [id]
+      // Ctrl+click toggles selection, but Ctrl+drag clones the picked unit or
+      // the entire existing selection. Defer the click until pointerup.
+      const clickSelection = ctrl ? (picked ? sel.filter((a) => a !== id) : [...sel, id]) : null
+      if (!picked) {
+        sel = e.shiftKey && !ctrl ? [...sel, id] : [id]
         ratio = o.type === 'image'
         panel.scrollTop = 0
       }
@@ -825,7 +848,8 @@ surface.onpointerdown = (e) => {
         related = relatedLines(b.objects, list)
       drag = {
         ...state, mode: 'move', list, related, r: box(list),
-        targets: targetList(related), single: add ? null : id,
+        targets: targetList(related), single: add || copySource === sel ? null : id,
+        clickSelection, duplicate: ctrl || copySource === sel,
       }
     } else {
       if (!add) sel = []
@@ -853,10 +877,21 @@ surface.onpointermove = (e) => {
     return
   }
   if (drag.id !== e.pointerId) return
-  const { mode, p: start, list, o, k, c } = drag
   let dx = e.clientX - drag.sx,
     dy = e.clientY - drag.sy
   if (!drag.moved && Math.hypot(dx, dy) < 2) return
+  if (!drag.moved && drag.mode === 'move' && (drag.duplicate || e.ctrlKey || e.metaKey)) {
+    // Keep the original array for exact rollback. Only the new objects move.
+    // cloneList remaps group and connector IDs within the copied selection.
+    drag.originalObjects = b.objects
+    drag.sourceSelection = sel
+    drag.list = cloneList(drag.list)
+    b.objects = b.objects.concat(drag.list)
+    choose(drag.list)
+    drag.related = []
+    drag.targets = targetList([])
+  }
+  const { mode, p: start, list, o, k, c } = drag
   drag.moved = true
   if (mode === 'pan') {
     view().ox = drag.x + dx
@@ -875,25 +910,15 @@ surface.onpointermove = (e) => {
       o.y = y
       o.points = points.map((t) => [clamp((t.x - x) / o.w, 0, 1), clamp((t.y - y) / o.h, 0, 1)])
     } else {
-      if (e.shiftKey) {
-        if (lineType(tool)) {
-          const a = (Math.round((Math.atan2(dy, dx) * 4) / Math.PI) * Math.PI) / 4
-          p = {
-            x: start.x + (Math.cos(a) * Math.hypot(dx, dy)) / z,
-            y: start.y + (Math.sin(a) * Math.hypot(dx, dy)) / z,
-          }
-        } else {
-          const a = Math.max(Math.abs(dx), Math.abs(dy)) / z
-          p = { x: start.x + (dx < 0 ? -a : a), y: start.y + (dy < 0 ? -a : a) }
-        }
-      }
+      const snap = d.snap && !e.altKey
       if (lineType(tool)) {
         if (drag.startLink) o.startLink = drag.startLink
         const link = previewConnection(e, p, o.startLink)
         if (link) o.endLink = link
         else delete o.endLink
-        setEnds(o, start, connectionHint?.point || p)
+        setEnds(o, start, connectionHint?.point || snapPoint(start, p, z, snap, e.shiftKey))
       } else {
+        p = snapPoint(start, p, z, snap && tool !== 'text', e.shiftKey, true)
         Object.assign(o, rectangle(start, p))
         o.w = Math.max(o.w, 0.01)
         o.h = Math.max(o.h, 0.01)
@@ -935,7 +960,12 @@ surface.onpointermove = (e) => {
     } else transformSelection(next)
   } else if (mode === 'rotate') {
     const delta = ((Math.atan2(p.y - c.y, p.x - c.x) - drag.angle) * 180) / Math.PI
-    transformSelection(rotateItems(list, e.shiftKey ? Math.round(delta / 15) * 15 : delta))
+    const base = drag.originalFrame.angle + lineOffset(drag.originalFrame)
+    drag.degrees = snapAngle(base + delta, d.snap && !e.altKey, e.shiftKey)
+    drag.pointer = { x: e.clientX, y: e.clientY }
+    const field = panel.querySelector('[data-prop=angle]')
+    if (field) field.value = drag.degrees
+    transformSelection(rotateItems(list, drag.degrees - base))
   } else {
     const r = (drag.r = rectangle(start, p))
     sel = [
@@ -983,7 +1013,7 @@ function defaultSize(type) {
 }
 surface.onpointerup = (e) => {
   if (!drag || drag.id !== e.pointerId) return
-  const { mode, moved, o, single } = drag
+  const { mode, moved, o, single, clickSelection } = drag
   if (mode === 'erase') {
     b.objects = drag.erase(pos(e))
     rubber.hidden = e.pointerType !== 'mouse'
@@ -1024,7 +1054,8 @@ surface.onpointerup = (e) => {
     }
     draw()
   } else if (mode === 'marquee' || !moved) {
-    if (single) sel = [single]
+    if (clickSelection) sel = clickSelection
+    else if (single) sel = [single]
     sidebar()
     draw()
   } else {
@@ -1033,6 +1064,15 @@ surface.onpointerup = (e) => {
   }
 }
 function abort() {
+  if (drag?.originalObjects) {
+    b.objects = drag.originalObjects
+    sel = drag.sourceSelection
+    drag = null
+    hover = null
+    guides = []
+    refresh()
+    return
+  }
   if (drag) {
     const { mode, list, x, y, o } = drag
     if (list) replace(list.concat(drag.related))
@@ -1049,7 +1089,9 @@ function abort() {
   selectTool('select')
   sidebar()
 }
-surface.onpointercancel = abort
+surface.onpointercancel = surface.onlostpointercapture = (e) => {
+  if (drag?.id === e.pointerId) abort()
+}
 surface.ondblclick = (e) => {
   if (tool !== 'select') return
   const o = at(pos(e))
@@ -1171,6 +1213,7 @@ function help() {
         ['图片 / 画笔 / 直线 / 箭头', 'I / P / L / A'],
         ['多选', 'Shift + 单击 或 框选'],
         ['保持比例 / 限制方向', 'Shift + 拖动'],
+        ['拖动复制', 'Ctrl + 拖动 或 复制后拖动'],
         ['连接形状', '拖动端点至蓝点变绿'],
         ['临时关闭吸附', 'Alt + 拖动'],
         ['移动 1 / 10 / 0.1 像素', '方向键 / Shift / Alt'],
@@ -1325,23 +1368,31 @@ function copySelection(cut = false) {
   if (!list.length) return
   clipboard = structuredClone(list)
   if (cut) act('delete')
+  else {
+    // Every selection change replaces sel, so the mode cannot follow a new selection.
+    copySource = sel
+    tool = 'select'
+    if (whiteboard) sidebar()
+    toolbar()
+    draw()
+  }
 }
 document.addEventListener('copy', (e) => {
-  if (inputActive() || !selected().length) return
+  if (drag || inputActive() || !selected().length) return
   e.preventDefault()
   copySelection()
   e.clipboardData.setData('text/plain', clipboard.map((o) => o.text || toolName(o.type)).join('\n'))
   e.clipboardData.setData('application/x-qinghui', 'objects')
 })
 document.addEventListener('cut', (e) => {
-  if (inputActive() || !selected().length) return
+  if (drag || inputActive() || !selected().length) return
   e.preventDefault()
   copySelection(true)
   e.clipboardData.setData('text/plain', '轻绘对象')
   e.clipboardData.setData('application/x-qinghui', 'objects')
 })
 document.addEventListener('paste', (e) => {
-  if (inputActive() || !b) return
+  if (drag || inputActive() || !b) return
   const files = [...e.clipboardData.files],
     text = e.clipboardData.getData('text/plain')
   if (files.length) importFiles(files)
@@ -1388,6 +1439,7 @@ function reorder(direction) {
 }
 function setProp(key, value, live = false) {
   const list = selected()
+  if (key === 'angle' && list.length === 1) value -= lineOffset(list[0])
   if (['x', 'y', 'w', 'h', 'angle'].includes(key) && list.some((o) => o[key] !== value))
     detachStandalone(list)
   if (!list.length) {
@@ -1464,7 +1516,7 @@ panel.onchange = (e) => {
       return
     }
     value = clamp(Number(value), +input.min, +input.max)
-    if (['sides', 'points', 'heads'].includes(key) || (!selected().length && ['w', 'h'].includes(key)))
+    if (['angle', 'sides', 'points', 'heads'].includes(key) || (!selected().length && ['w', 'h'].includes(key)))
       value = Math.round(value)
   }
   if (input.dataset.hex) {
@@ -1914,9 +1966,21 @@ function act(action, el) {
       refresh()
       return
     case 'copy':
+      if (copySource === sel) {
+        copySource = null
+        if (whiteboard) sidebar()
+        draw()
+        return
+      }
+      // Reuse the same clipboard event as Ctrl+C, with an in-app fallback
+      // when the browser refuses a programmatic copy.
+      try {
+        document.execCommand('copy')
+      } catch {}
+      if (copySource !== sel) copySelection()
+      return
     case 'cut':
-      copySelection(cmd === 'cut')
-      if (whiteboard) sidebar()
+      copySelection(true)
       return
     case 'duplicate':
     case 'paste': {
@@ -2033,6 +2097,12 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (k === 'escape') {
+    if (copySource && !drag) {
+      copySource = null
+      if (whiteboard) sidebar()
+      draw()
+      return
+    }
     if (whiteboard && aside.classList.contains('open')) {
       closeProps()
       surface.focus({ preventScroll: true })

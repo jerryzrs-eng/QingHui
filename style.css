@@ -231,6 +231,46 @@ main {
   outline: none;
   touch-action: none;
 }
+#quickBar, #angleBadge {
+  z-index: 2;
+  position: absolute;
+  box-shadow: 0 3px 12px #14274821, 0 1px 3px #14274810;
+}
+#quickBar:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--dock, white);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  touch-action: manipulation;
+}
+#quickBar button {
+  width: 35px;
+  height: 34px;
+  padding: 0;
+  border-radius: 7px;
+}
+#quickBar i { margin: 0 3px }
+.whiteboard #quickBar button { height: 42px; width: 44px }
+#quickBar button[data-act=delete] { color: #d53745 }
+.whiteboard #quickBar button[data-act=delete] { color: #ff8d93 }
+#quickBar button[data-act=delete]:hover { background: #ea465a1c }
+#quickBar button[aria-pressed=true], .wb-edit button[data-act=copy][aria-pressed=true] {
+  background: #2463de;
+  color: white;
+}
+#angleBadge {
+  pointer-events: none;
+  background: #1c304aec;
+  color: #fff;
+  padding: 5px 10px;
+  border: 1px solid #ffffff38;
+  font: 600 15px/20px 'Segoe UI', sans-serif;
+  font-variant-numeric: tabular-nums;
+  border-radius: 8px;
+}
 #hint,
 #toast {
   position: absolute;

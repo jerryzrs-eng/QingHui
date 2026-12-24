@@ -101,6 +101,7 @@ import {
 import { meta, round, units } from './model'
 import { iconPath, strokeOnly } from './shapes'
 import { isCurve } from './curves'
+import { lineOffset, snapAngle } from './angles'
 const icons = {
   ChartSpline,
   Fullscreen, Minimize, Menu, Eraser, CirclePlus, ChevronLeft, ChevronRight, PenLine,
@@ -267,7 +268,10 @@ export function shell(logo) {
  ${btn('save', 'Save', '保存工程副本  Ctrl+S')}<i></i>${btn('export', 'Download', '导出当前画布  Ctrl+E', 'primary', '导出', 17)}
  </header>
  <nav>${tools.map((t) => (t ? btn('tool:' + t[0], t[1], t[2] + '  ' + t[3], 'tool', t[2], 22) : '<hr>')).join('')}<div class="grow"></div>${btn('help', 'CircleHelp', '使用帮助与快捷键  ?', 'help', '', 21)}</nav>
- <main><div id="paper"></div><canvas id="surface" tabindex="0"></canvas><div id="hint"></div><div id="toast" role="status"></div></main>
+ <main><div id="paper"></div><canvas id="surface" tabindex="0"></canvas>
+ <div id="quickBar" role="toolbar" aria-label="选区快捷操作" hidden></div>
+ <output id="angleBadge" aria-live="off" hidden></output>
+ <div id="hint"></div><div id="toast" role="status"></div></main>
  <aside><div class="tabhead">${btn('props', 'SlidersHorizontal', '属性', '', '属性', 16)}${btn('layers', 'Layers', '图层', '', '图层', 16)}</div><div id="panel"></div>${btn('help', 'Keyboard', '查看快捷键', 'foot', '快捷键 <span class="grow"></span><kbd>?</kbd>', 17)}</aside>
  <footer><div id="tabs"></div>${btn('add', 'Plus', '新建画布  Ctrl+T', 'add')}<div class="grow"></div>
  <div id="zoom">${btn('minus', 'Minus', '缩小')}<button data-act="zoomMenu" id="percent"></button>${btn('plus', 'Plus', '放大')}<i></i>${btn('fit', 'Maximize', '适应窗口  Ctrl+0')}${btn('focus', 'PanelRightClose', '收起属性栏  Tab')}</div></footer>
@@ -392,7 +396,7 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
         )
       : '') +
       row(
-        single ? field('angle', '旋转 °', a.angle, -360, 360) : '',
+        single ? field('angle', '旋转 °', snapAngle(a.angle + lineOffset(a), false), -360, 360) : '',
         field('opacity', '不透明 %', a.opacity, 0, 100),
       )
   let s = section(
