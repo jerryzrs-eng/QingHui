@@ -284,10 +284,142 @@ def exercise(page):
     print("PASS Recent returns only the results to the top and keeps the previous group in place")
 
 
+def check_group_styles(page):
+    page.route(URL, lambda route: route.fulfill(path=INDEX, content_type="text/html"))
+    page.set_default_timeout(5000)
+    page.goto(URL)
+    find, key = page.locator, page.keyboard.press
+    expect(find("#dock")).to_be_visible()
+
+    def press(scope, action):
+        find(f'{scope} [data-act="{action}"]').tap()
+
+    def place(kind, x, y, entry="tool"):
+        press("#dock" if find("#dock").is_visible() else "nav", "tool:shapes")
+        press("#shapeLibrary", f"{entry}:{kind}")
+        find("#surface").tap(position={"x": x, "y": y})
+
+    def style(name, action):
+        press("#quickBar", "quick:" + name)
+        press("#menu", action)
+
+    def change(name, value):
+        field = find(f'#panel [data-prop="{name}"]')
+        field.fill(str(value))
+        field.press("Enter")
+
+    def objects():
+        with page.expect_download() as event:
+            key("Control+s")
+        doc = json.loads(event.value.path().read_bytes())
+        return next(b["objects"] for b in doc["boards"] if b["id"] == doc["active"])
+
+    def colors(o):
+        return o["fill"], o["stroke"], o["sw"]
+
+    default = ("#6596ff", "#255edc", 2)
+    red, yellow, green = "#ff615f", "#ffcf45", "#38cf91"
+    place("rect", 210, 280)
+    place("roundRect", 550, 280)
+    style("stroke", "paint:stroke:" + red)
+    style("sw", "lineSize:7")
+    style("dash", "dash:dot")
+    page.touchscreen.tap(210, 280)
+    style("fill", "paint:fill:" + yellow)
+    key("Control+z")
+    place("rect", 880, 280, "recent")
+    a, b, new = objects()
+    assert colors(a) == default and colors(b) == (default[0], red, 7)
+    assert colors(new) == (yellow, red, 7) and new["dash"] == "solid", new
+    page.touchscreen.tap(210, 280)
+    key("Control+d")
+    assert colors(objects()[-1]) == default
+    print("PASS per-field shape styles across objects and undo without inheriting dash")
+
+    key("Control+t")
+    place("rect", 220, 280, "flow")
+    place("ellipse", 550, 280)
+    rect, ellipse = objects()
+    assert colors(rect) == (yellow, red, 7) and colors(ellipse) == default
+    key("Control+a")
+    style("stroke", "paint:stroke:" + green)
+    key("F11")
+    expect(find("header")).to_be_visible()
+    place("triangle", 240, 250)
+    assert colors(objects()[-1]) == (default[0], green, 2)
+    change("opacity", 43)
+    change("sw", 9)
+    place("diamond", 520, 250)
+    diamond = objects()[-1]
+    assert colors(diamond) == (default[0], green, 9) and diamond["opacity"] == 100
+    place("roundRect", 650, 420)
+    assert colors(objects()[-1]) == (yellow, green, 7)
+    print("PASS flowchart shortcuts, separate groups, mixed selection, inspector and layout switch")
+
+    style("fill", "none:fill")
+    place("rect", 430, 340)
+    assert colors(objects()[-1]) == ("none", green, 7)
+    style("stroke", "none:stroke")
+    place("roundRect", 440, 345)
+    assert colors(objects()[-1]) == (default[0], "none", 7)
+    style("fill", "none:fill")
+    place("rect", 450, 350)
+    assert colors(objects()[-1]) == ("none", default[1], 7)
+    change("sw", 0)
+    place("rect", 460, 355)
+    assert colors(objects()[-1]) == (default[0], default[1], 0)
+    print("PASS last setting wins when no fill, no border or zero width would hide a shape")
+
+    key("Control+t")
+    key("l")
+    find("#surface").click(position={"x": 270, "y": 200})
+    place("star", 520, 250)
+    key("Control+a")
+    change("sw", 0)
+    assert [o["sw"] for o in objects()] == [1, 0]
+    place("star4", 560, 270)
+    place("arrow", 420, 320)
+    assert [o["sw"] for o in objects()[-2:]] == [0, 1]
+    print("PASS mixed zero width respects the minimum width of lines only")
+
+    style("stroke", "paint:stroke:" + green)
+    change("sw", 8)
+    press("header", "file")
+    press("#menu", "new")
+    find("dialog .primary").click()
+    key("F11")
+    expect(find("#dock")).to_be_visible()
+    press("#dock", "more")
+    press("#menu", "tool:arrow")
+    page.touchscreen.tap(260, 150)
+    place("elbowConnector", 600, 210)
+    place("blockArrow", 850, 170)
+    place("fnLinear", 320, 460)
+    style("stroke", "paint:stroke:" + red)
+    style("sw", "lineSize:4")
+    place("fnSin", 820, 460)
+    saved = objects()
+    assert [colors(o) for o in saved] == [
+        ("none", green, 8), ("none", green, 8), default, ("none", red, 4), ("none", red, 4)]
+    print("PASS new project, direct arrow, connectors, independent block arrows and curves")
+
+    expect(find("#saved")).to_contain_text("已自动保存")
+    page.reload()
+    expect(find("#dock")).to_be_visible()
+    place("arrow", 700, 290)
+    restored = objects()
+    assert restored[:-1] == saved and colors(restored[-1]) == ("none", "#fc523d", 5)
+    print("PASS restarting keeps the drawing but clears group styles")
+
+
 if __name__ == "__main__":
     with sync_playwright() as p, launch(p) as browser:
         page = browser.new_page(viewport={"width": 920, "height": 620}, has_touch=True)
         errors = []
         page.on("pageerror", lambda error: errors.append(error.stack))
         exercise(page)
+        page.close()
+        page = browser.new_page(viewport={"width": 1200, "height": 800}, has_touch=True)
+        page.on("pageerror", lambda error: errors.append(error.stack))
+        check_group_styles(page)
         assert not errors, errors

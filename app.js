@@ -89,6 +89,8 @@ let past = [],
   manualRevision
 let preserveInspector = false
 const penStyle = {}
+// Session preferences stay outside documents, drafts and undo snapshots.
+const shapeStyles = new Map()
 const dock = document.createElement('div')
 dock.id = 'dock'
 dock.setAttribute('role', 'toolbar')
@@ -969,6 +971,8 @@ surface.onpointerdown = (e) => {
     const o = make(tool, p.x, p.y, 0.01, 0.01)
     if (tool === 'text' && darkPaper(page.bg)) o.fill = '#ffffff'
     if (isCurve(tool) && darkPaper(page.bg)) o.stroke = '#80c3ff'
+    const shape = meta(tool)
+    if (shape) Object.assign(o, shapeStyles.get(shape.category))
     drag = { ...state, mode: 'create', o, base: nearby }
     if (tool === 'pen') {
       Object.assign(o, whiteboard ? { stroke: penColor(), sw: penSize } : penStyle)
@@ -1690,6 +1694,23 @@ function reorder(direction) {
     b.objects = (up ? u : u.reverse()).flat()
   }
 }
+function rememberShapeStyle(o, key) {
+  if (key !== 'fill' && key !== 'stroke' && key !== 'sw') return
+  const category = meta(o.type)?.category
+  if (!category) return
+  const style = shapeStyles.get(category) ?? {}
+  style[key] = o[key]
+
+  // The last choice wins. Remove only conflicting overrides so that new
+  // shapes keep a visible fill or outline, using their own defaults.
+  if ((key === 'stroke' && o.stroke === 'none') || (key === 'sw' && o.sw === 0)) {
+    if (style.fill === 'none') delete style.fill
+  } else if (key !== 'fill' || o.fill === 'none') {
+    if (style.stroke === 'none') delete style.stroke
+    if (style.sw === 0) delete style.sw
+  }
+  shapeStyles.set(category, style)
+}
 function setProp(key, value, live = false) {
   const list = selected()
   if (key === 'angle' && list.length === 1) value -= lineOffset(list[0])
@@ -1719,15 +1740,16 @@ function setProp(key, value, live = false) {
         continue
       if (['stroke', 'sw', 'dash'].includes(key) && o.type === 'text') continue
       if (key === 'stroke' && value === 'none' && strokeOnly(o.type)) continue
-      if (key === 'sw' && strokeOnly(o.type)) value = Math.max(1, value)
+      const next = key === 'sw' && strokeOnly(o.type) ? Math.max(1, value) : value
       if (key === 'stroke' && value !== 'none' && !o.sw) o.sw = 2
-      if (key === 'sw' && value > 0 && o.stroke === 'none') o.stroke = '#192737'
+      if (key === 'sw' && next > 0 && o.stroke === 'none') o.stroke = '#192737'
       if (ratio && list.length === 1 && ['w', 'h'].includes(key)) {
         const other = key === 'w' ? 'h' : 'w'
         o[other] = clamp((o[other] * value) / o[key], 0.01, 1e7)
       }
-      if (o.type === 'pen' && ['stroke', 'sw', 'opacity'].includes(key)) penStyle[key] = value
-      o[key] = value
+      if (o.type === 'pen' && ['stroke', 'sw', 'opacity'].includes(key)) penStyle[key] = next
+      o[key] = next
+      if (!live) rememberShapeStyle(o, key)
     }
   if (live) {
     invalidateTiles()
