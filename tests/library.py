@@ -52,7 +52,11 @@ def picker(page):
     results = menu.locator(".shape-results")
     active = menu.locator('.shape-categories button[aria-pressed="true"]')
     first = buttons.first.element_handle()
-    expect(active).to_have_text(["全部"])
+    expect(active).to_have_text(["最近"])
+    expect(menu.locator(".shape-categories button").first).to_have_text("最近")
+    expect(menu.get_by_role("button", name="全部", exact=True)).to_have_count(0)
+    expect(menu.locator(".library-head")).to_have_text("形状库")
+    expect(results.locator("h4").first).to_have_text("矩形")
     results.get_by_role("heading", name="函数曲线").evaluate("h => h.scrollIntoView({block: 'start'})")
     expect(active).to_have_text(["函数曲线"])
     expect(buttons.last).not_to_be_in_viewport()
@@ -60,12 +64,12 @@ def picker(page):
     expect(buttons.last).to_be_in_viewport()
     expect(active).to_have_text([results.locator("h4").last.inner_text()])
     results.evaluate("el => el.scrollTop = 0")
-    expect(active).to_have_text(["全部"])
+    expect(active).to_have_text(["最近"])
     expect(search).to_be_focused()
     assert first.evaluate("el => el.isConnected")
 
     # Sample every scroll event, including the events generated on the way
-    # back to All. No intermediate heading should take over the highlight.
+    # back to Recent. No intermediate heading should take over the highlight.
     page.emulate_media(reduced_motion="no-preference")
     results.evaluate("""el => {
         el.samples = []
@@ -75,7 +79,7 @@ def picker(page):
         })
     }""")
     rail = menu.locator(".shape-categories")
-    for target, at_top in [("符号与图示", False), ("全部", True)]:
+    for target, at_top in [("符号与图示", False), ("最近", True)]:
         results.evaluate("el => el.samples.length = 0")
         rail.get_by_text(target, exact=True).click()
         expect(active).to_have_text([target])
@@ -94,7 +98,7 @@ def picker(page):
         menu.locator(".shape-categories").get_by_role("button", name=name, exact=True).click()
         expect(active).to_have_text([name])
         expect(buttons).to_have_count(len(types))
-        if name == "全部":
+        if name == "最近":
             expect(results).to_have_js_property("scrollTop", 0)
         else:
             expect(results.get_by_role("heading", name=name, exact=True)).to_be_in_viewport(ratio=1)
@@ -103,11 +107,11 @@ def picker(page):
     expect(menu.locator('[data-act="flow:diamond"]')).to_be_in_viewport()
     expect(menu.locator('[data-act="tool:flowTerminator"]')).to_be_in_viewport()
     expect(menu.locator('[data-act="tool:heart"]')).to_have_count(1)
-    expect(menu.locator('[role="status"]')).to_have_text(f"{len(types)} 种")
+    expect(menu.locator('.library-head [role="status"]')).to_have_count(0)
     jump("动作按钮")
     jump("符号与图示")
     jump("矩形")
-    jump("全部")
+    jump("最近")
     assert first.evaluate("el => el.isConnected")
     search.fill("圆角矩形")
     expect(menu.locator('[data-act="tool:roundRect"]')).to_be_visible()
@@ -117,7 +121,9 @@ def picker(page):
     jump("函数曲线")
     expect(search).to_have_value("")
     search.fill("齿轮")
-    jump("全部")
+    expect(active).to_have_text(["符号与图示"])
+    expect(menu.locator(".library-head")).to_have_text("形状库")
+    jump("最近")
     expect(search).to_have_value("")
     search.fill("圆角矩形")
     search.clear()
@@ -184,7 +190,7 @@ def remember_position(page):
     key("Escape")
     key("F11")
     open_editor()
-    expect(active).to_have_text("全部")
+    expect(active).to_have_text("最近")
     rail.get_by_text("动作按钮", exact=True).click()
     editor_top = results.evaluate("el => el.scrollTop")
     find("#surface").click(position={"x": 600, "y": 260})
@@ -195,12 +201,12 @@ def remember_position(page):
     open_board()
     expect(active).to_have_text("流程图")
     expect(results).to_have_js_property("scrollTop", before)
-    rail.get_by_text("全部", exact=True).tap()
+    rail.get_by_text("最近", exact=True).tap()
     key("Escape")
     open_board()
-    expect(active).to_have_text("全部")
+    expect(active).to_have_text("最近")
     expect(results).to_have_js_property("scrollTop", 0)
-    print("PASS independent layouts, temporary search, curve shortcut, reload and return to All")
+    print("PASS independent layouts, temporary search, curve shortcut, reload and return to Recent")
 
 
 def exercise(page):

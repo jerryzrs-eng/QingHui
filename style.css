@@ -723,10 +723,6 @@ dialog {
   font-weight: 600;
   font-size: 16px;
 }
-.library-head span {
-  color: var(--sub);
-  font-size: 12px;
-}
 .library-head label {
   margin-left: auto;
   width: 58%;

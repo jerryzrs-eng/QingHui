@@ -49,7 +49,7 @@ for (const shape of shapes) {
   if (!groups.has(shape.category)) groups.set(shape.category, [])
   groups.get(shape.category).push(shape)
 }
-// Common shapes also have flowchart shortcuts. Count each shape only once.
+// Common shapes also have flowchart shortcuts.
 const flowNames = {
   rect: '处理过程',
   diamond: '判断',
@@ -70,10 +70,10 @@ export function shapeLibrary() {
   root.id = 'shapeLibrary'
   const whiteboard = document.body.classList.contains('whiteboard')
   const positionKey = 'qinghui.shapeLibrary.' + (whiteboard ? 'whiteboard' : 'editor')
-  const categories = ['全部', ...(recent.length ? ['最近'] : []), ...groups.keys()]
+  const categories = ['最近', ...groups.keys()]
   root.innerHTML = `
     <div class="library-head">
-      <b>形状库</b><span role="status"></span>
+      <b>形状库</b>
       <label>${icon('Search', 16)}
         <input type="search" id="shapeSearch" placeholder="搜索形状" aria-label="搜索形状" autocomplete="off">
       </label>
@@ -83,11 +83,13 @@ export function shapeLibrary() {
     </div>
     <div class="shape-results"></div>`
   const search = root.querySelector('input')
-  const counter = root.querySelector('[role=status]')
   const results = root.querySelector('.shape-results')
   const rail = root.querySelector('.shape-categories')
   const tabs = rail.querySelectorAll('button')
   let active, headings, firstTile, jumpTop, frame, filtered = false
+  // Recent always links to the top, even before its first tile exists.
+  const headingFor = (index) => headings.find((h) => h.textContent === categories[index])
+  const topCategory = () => filtered && headings.length ? categories.indexOf(headings[0].textContent) : 0
   function highlight(index) {
     if (active === index) return
     active = index
@@ -112,7 +114,7 @@ export function shapeLibrary() {
     if (scrollTop === jumpTop || !headings.length) return
     stopJump()
     jumpTop = null
-    if (scrollTop <= 0) return highlight(0)
+    if (scrollTop <= 0) return highlight(topCategory())
     let i = headings.length - 1
     if (scrollTop + clientHeight < scrollHeight - 1) {
       const marker = results.getBoundingClientRect().top + Math.min(firstTile.offsetHeight, clientHeight / 3)
@@ -128,8 +130,9 @@ export function shapeLibrary() {
     if (filtered || root.classList.contains('curve-shortcut')) return
     if (frame == null) followScroll()
     const category = categories[active]
-    const saved = { category, rail: rail.scrollTop, offset: 8 }
-    const heading = headings[active - 1]
+    const saved = { category, rail: rail.scrollTop }
+    const heading = headingFor(active)
+    if (active && frame != null) saved.offset = 8
     if (heading && frame == null) {
       const top = results.getBoundingClientRect().top
       let anchor = heading
@@ -149,11 +152,11 @@ export function shapeLibrary() {
   root.restorePosition = () => {
     const saved = loadPosition(positionKey)
     const index = categories.indexOf(saved?.category)
-    if (index < 0 || !Number.isFinite(saved.offset) || !Number.isFinite(saved.rail)) return
+    if (index < 0 || !Number.isFinite(saved.rail)) return
     rail.scrollTop = saved.rail
     highlight(index)
-    if (!index) return
-    const heading = headings[index - 1]
+    const heading = headingFor(index)
+    if (!heading || !Number.isFinite(saved.offset)) return
     const tile = saved.item && Array.from(heading.nextElementSibling.children).find((el) => el.dataset.act === saved.item)
     const anchor = tile || heading
     const offset = saved.item && !tile ? 8 : saved.offset
@@ -172,7 +175,6 @@ export function shapeLibrary() {
   function renderResults() {
     const query = search.value.trim().toLowerCase()
     filtered = !!query
-    let count = 0
     let html = ''
     if (!query && recent.length) {
       html += section('最近', recent.map((type) => catalog.get(type)))
@@ -185,12 +187,10 @@ export function shapeLibrary() {
         )
       }
       if (!matches.length) continue
-      count += matches.length
       html += section(category, !query && category === '流程图' ? [...flowSymbols, ...matches] : matches)
     }
-    counter.textContent = count + ' 种'
-    results.innerHTML = html || '<div class="empty">没有找到匹配的形状</div>'
-    headings = results.querySelectorAll('h4')
+    results.innerHTML = html || '<div class="empty" role="status">没有找到匹配的形状</div>'
+    headings = Array.from(results.querySelectorAll('h4'))
     firstTile = results.querySelector('button')
   }
   function show() {
@@ -200,7 +200,7 @@ export function shapeLibrary() {
     renderResults()
     jumpTop = null
     results.scrollTop = 0
-    highlight(0)
+    highlight(topCategory())
   }
   function jump(index, animate = true) {
     stopJump()
@@ -209,8 +209,7 @@ export function shapeLibrary() {
       renderResults()
     }
     highlight(index)
-    // Without a search, the headings follow the rail exactly except for All.
-    const heading = headings[index - 1]
+    const heading = index ? headingFor(index) : null
     const from = results.scrollTop
     const top = heading
       ? from + heading.getBoundingClientRect().top - results.getBoundingClientRect().top - 8
