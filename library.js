@@ -111,7 +111,6 @@ export function shapeLibrary() {
   // Clicks keep the targets under the pointer. Only browsing the results
   // centers a row; search and shortcuts just reveal offscreen matches.
   function railOffset(tab, align) {
-    if (align === 'top') return 0
     if (!tab || !root.isConnected || align === 'keep') return rail.scrollTop
     if (tab === tabs[0]) return align === 'center' ? 0 : rail.scrollTop
     const bounds = rail.getBoundingClientRect()
@@ -315,7 +314,7 @@ export function shapeLibrary() {
       search.value = ''
       renderResults()
     }
-    highlight(index, { animate, align: index ? align : 'top' })
+    highlight(index, { animate, align })
     const heading = index ? headingFor(index) : null
     const from = results.scrollTop
     const top = heading ? groupTop(heading) : 0

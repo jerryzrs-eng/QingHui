@@ -221,7 +221,7 @@ def exercise(page):
         await new Promise(requestAnimationFrame)
         el.positions = []
     }""")
-    for name in ["函数曲线", "星与旗帜", "箭头"]:
+    for name in ["函数曲线", "星与旗帜", "最近", "星与旗帜", "箭头"]:
         rail.get_by_text(name, exact=True).tap()
         expect(active).to_have_text([name])
         expect(picker.locator(".shape-results.jumping")).to_have_count(0)
@@ -252,22 +252,28 @@ def exercise(page):
     expect(rail.get_by_text("矩形", exact=True)).not_to_be_in_viewport()
     expect(recent).to_be_in_viewport(ratio=1)
     assert recent.bounding_box() == pinned
+    expect(rail.locator(".shape-highlight")).to_have_count(0)
+    manual_top = groups.evaluate("el => el.scrollTop")
+    assert manual_top > 0
+    last = rail.get_by_text("符号与图示", exact=True)
+    last_box = last.bounding_box()
     # Tap the original screen position without Playwright scrolling it into view.
     page.touchscreen.tap(pinned["x"] + pinned["width"] / 2, pinned["y"] + pinned["height"] / 2)
     expect(results).to_have_js_property("scrollTop", 0)
     expect(active).to_have_text(["最近"])
     expect(active).to_be_in_viewport(ratio=1)
-    expect(rail.get_by_text("矩形", exact=True)).to_be_in_viewport(ratio=1)
-    expect(groups).to_have_js_property("scrollTop", 0)
-    groups.evaluate("el => el.scrollTop = el.scrollHeight")
-    manual_top = groups.evaluate("el => el.scrollTop")
-    assert manual_top > 0
+    expect(groups).to_have_js_property("scrollTop", manual_top)
+    assert last.bounding_box() == last_box
     key("Escape")
     tap("tool:shapes")
     expect(groups).to_have_js_property("scrollTop", manual_top)
     recent.tap()
-    expect(groups).to_have_js_property("scrollTop", 0)
-    print("PASS Recent stays pinned while the short category list scrolls and returns to the top")
+    page.touchscreen.tap(last_box["x"] + last_box["width"] / 2, last_box["y"] + last_box["height"] / 2)
+    expect(active).to_have_text(["符号与图示"])
+    expect(picker.locator(".shape-results.jumping")).to_have_count(0)
+    expect(groups).to_have_js_property("scrollTop", manual_top)
+    assert results.evaluate("el => el.scrollTop > 0")
+    print("PASS Recent returns only the results to the top and keeps the previous group in place")
 
 
 if __name__ == "__main__":
