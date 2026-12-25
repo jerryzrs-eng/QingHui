@@ -71,6 +71,7 @@ export function shapeLibrary() {
   const whiteboard = document.body.classList.contains('whiteboard')
   const positionKey = 'qinghui.shapeLibrary.' + (whiteboard ? 'whiteboard' : 'editor')
   const categories = ['最近', ...groups.keys()]
+  const categoryButton = (name) => '<button type="button">' + esc(name) + '</button>'
   root.innerHTML = `
     <div class="library-head">
       <b>形状库</b>
@@ -79,13 +80,14 @@ export function shapeLibrary() {
       </label>
     </div>
     <div class="shape-categories" role="group" aria-label="形状分类">
-      ${categories.map((name) => '<button type="button">' + esc(name) + '</button>').join('')}
+      <div class="shape-recent">${categoryButton(categories[0])}</div>
+      <div class="shape-groups">${categories.slice(1).map(categoryButton).join('')}</div>
     </div>
     <div class="shape-results"></div>`
   const search = root.querySelector('input')
   const results = root.querySelector('.shape-results')
-  const rail = root.querySelector('.shape-categories')
-  const tabs = rail.querySelectorAll('button')
+  const rail = root.querySelector('.shape-groups')
+  const tabs = root.querySelectorAll('.shape-categories button')
   let active, headings, firstTile, jumpTop, frame, filtered = false
   // Recent always links to the top, even before its first tile exists.
   const headingFor = (index) => headings.find((h) => h.textContent === categories[index])
@@ -94,7 +96,7 @@ export function shapeLibrary() {
     if (active === index) return
     active = index
     tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === index)))
-    if (root.isConnected) tabs[index].scrollIntoView({ block: 'nearest' })
+    if (index && root.isConnected) tabs[index].scrollIntoView({ block: 'nearest' })
   }
   function stopJump() {
     if (frame != null) cancelAnimationFrame(frame)
@@ -204,6 +206,7 @@ export function shapeLibrary() {
   }
   function jump(index, animate = true) {
     stopJump()
+    if (!index) rail.scrollTop = 0
     if (search.value) {
       search.value = ''
       renderResults()

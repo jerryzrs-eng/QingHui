@@ -251,7 +251,7 @@ body.whiteboard {
   width: 344px;
   font-size: 14px;
 }
-.whiteboard #panel, .whiteboard :is(.shape-results, .shape-categories) { scrollbar-color: #61768c transparent }
+.whiteboard #panel, .whiteboard :is(.shape-results, .shape-groups) { scrollbar-color: #61768c transparent }
 .whiteboard .wb-edit { padding: 7px 12px; border-bottom: 1px solid var(--border) }
 .whiteboard .wb-edit button { min-height: 40px }
 .whiteboard section { padding: 13px 18px }

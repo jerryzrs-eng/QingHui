@@ -204,14 +204,21 @@ def exercise(page):
     expect(active).to_have_text(["最近"])
     expect(results).to_have_js_property("scrollTop", 0)
     expect(results.get_by_role("heading", name="最近")).to_be_in_viewport(ratio=1)
+    recent = rail.get_by_text("最近", exact=True)
+    pinned = recent.bounding_box()
     results.evaluate("el => el.scrollTop = el.scrollHeight")
     expect(active).to_have_text(["符号与图示"])
     expect(active).to_be_in_viewport(ratio=1)
-    rail.get_by_text("最近", exact=True).tap()
+    expect(rail.get_by_text("矩形", exact=True)).not_to_be_in_viewport()
+    expect(recent).to_be_in_viewport(ratio=1)
+    assert recent.bounding_box() == pinned
+    # Tap the original screen position without Playwright scrolling it into view.
+    page.touchscreen.tap(pinned["x"] + pinned["width"] / 2, pinned["y"] + pinned["height"] / 2)
     expect(results).to_have_js_property("scrollTop", 0)
     expect(active).to_have_text(["最近"])
     expect(active).to_be_in_viewport(ratio=1)
-    print("PASS whiteboard scrolling reveals the active category in a short rail")
+    expect(rail.get_by_text("矩形", exact=True)).to_be_in_viewport(ratio=1)
+    print("PASS Recent stays pinned while the short category list scrolls and returns to the top")
 
 
 if __name__ == "__main__":

@@ -744,7 +744,7 @@ dialog {
   background: white;
   border-color: var(--blue);
 }
-.shape-categories,
+.shape-groups,
 .shape-results {
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -752,13 +752,29 @@ dialog {
   scrollbar-color: #cbd3de transparent;
 }
 .shape-categories {
-  padding: 10px 7px 6px 2px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding: 10px 0 6px;
   border-right: 1px solid var(--border);
 }
+.shape-recent,
+.shape-groups {
+  min-width: 0;
+  padding-inline: 2px 7px;
+  scrollbar-gutter: stable;
+}
+.shape-recent {
+  overflow: hidden;
+  scrollbar-width: thin;
+  padding-bottom: 3px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+}
 .shape-categories button {
+  display: flex;
   width: 100%;
   justify-content: flex-start;
-  padding: 0 10px;
+  padding: 0 6px;
   height: 34px;
   margin-bottom: 2px;
   color: var(--sub);
