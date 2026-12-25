@@ -93,45 +93,69 @@ export function shapeLibrary() {
   const marker = document.createElement('span')
   marker.className = 'shape-highlight'
   marker.setAttribute('aria-hidden', 'true')
-  let slide
+  let slide, railFrame, railGoal = 0
   let active, headings, jumpTop, frame, filtered = false
   const headingFor = (index) => headings.find((h) => h.textContent === categories[index])
   // The grid stays in normal flow even when its heading is pinned.
   const groupTop = (heading) => heading.nextElementSibling.offsetTop - heading.offsetHeight
   function stopSlide() {
     if (!slide) return
+    if (railFrame != null) cancelAnimationFrame(railFrame)
+    railFrame = null
     slide.onfinish = null
     slide.cancel()
     slide = null
     marker.remove()
     rail.onscroll = null
   }
-  // Move one background across both the pinned and scrollable rows. Once
-  // settled, the button paints its own background and scrolls normally.
+  // Center within the scrolling rows only. The pinned Recent row never moves.
   function slideTo(from, tab) {
-    const pane = categoriesPane.getBoundingClientRect()
+    const bounds = rail.getBoundingClientRect()
     const to = tab.getBoundingClientRect()
-    const dy = from - to.top
-    if (Math.abs(dy) < 1) return
+    const start = rail.scrollTop
+    const center = start + to.top - bounds.top + (to.height - bounds.height) / 2
+    const pinned = tab === tabs[0]
+    railGoal = pinned ? 0 : Math.max(0, Math.min(Math.round(center), rail.scrollHeight - rail.clientHeight))
+    const travel = railGoal - start
+    const top = pinned ? to.top : to.top - travel
+    const dy = (from ?? top) - top
+    const distance = Math.max(Math.abs(dy), Math.abs(travel))
+    if (from == null || distance < 1) {
+      rail.scrollTop = railGoal
+      return
+    }
+    const pane = categoriesPane.getBoundingClientRect()
     Object.assign(marker.style, {
-      left: to.left - pane.left + 'px', top: to.top - pane.top + 'px',
+      left: to.left - pane.left + 'px', top: top - pane.top + 'px',
       width: to.width + 'px', height: to.height + 'px',
     })
     categoriesPane.prepend(marker)
     slide = marker.animate(
       [{ transform: 'translateY(' + dy + 'px)' }, { transform: 'translateY(0)' }],
-      { duration: Math.min(245, 145 + Math.abs(dy) * 0.22), easing: 'cubic-bezier(.22,.72,.24,1)' },
+      { duration: Math.min(260, 145 + distance * 0.22), easing: 'cubic-bezier(.22,.72,.24,1)', fill: 'both' },
     )
-    slide.onfinish = stopSlide
-    const scrollTop = rail.scrollTop
+    // Share the marker's easing so the label and background arrive together,
+    // even when the background stays centered and only the rows move.
+    let expected = start
+    function moveRail() {
+      const progress = slide.effect.getComputedTiming().progress
+      rail.scrollTop = start + travel * progress
+      expected = rail.scrollTop
+      railFrame = requestAnimationFrame(moveRail)
+    }
+    if (travel) railFrame = requestAnimationFrame(moveRail)
     rail.onscroll = () => {
-      if (tab !== tabs[0] && rail.scrollTop !== scrollTop) stopSlide()
+      if (rail.scrollTop !== expected) stopSlide()
+    }
+    slide.onfinish = () => {
+      rail.scrollTop = railGoal
+      stopSlide()
     }
   }
   function highlight(index, animate = true) {
     // Before the first insertion, Recent still takes us to the first real group.
     if (index === 0) index = categories.indexOf(headings[0]?.textContent)
-    if (active === index) return
+    if (active === index && (slide || Math.abs(rail.scrollTop - railGoal) < 1)) return
     let from
     if (animate && index >= 0 && !reducedMotion.matches) {
       // Retarget a moving marker from its current position. A tab scrolled
@@ -148,9 +172,10 @@ export function shapeLibrary() {
     active = index
     headingFor(active)?.setAttribute('aria-current', 'true')
     tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === index)))
-    if (index > 0 && root.isConnected) tabs[index].scrollIntoView({ block: 'nearest' })
-    if (from != null) slideTo(from, tabs[index])
+    if (tabs[index] && root.isConnected) slideTo(from, tabs[index])
   }
+  rail.addEventListener('wheel', stopSlide, { passive: true })
+  rail.addEventListener('touchmove', stopSlide, { passive: true })
   function stopJump() {
     if (frame == null) return
     cancelAnimationFrame(frame)
@@ -187,9 +212,10 @@ export function shapeLibrary() {
   // to a heading or the first visible tile, not the whole list's pixel offset.
   function remember() {
     if (filtered || root.classList.contains('curve-shortcut')) return
+    const railPosition = slide ? railGoal : rail.scrollTop
     if (frame == null) followScroll()
     const category = categories[active]
-    const saved = { category, rail: rail.scrollTop }
+    const saved = { category, rail: railPosition }
     const heading = headingFor(active)
     if (heading) {
       const top = groupTop(heading)
@@ -213,15 +239,19 @@ export function shapeLibrary() {
     const saved = loadPosition(positionKey)
     const index = categories.indexOf(saved?.category)
     if (index < 0 || !Number.isFinite(saved.rail)) return
-    rail.scrollTop = saved.rail
     highlight(index, false)
     const heading = headingFor(index)
-    if (!heading || !Number.isFinite(saved.offset)) return
-    const tile = saved.item && Array.from(heading.nextElementSibling.children).find((el) => el.dataset.act === saved.item)
-    // Older versions left a positive gap above a section after a jump.
-    const offset = tile ? saved.offset : Math.min(0, saved.offset)
-    results.scrollTop = (tile?.offsetTop ?? groupTop(heading)) - offset
-    followScroll()
+    if (heading && Number.isFinite(saved.offset)) {
+      const tile = saved.item && Array.from(heading.nextElementSibling.children).find((el) => el.dataset.act === saved.item)
+      // Older versions left a positive gap above a section after a jump.
+      const offset = tile ? saved.offset : Math.min(0, saved.offset)
+      results.scrollTop = (tile?.offsetTop ?? groupTop(heading)) - offset
+      followScroll()
+      jumpTop = results.scrollTop
+    }
+    // Restore manual browsing without changing where the next follow should land.
+    rail.scrollTop = saved.rail
+    if (active > 0) tabs[active].scrollIntoView({ block: 'nearest' })
   }
   function section(category, matches) {
     const curves = category === '函数曲线'
@@ -273,7 +303,6 @@ export function shapeLibrary() {
       renderResults()
     }
     highlight(index, animate)
-    if (!index) rail.scrollTop = 0
     const heading = index ? headingFor(index) : null
     const from = results.scrollTop
     const top = heading ? groupTop(heading) : 0

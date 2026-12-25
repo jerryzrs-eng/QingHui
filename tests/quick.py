@@ -208,6 +208,22 @@ def exercise(page):
     expect(results.get_by_role("heading", name="最近")).to_be_in_viewport(ratio=1)
     recent = rail.get_by_text("最近", exact=True)
     pinned = recent.bounding_box()
+    groups = rail.locator(".shape-groups")
+    page.emulate_media(reduced_motion="no-preference")
+    groups.evaluate("""el => {
+        el.positions = []
+        el.addEventListener('scroll', () => el.positions.push(el.scrollTop))
+    }""")
+    for name in ["流程图", "箭头"]:
+        groups.evaluate("el => el.positions = []")
+        results.get_by_role("heading", name=name, exact=True).evaluate("h => h.scrollIntoView({block: 'start'})")
+        expect(active).to_have_text([name])
+        expect(rail.locator(".shape-highlight")).to_have_count(0)
+        box, viewport = active.bounding_box(), groups.bounding_box()
+        assert abs(box["y"] + box["height"] / 2 - viewport["y"] - viewport["height"] / 2) <= 1
+        assert len(set(groups.evaluate("el => el.positions"))) > 2
+        assert recent.bounding_box() == pinned
+    print("PASS right-side scrolling smoothly centers categories below the fixed Recent row")
     results.evaluate("el => el.scrollTop = el.scrollHeight")
     expect(active).to_have_text(["符号与图示"])
     expect(results.locator('h4[aria-current="true"]')).to_have_text("符号与图示")
@@ -221,6 +237,15 @@ def exercise(page):
     expect(active).to_have_text(["最近"])
     expect(active).to_be_in_viewport(ratio=1)
     expect(rail.get_by_text("矩形", exact=True)).to_be_in_viewport(ratio=1)
+    expect(groups).to_have_js_property("scrollTop", 0)
+    groups.evaluate("el => el.scrollTop = el.scrollHeight")
+    manual_top = groups.evaluate("el => el.scrollTop")
+    assert manual_top > 0
+    key("Escape")
+    tap("tool:shapes")
+    expect(groups).to_have_js_property("scrollTop", manual_top)
+    recent.tap()
+    expect(groups).to_have_js_property("scrollTop", 0)
     print("PASS Recent stays pinned while the short category list scrolls and returns to the top")
 
 
