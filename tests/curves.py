@@ -142,7 +142,8 @@ def exercise(page):
     assert save() == doc and alpha() == axes
     print("PASS custom physics axes, axis visibility, invalid bounds rejection and project round trip")
 
-    drag(360, 435, 400, 395)
+    # Grab the horizontal axis away from the origin to move the whole plot.
+    drag(490, 435, 530, 395)
     drag(640, 260, 740, 260)
     saved, = save()["boards"][0]["objects"]
     assert (saved["x"], saved["y"], saved["w"], saved["h"]) == (160, 80, 580, 360)
@@ -154,6 +155,67 @@ def exercise(page):
     saved, = save()["boards"][0]["objects"]
     assert saved["plot"]["start"] == 0.25 and saved["plot"]["end"] == 2.5
     print("PASS move, stretch, rotate and trim in rotated coordinates")
+
+    key("Control+a")
+    key("Delete")
+    insert("fnQuadratic")
+    # With axes hidden the vertex is just part of the curve.
+    drag(360, 420, 400, 380)
+    moved, = save()["boards"][0]["objects"]
+    assert (moved["x"], moved["y"]) == (160, 80)
+    key("Control+z")
+    key("Control+a")
+    act("plot:axes")
+    parabola, = save()["boards"][0]["objects"]
+    # y = x² stays at 80 px per x unit and 60 px per y unit. Both uncut
+    # endpoints follow the window when the origin snaps to the lower left.
+    drag(360, 420, 124, 477)
+    shifted_plot = dict(parabola["plot"], xMin=0, xMax=6, yMin=0, yMax=6, start=0, end=6)
+    assert save()["boards"][0]["objects"] == [dict(parabola, plot=shifted_plot)]
+    quadrant = alpha()
+    assert ink(quadrant, 120, 260) and ink(quadrant, 415, 480)
+    assert quadrant.crop((113, 125, 119, 136)).getbbox(), "Missing left side of vertical arrow"
+    assert quadrant.crop((584, 481, 596, 487)).getbbox(), "Missing bottom side of horizontal arrow"
+    assert ink(quadrant, 280, 240) and not ink(quadrant, 520, 180)
+    key("Control+z")
+    assert save()["boards"][0]["objects"] == [parabola]
+    key("Control+y")
+    key("Control+a")
+    drag(120, 480, 360, 420)
+    assert save()["boards"][0]["objects"] == [parabola]
+
+    # The manual cut at zero touches the new left edge. Reopen there and
+    # drag the unselected origin back to check the cut is still at zero.
+    change("start", 0)
+    change("end", 2)
+    trimmed, = save()["boards"][0]["objects"]
+    drag(360, 420, 124, 477)
+    doc = save()
+    plot = doc["boards"][0]["objects"][0]["plot"]
+    assert (plot["xMin"], plot["xMax"], plot["start"], plot["end"]) == (0, 6, 0, 2)
+    assert ink(quadrant, 300, 176) and not ink(alpha(), 300, 176)
+    key("Control+z")
+    load(doc)
+    submit.click()
+    drag(120, 480, 360, 420)
+    assert save()["boards"][0]["objects"] == [trimmed]
+    print("PASS curve origin snapping, fixed scale, undo and manual cuts across reload")
+
+    # The entire [0, 2] segment is outside [-6, 0]. Don't reveal the
+    # negative branch. Keep the real cuts in both the inspector and file.
+    drag(360, 420, 596, 477)
+    outside = save()
+    expect(page.locator('[data-plot="start"]')).to_have_value("0")
+    expect(page.locator('[data-plot="end"]')).to_have_value("2")
+    assert not ink(alpha(), 440, 240)
+    act("plot:full")
+    assert ink(alpha(), 440, 240)
+    load(outside)
+    submit.click()
+    assert save() == outside
+    drag(600, 480, 360, 420)
+    assert save()["boards"][0]["objects"] == [trimmed]
+    print("PASS offscreen manual cuts, full curve reset and restoration after reopening")
 
     key("Control+a")
     key("Delete")

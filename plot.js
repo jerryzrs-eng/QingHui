@@ -1,6 +1,29 @@
 import { curveParamError, isAxesOnly } from './curves.js'
 
 const limit = 100000
+const ends = [['start', 'xMin', 'cutStart'], ['end', 'xMax', 'cutEnd']]
+const inWindow = (p, x) => Math.max(p.xMin, Math.min(p.xMax, x))
+
+// Untrimmed ends fill the window. A manual cut stays at its mathematical x,
+// even after a drag puts it exactly on (or beyond) the edge. Keep that value
+// only while the visible endpoint alone would lose the distinction.
+function fitCurve(current, next) {
+  for (const [key, edge, cut] of ends) {
+    const fixed = current[cut] ?? (current[key] !== current[edge] ? current[key] : null)
+    next[key] = fixed == null ? next[edge] : inWindow(next, fixed)
+    if (fixed != null && (fixed <= next.xMin || fixed >= next.xMax)) next[cut] = fixed
+    else delete next[cut]
+  }
+}
+
+// The inspector shows the user's cut, even if its tab is parked at an edge.
+// If the whole segment is out of view, the untrimmed side has no visible end.
+export function plotNumber(p, key) {
+  let value = p[key]
+  if (key === 'start') value = p.cutStart ?? (p.start === p.end ? null : p.start)
+  if (key === 'end') value = p.cutEnd ?? (p.start === p.end ? null : p.end)
+  return value == null ? '' : +value.toPrecision(7)
+}
 
 // Both the rendered axes and their drag handle use the clamped intersection
 // when a manually entered range places zero outside the frame.
@@ -29,8 +52,10 @@ export function moveOrigin(o, delta, radius, contact) {
   const spanX = plot.xMax - plot.xMin, spanY = plot.yMax - plot.yMin
   const left = Math.max(spanX - limit, Math.min(limit, (snap ? snap.u : x / w) * spanX))
   const top = Math.max(spanY - limit, Math.min(limit, (snap ? snap.v : y / h) * spanY))
+  const next = { ...plot, xMin: -left, xMax: spanX - left, yMin: top - spanY, yMax: top }
+  if (!isAxesOnly(o.type)) fitCurve(plot, next)
   return {
-    plot: { ...plot, xMin: -left, xMax: spanX - left, yMin: top - spanY, yMax: top },
+    plot: next,
     snapped: !!snap && left === snap.u * spanX && top === snap.v * spanY,
   }
 }
@@ -65,8 +90,20 @@ export function readPlot(spec, source) {
   const { xMin, xMax, yMin, yMax, start, end } = plot
   if (xMax - xMin < 0.001 - 1e-11 || yMax - yMin < 0.001 - 1e-11)
     throw Error('上限应比下限至少大 0.001')
-  if (!axesOnly && (start < xMin || end > xMax || start >= end))
-    throw Error('截断起点应小于终点，两者都要在横轴范围内')
+  if (!axesOnly) {
+    for (const [key, , cut] of ends) {
+      const x = source[cut]
+      if (x === undefined) continue
+      if (!Number.isFinite(x) || Math.abs(x) > limit || (x > xMin && x < xMax) || inWindow(plot, x) !== plot[key])
+        throw Error('无效的曲线截断位置')
+      plot[cut] = x
+    }
+    // Both tabs may meet at an edge only if the entire cut is out of view.
+    const outside = plot.cutStart >= xMax || plot.cutEnd <= xMin
+    const reversed = plot.cutStart != null && plot.cutEnd != null && plot.cutStart >= plot.cutEnd
+    if (start < xMin || end > xMax || start > end || (start === end && !outside) || reversed)
+      throw Error('截断起点应小于终点，两者都要在横轴范围内')
+  }
   for (const key of ['axes', 'ticks', 'numbers']) {
     if (typeof source[key] !== 'boolean') throw Error('无效的坐标轴设置')
     plot[key] = source[key]
@@ -91,15 +128,17 @@ export function readPlot(spec, source) {
 export function changePlot(spec, current, changes) {
   const p = { ...current, ...changes }
   if (!isAxesOnly(spec.type) && (p.xMin !== current.xMin || p.xMax !== current.xMax)) {
-    // Uncut ends follow the viewport. Keep a manual cut in graph coordinates
-    // while it overlaps the new range, otherwise show the entire new interval.
-    p.start = current.start === current.xMin ? p.xMin : Math.max(p.start, p.xMin)
-    p.end = current.end === current.xMax ? p.xMax : Math.min(p.end, p.xMax)
+    fitCurve(current, p)
+    // Explicit range edits retain the existing reset for a disjoint window.
     if (p.start >= p.end) {
       p.start = p.xMin
       p.end = p.xMax
+      delete p.cutStart
+      delete p.cutEnd
     }
   }
+  if ('start' in changes) delete p.cutStart
+  if ('end' in changes) delete p.cutEnd
   return readPlot(spec, p)
 }
 
@@ -118,5 +157,6 @@ export function trimPlot(o, key, delta) {
   const rounded = value === xMin || value === xMax ? value : +value.toPrecision(14)
   const next = { ...o.plot, [key]: rounded }
   if (next.start < xMin || next.end > xMax || next.start >= next.end) return o.plot
+  delete next[key === 'start' ? 'cutStart' : 'cutEnd']
   return next
 }

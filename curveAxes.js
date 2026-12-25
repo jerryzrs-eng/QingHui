@@ -127,11 +127,8 @@ export function drawAxes(ctx, o, dash = []) {
   const { lines, marks, heads, labels } = layout(ctx, o)
   const standalone = isAxesOnly(o.type)
   ctx.save()
-  if (!standalone) {
-    const frame = new Path2D()
-    frame.rect(0, 0, o.w, o.h)
-    ctx.clip(frame)
-  }
+  // At a frame edge the axis still needs both wings of its arrowhead.
+  // The function path is already clipped to the mathematical window.
   ctx.strokeStyle = ctx.fillStyle = o.stroke
   ctx.lineWidth = standalone ? o.sw : Math.max(1, Math.min(2, o.sw * 0.45))
   ctx.setLineDash(dash)

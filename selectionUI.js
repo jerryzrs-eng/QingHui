@@ -1,6 +1,7 @@
 import { inkBounds, clamp, unit } from './model.js'
 import { btn } from './ui.js'
 import { strokeOnly } from './shapes.js'
+import { isCurve } from './curves.js'
 import { boardColors, stylePresets } from './whiteboard.js'
 
 // Offer a style only when the whole selection can use it. A text object's
@@ -222,6 +223,8 @@ export function offsetResizeHandle(o, k, x, y, origin, z) {
   const shift = 24 / z
   if (k === 'n' || k === 's') return [x + Math.sign(x - origin.x || 1) * Math.min(shift, o.w / 4), y]
   if (k === 'w' || k === 'e') return [x, y + Math.sign(y - origin.y || 1) * Math.min(shift, o.h / 4)]
+  // Curve trim tabs already occupy the space below the bottom corners.
+  if (y && isCurve(o.type)) return [x + (x ? shift : -shift), y]
   const d = shift / Math.SQRT2
   return [x + (x ? d : -d), y + (y ? d : -d)]
 }

@@ -269,6 +269,31 @@ def exercise(page):
     expect(find("#quickBar")).to_be_visible()
     print("PASS touch origin snap and two-finger pan rollback with frame and selection preserved")
 
+    key("Control+t")
+    dock.locator('[data-act="more"]').tap()
+    find('#menu [data-act="tool:shapes:curves"]').tap()
+    find('#shapeLibrary [data-act="tool:fnQuadratic"]').tap()
+    page.touchscreen.tap(520, 350)
+    key("Tab")
+    find('#panel [data-act="plot:axes"]').tap()
+    key("Tab")
+    curve, = active()["objects"]
+    stroke((520, 450), (312, 491))
+    quadrant = dict(curve, plot=dict(curve["plot"], xMin=0, xMax=6, yMin=0, yMax=6, start=0, end=6))
+    assert active()["objects"] == [quadrant]
+    ink(447, 300)  # (2, 4) on the translated parabola
+    touch("Start", (300, 500))
+    touch("Move", (520, 450))
+    ink(447, 300, False)
+    touch("Start", (520, 450), (840, 450))
+    touch("End")
+    assert active()["objects"] == [quadrant]
+    stroke((293, 529), (366, 529))  # lower-left trim tab, below the origin
+    assert active()["objects"] == [dict(quadrant, plot=dict(quadrant["plot"], start=1))]
+    stroke((300, 500), (520, 450))
+    assert active()["objects"] == [dict(curve, plot=dict(curve["plot"], start=1))]
+    print("PASS touch curve translation, rollback and separate origin and trim gestures")
+
     # Start on the margin of a fixed sheet. Its initial fit reserves dock
     # space and therefore has a different origin than an explicit zoom.
     enter_editor(page)

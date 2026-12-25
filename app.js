@@ -33,7 +33,7 @@ import { handleLink, setEnds, syncConnections, relatedLines, detachStandalone } 
 import { shapeLibrary, rememberShape } from './library'
 import { strokeOnly } from './shapes'
 import { isAxesOnly, isCurve, isPlot, curveVisible } from './curves'
-import { changePlot, trimPlot, plotOrigin, moveOrigin } from './plot'
+import { changePlot, trimPlot, plotOrigin, moveOrigin, plotNumber } from './plot'
 import { hitOrigin } from './curveAxes'
 import { exportImage, validateSize } from './export'
 import { validate } from './validate'
@@ -726,7 +726,7 @@ function outline(o, full) {
   if (full && drag?.mode === 'origin') {
     drawOriginHandle(ctx, o, plotOrigin(o), z, whiteboard, drag)
   } else if (full) {
-    const origin = isAxesOnly(o.type) && tool === 'select' && !copySource ? plotOrigin(o) : null
+    const origin = canDragOrigin(o) && tool === 'select' && !copySource ? plotOrigin(o) : null
     if (origin) {
       handles.push({ k: 'origin', radius: originRadius(),
         ...rotate({ x: o.x + origin.x, y: o.y + origin.y }, c, o.angle) })
@@ -765,23 +765,25 @@ function outline(o, full) {
       ctx.stroke()
     }
     if (origin) drawOriginHandle(ctx, o, origin, z, whiteboard)
-    if (isCurve(o.type)) trimHandles(o, c)
+    if (isCurve(o.type)) trimHandles(o, c, origin)
   }
   ctx.restore()
 }
 // Gold tabs sit below the regular size handles. They follow the two domain
 // boundaries even when the curve itself leaves the frame or has two branches.
-function trimHandles(o, c) {
+function trimHandles(o, c, origin) {
   const { xMin, xMax } = o.plot
   ctx.save()
   ctx.scale(1 / z, 1 / z)
   const h = o.h * z
+  // Leave room to grab the origin when it lies on the bottom edge.
+  const baseline = h + (origin ? Math.max(0, originRadius() - 5 - (o.h - origin.y) * z) : 0)
   for (const k of ['start', 'end']) {
     const value = o.plot[k]
     const x = (value - xMin) / (xMax - xMin) * o.w * z
     const active = drag?.mode === 'trim' && drag.k === k
     const dir = k === 'start' ? -1 : 1
-    const cx = x + dir * 7, cy = h + 18
+    const cx = x + dir * 7, cy = baseline + 18
     handles.push({ k, radius: 10, ...rotate({ x: o.x + cx / z, y: o.y + cy / z }, c, o.angle) })
     ctx.strokeStyle = '#db8300'
     ctx.lineWidth = 1.5
@@ -798,13 +800,13 @@ function trimHandles(o, c) {
       const w = ctx.measureText(text).width + 16
       ctx.fillStyle = '#26354c'
       ctx.beginPath()
-      ctx.roundRect(x - w / 2, h + 32, w, 24, 6)
+      ctx.roundRect(x - w / 2, baseline + 32, w, 24, 6)
       ctx.fill()
       ctx.fillStyle = 'white'
-      ctx.fillText(text, x, h + 49)
+      ctx.fillText(text, x, baseline + 49)
     }
     ctx.beginPath()
-    ctx.moveTo(x, h + 5)
+    ctx.moveTo(x, baseline + 5)
     ctx.lineTo(x, cy + 7)
     ctx.lineTo(cx + dir * 6, cy + 7)
     ctx.lineTo(cx + dir * 6, cy - 4)
@@ -840,8 +842,9 @@ function insideFrame(p) {
 }
 const knob = (p) => handles.find((h) => Math.hypot(p.x - h.x, p.y - h.y) * z <= (h.radius || 7))
 const originRadius = () => whiteboard ? 16 : 11
+const canDragOrigin = (o) => isPlot(o?.type) && o.plot.axes && !o.groups.length
 function originContact(o, p) {
-  if (!isAxesOnly(o?.type) || o.groups.length) return null
+  if (!canDragOrigin(o)) return null
   const local = rotate(p, center(o), -o.angle)
   const x = local.x - o.x, y = local.y - o.y
   return hitOrigin(ctx, o, x, y, originRadius() / z) ? { x, y } : null
@@ -856,7 +859,7 @@ function updateOrigin(e) {
   drag.snapped = snapped
   replace([{ ...original, plot }])
   for (const field of panel.querySelectorAll('input[type=number][data-plot]'))
-    field.value = +plot[field.dataset.plot].toPrecision(7)
+    field.value = plotNumber(plot, field.dataset.plot)
 }
 function selectTool(t) {
   copySource = null
@@ -1296,7 +1299,7 @@ surface.onpointerup = (e) => {
     draw()
   } else {
     commit()
-    if (mode === 'trim') checkCurve(selected()[0])
+    if (mode === 'trim' || mode === 'origin') checkCurve(selected()[0])
   }
 }
 function rewindDrag(keepPan) {

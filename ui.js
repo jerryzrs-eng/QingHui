@@ -102,6 +102,7 @@ import {
 import { meta, round, units } from './model'
 import { iconPath, strokeOnly } from './shapes'
 import { isAxesOnly, isPlot } from './curves'
+import { plotNumber } from './plot'
 import { lineOffset, snapAngle } from './angles'
 const icons = {
   Ellipsis,
@@ -321,7 +322,7 @@ function plotControls(o) {
   const number = (key, label, title = label, step = 0.1) =>
     `<label class="field" title="${esc(title)}"><span>${esc(label)}</span>
       <input type="number" data-plot="${key}" aria-label="${esc(title)}"
-        value="${+p[key].toPrecision(7)}" step="${step}"></label>`
+        value="${plotNumber(p, key)}" step="${step}"${key === 'start' || key === 'end' ? ' placeholder="自动"' : ''}></label>`
   const name = (key, label) =>
     `<label class="field"><span>${label}</span><input type="text" maxlength="24"
       data-plot="${key}" aria-label="${label}名称" value="${esc(p[key])}"></label>`
