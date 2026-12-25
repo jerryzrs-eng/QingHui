@@ -276,7 +276,8 @@ body.whiteboard {
   height: min(388px, calc(100dvh - var(--dock-base) - 30px));
 }
 .whiteboard .library-head label { height: 44px; font-size: 15px }
-.whiteboard .shape-results h4 { font-size: 15px; margin: 16px 6px 9px }
+.whiteboard .shape-results { --title-height: 47px }
+.whiteboard .shape-results h4 { font-size: 15px; padding-inline: 6px }
 .whiteboard #shapeLibrary .shapegrid {
   grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
   gap: 5px;

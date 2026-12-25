@@ -88,15 +88,19 @@ export function shapeLibrary() {
   const results = root.querySelector('.shape-results')
   const rail = root.querySelector('.shape-groups')
   const tabs = root.querySelectorAll('.shape-categories button')
-  let active, headings, firstTile, jumpTop, frame, filtered = false
-  // Recent always links to the top, even before its first tile exists.
+  let active, headings, jumpTop, frame, filtered = false
   const headingFor = (index) => headings.find((h) => h.textContent === categories[index])
-  const topCategory = () => filtered && headings.length ? categories.indexOf(headings[0].textContent) : 0
+  // The grid stays in normal flow even when its heading is pinned.
+  const groupTop = (heading) => heading.nextElementSibling.offsetTop - heading.offsetHeight
   function highlight(index) {
+    // Before the first insertion, Recent still takes us to the first real group.
+    if (index === 0) index = categories.indexOf(headings[0]?.textContent)
     if (active === index) return
+    headingFor(active)?.removeAttribute('aria-current')
     active = index
+    headingFor(active)?.setAttribute('aria-current', 'true')
     tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === index)))
-    if (index && root.isConnected) tabs[index].scrollIntoView({ block: 'nearest' })
+    if (index > 0 && root.isConnected) tabs[index].scrollIntoView({ block: 'nearest' })
   }
   function stopJump() {
     if (frame != null) cancelAnimationFrame(frame)
@@ -107,21 +111,24 @@ export function shapeLibrary() {
     // Read back the browser's actual offset after pixel rounding.
     jumpTop = results.scrollTop
   }
-  results.addEventListener('wheel', stopJump, { passive: true })
-  results.addEventListener('pointerdown', stopJump)
+  function interruptJump() {
+    if (frame == null) return
+    jumpTop = null
+    followScroll()
+  }
+  results.addEventListener('wheel', interruptJump, { passive: true })
+  results.addEventListener('pointerdown', interruptJump)
   function followScroll() {
-    const { scrollTop, clientHeight, scrollHeight } = results
-    // Ignore our own frames, including the last one. Several short sections
-    // can share the same bottom offset but have different selected labels.
+    const { scrollTop } = results
+    // Keep both labels on the destination throughout a smooth jump.
     if (scrollTop === jumpTop || !headings.length) return
     stopJump()
     jumpTop = null
-    if (scrollTop <= 0) return highlight(topCategory())
+    // Switch as soon as the incoming title touches the pinned one, before
+    // either can cover the other. The previous group's tiles are now hidden.
+    const visibleTop = scrollTop + headings[0].offsetHeight
     let i = headings.length - 1
-    if (scrollTop + clientHeight < scrollHeight - 1) {
-      const marker = results.getBoundingClientRect().top + Math.min(firstTile.offsetHeight, clientHeight / 3)
-      while (i > 0 && headings[i].getBoundingClientRect().top > marker) i--
-    }
+    while (i > 0 && groupTop(headings[i]) > visibleTop) i--
     highlight(categories.indexOf(headings[i].textContent))
   }
   results.onscroll = followScroll
@@ -134,16 +141,16 @@ export function shapeLibrary() {
     const category = categories[active]
     const saved = { category, rail: rail.scrollTop }
     const heading = headingFor(active)
-    if (active && frame != null) saved.offset = 8
-    if (heading && frame == null) {
-      const top = results.getBoundingClientRect().top
-      let anchor = heading
-      if (category !== '最近' && heading.getBoundingClientRect().bottom < top) {
-        const tiles = heading.nextElementSibling.children
-        anchor = Array.from(tiles).find((tile) => tile.getBoundingClientRect().bottom > top) || heading
+    if (heading) {
+      const top = groupTop(heading)
+      const y = frame == null ? results.scrollTop : top
+      let tile
+      if (category !== '最近' && y !== top) {
+        const visibleTop = y + heading.offsetHeight
+        tile = Array.from(heading.nextElementSibling.children).find((el) => el.offsetTop + el.offsetHeight > visibleTop)
       }
-      saved.item = anchor.dataset.act
-      saved.offset = anchor.getBoundingClientRect().top - top
+      saved.item = tile?.dataset.act
+      saved.offset = (tile?.offsetTop ?? top) - y
     }
     savePosition(positionKey, saved)
   }
@@ -160,9 +167,9 @@ export function shapeLibrary() {
     const heading = headingFor(index)
     if (!heading || !Number.isFinite(saved.offset)) return
     const tile = saved.item && Array.from(heading.nextElementSibling.children).find((el) => el.dataset.act === saved.item)
-    const anchor = tile || heading
-    const offset = saved.item && !tile ? 8 : saved.offset
-    position(results.scrollTop + anchor.getBoundingClientRect().top - results.getBoundingClientRect().top - offset)
+    // Older versions left a positive gap above a section after a jump.
+    const offset = tile ? saved.offset : Math.min(0, saved.offset)
+    position((tile?.offsetTop ?? groupTop(heading)) - offset)
   }
   function section(category, matches) {
     const curves = category === '函数曲线'
@@ -192,8 +199,9 @@ export function shapeLibrary() {
       html += section(category, !query && category === '流程图' ? [...flowSymbols, ...matches] : matches)
     }
     results.innerHTML = html || '<div class="empty" role="status">没有找到匹配的形状</div>'
+    results.classList.toggle('filtered', filtered)
     headings = Array.from(results.querySelectorAll('h4'))
-    firstTile = results.querySelector('button')
+    active = undefined
   }
   function show() {
     // Searches are temporary. Preserve where browsing left off before filtering.
@@ -202,7 +210,7 @@ export function shapeLibrary() {
     renderResults()
     jumpTop = null
     results.scrollTop = 0
-    highlight(topCategory())
+    highlight(0)
   }
   function jump(index, animate = true) {
     stopJump()
@@ -214,9 +222,7 @@ export function shapeLibrary() {
     highlight(index)
     const heading = index ? headingFor(index) : null
     const from = results.scrollTop
-    const top = heading
-      ? from + heading.getBoundingClientRect().top - results.getBoundingClientRect().top - 8
-      : 0
+    const top = heading ? groupTop(heading) : 0
     const target = Math.max(0, Math.min(top, results.scrollHeight - results.clientHeight))
     const distance = target - from
     if (!animate || Math.abs(distance) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches)

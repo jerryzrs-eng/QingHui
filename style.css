@@ -790,15 +790,27 @@ dialog {
   }
 }
 .shape-results {
+  --title-height: 39px;
+  position: relative;
   padding: 0 10px 12px 12px;
 }
 .shape-results h4 {
   font-size: 13px;
   font-weight: 600;
-  margin: 14px 5px 6px;
+  margin: 0;
+  padding: 0 5px;
+  height: var(--title-height);
   display: flex;
   align-items: center;
   gap: 10px;
+}
+.shape-results h4[aria-current] {
+  position: sticky;
+  top: 0;
+  /* Pin the target even when jumping down from an earlier section. */
+  bottom: calc(100% - var(--title-height));
+  z-index: 1;
+  background: var(--dock, white);
 }
 .shape-results h4::after {
   content: '';
@@ -811,7 +823,13 @@ dialog {
   grid-template-columns: repeat(auto-fill, minmax(37px, 1fr));
   gap: 2px;
 }
+/* Short final groups need room to scroll their heading to the top. */
+.shape-results:not(.filtered) .shapegrid:last-child {
+  min-height: calc(100% - var(--title-height));
+  align-content: start;
+}
 .shapegrid button {
+  scroll-margin-top: var(--title-height);
   height: 38px;
   padding: 0;
   color: #324460;

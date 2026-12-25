@@ -14,6 +14,13 @@ URL = "https://qinghui.invalid/"
 INDEX = Path(__file__).resolve().parents[1] / "dist" / "index.html"
 
 
+def check_title(results, name):
+    title = results.locator('h4[aria-current="true"]')
+    expect(title).to_have_text([name])
+    expect(results.page.locator('.shape-categories [aria-pressed="true"]')).to_have_text([name])
+    assert abs(title.bounding_box()["y"] - results.bounding_box()["y"]) < 1
+
+
 def picker(page):
     page.locator('nav [data-act="tool:shapes"]').click()
     menu = page.locator("#shapeLibrary")
@@ -52,19 +59,30 @@ def picker(page):
     results = menu.locator(".shape-results")
     active = menu.locator('.shape-categories button[aria-pressed="true"]')
     first = buttons.first.element_handle()
-    expect(active).to_have_text(["最近"])
+    # Without recent shapes the first real group is Rectangles.
+    check_title(results, "矩形")
     expect(menu.locator(".shape-categories button").first).to_have_text("最近")
     expect(menu.get_by_role("button", name="全部", exact=True)).to_have_count(0)
     expect(menu.locator(".library-head")).to_have_text("形状库")
     expect(results.locator("h4").first).to_have_text("矩形")
-    results.get_by_role("heading", name="函数曲线").evaluate("h => h.scrollIntoView({block: 'start'})")
-    expect(active).to_have_text(["函数曲线"])
+    curves = results.get_by_role("heading", name="函数曲线")
+    curves.evaluate("h => h.scrollIntoView({block: 'start'})")
+    check_title(results, "函数曲线")
+    results.evaluate("el => el.scrollTop += 100")
+    check_title(results, "函数曲线")
+    # The next heading takes over when it meets the pinned one, in both directions.
+    boundary = results.get_by_role("heading", name="箭头", exact=True).evaluate(
+        "h => h.offsetTop - h.offsetHeight"
+    )
+    for y, name in [(boundary - 1, "函数曲线"), (boundary, "箭头"), (boundary - 1, "函数曲线")]:
+        results.evaluate("(el, y) => el.scrollTop = y", y)
+        check_title(results, name)
     expect(buttons.last).not_to_be_in_viewport()
     results.evaluate("el => el.scrollTop = el.scrollHeight")
     expect(buttons.last).to_be_in_viewport()
-    expect(active).to_have_text([results.locator("h4").last.inner_text()])
+    check_title(results, "符号与图示")
     results.evaluate("el => el.scrollTop = 0")
-    expect(active).to_have_text(["最近"])
+    check_title(results, "矩形")
     expect(search).to_be_focused()
     assert first.evaluate("el => el.isConnected")
 
@@ -75,33 +93,35 @@ def picker(page):
         el.samples = []
         const selected = '.shape-categories button[aria-pressed="true"]'
         el.addEventListener('scroll', () => {
-            el.samples.push([el.scrollTop, el.parentNode.querySelector(selected)?.textContent])
+            const h = el.querySelector('h4[aria-current="true"]')
+            el.samples.push([el.scrollTop, el.parentNode.querySelector(selected)?.textContent,
+                h?.textContent, h?.getBoundingClientRect().top - el.getBoundingClientRect().top])
         })
     }""")
     rail = menu.locator(".shape-categories")
     for target, at_top in [("符号与图示", False), ("最近", True)]:
         results.evaluate("el => el.samples.length = 0")
         rail.get_by_text(target, exact=True).click()
-        expect(active).to_have_text([target])
+        label = "矩形" if at_top else target
+        check_title(results, label)
         page.wait_for_function("""([el, top]) => {
             const y = el.samples.at(-1)?.[0]
             return top ? y === 0 : y >= el.scrollHeight - el.clientHeight - 1
         }""", arg=[results.element_handle(), at_top])
         samples = results.evaluate("el => el.samples")
-        assert len(set(y for y, _ in samples)) > 2, samples
-        assert all(label == target for _, label in samples), samples
-    print("PASS smooth section jump and return to top with a stable highlight")
+        assert len({row[0] for row in samples}) > 2, samples
+        assert all(tab == title == label and abs(top) < 1 for _, tab, title, top in samples), samples
+    print("PASS pinned titles follow the active tab on scroll, smooth jumps and return to top")
 
-    # Jump without rebuilding or narrowing the list. In a tall panel several
-    # trailing headings can be visible together at the maximum scroll offset.
+    # Wait for the actual tiles to arrive, since the title is pinned immediately.
     def jump(name):
         menu.locator(".shape-categories").get_by_role("button", name=name, exact=True).click()
-        expect(active).to_have_text([name])
+        check_title(results, "矩形" if name == "最近" else name)
         expect(buttons).to_have_count(len(types))
-        if name == "最近":
-            expect(results).to_have_js_property("scrollTop", 0)
-        else:
-            expect(results.get_by_role("heading", name=name, exact=True)).to_be_in_viewport(ratio=1)
+        page.wait_for_function("""s => {
+            const h = s.querySelector('h4[aria-current="true"]')
+            return Math.abs(h.nextElementSibling.getBoundingClientRect().top - h.getBoundingClientRect().bottom) < 1
+        }""", arg=results.element_handle())
 
     jump("流程图")
     expect(menu.locator('[data-act="flow:diamond"]')).to_be_in_viewport()
@@ -118,10 +138,12 @@ def picker(page):
     expect(menu.locator('[data-act="tool:ellipse"]')).not_to_be_visible()
     search.fill("没有这种图形xyz")
     expect(buttons).to_have_count(0)
+    expect(results.locator('h4[aria-current]')).to_have_count(0)
+    expect(active).to_have_count(0)
     jump("函数曲线")
     expect(search).to_have_value("")
     search.fill("齿轮")
-    expect(active).to_have_text(["符号与图示"])
+    check_title(results, "符号与图示")
     expect(menu.locator(".library-head")).to_have_text("形状库")
     jump("最近")
     expect(search).to_have_value("")
@@ -160,8 +182,8 @@ def remember_position(page):
 
     open_board()
     rail.get_by_text("流程图", exact=True).tap()
-    results.evaluate("el => el.scrollTop += 132")
-    expect(active).to_have_text("流程图")
+    results.evaluate("el => el.scrollTop += 100")
+    check_title(results, "流程图")
     start = top_of_tile()
     # Recent appears after the first placement, then grows to a second row.
     for i in range(7):
@@ -172,7 +194,7 @@ def remember_position(page):
         page.touchscreen.tap(160 + 60 * i, 180)
         open_board()
         expect(results.locator('[data-act^="recent:"]')).to_have_count(i + 1)
-        expect(active).to_have_text("流程图")
+        check_title(results, "流程图")
         assert abs(top_of_tile() - start) <= 1
     print("PASS repeated insertion keeps the same row in place as Recent grows")
 
@@ -181,7 +203,7 @@ def remember_position(page):
     key("Escape")
     find('#dock [data-act="more"]').tap()
     find('#menu [data-act="tool:shapes:curves"]').tap()
-    expect(active).to_have_text("函数曲线")
+    check_title(results, "函数曲线")
     key("Escape")
     open_board()
     expect(find("#shapeSearch")).to_have_value("")
@@ -204,7 +226,7 @@ def remember_position(page):
     rail.get_by_text("最近", exact=True).tap()
     key("Escape")
     open_board()
-    expect(active).to_have_text("最近")
+    check_title(results, "最近")
     expect(results).to_have_js_property("scrollTop", 0)
     print("PASS independent layouts, temporary search, curve shortcut, reload and return to Recent")
 
