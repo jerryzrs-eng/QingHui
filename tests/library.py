@@ -207,6 +207,12 @@ def remember_position(page):
     results.evaluate("el => el.scrollTop += 100")
     check_title(results, "流程图")
     start = top_of_tile()
+    # Even with no history, repeated taps on Recent must keep the return point.
+    for _ in range(2):
+        rail.get_by_text("最近", exact=True).tap()
+        expect(results).to_have_js_property("scrollTop", 0)
+    rail.get_by_text("流程图", exact=True).tap()
+    assert abs(top_of_tile() - start) <= 1
     # Recent appears after the first placement, then grows to a second row.
     for i in range(7):
         # Tap the visible part directly. A locator tap auto-scrolls a clipped
@@ -221,6 +227,16 @@ def remember_position(page):
     print("PASS repeated insertion keeps the same row in place as Recent grows")
 
     before = results.evaluate("el => el.scrollTop")
+    rail.get_by_text("最近", exact=True).tap()
+    results.locator('[data-act^="recent:"]').nth(1).tap()
+    page.touchscreen.tap(480, 260)
+    open_board()
+    check_title(results, "最近")
+    rail.get_by_text("流程图", exact=True).tap()
+    check_title(results, "流程图")
+    expect(results).to_have_js_property("scrollTop", before)
+    assert abs(top_of_tile() - start) <= 1
+    print("PASS returning from Recent restores the same row after a recent shape is inserted")
     find("#shapeSearch").fill("圆角矩形")
     key("Escape")
     find('#dock [data-act="more"]').tap()

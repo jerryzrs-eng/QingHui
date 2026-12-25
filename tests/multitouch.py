@@ -181,6 +181,71 @@ def exercise(page):
     assert len(active()["objects"]) == len(strokes) + 1
     print("PASS stylus priority, system cancellation, window blur and next single-finger stroke")
 
+    # Long presses can produce a context menu event after the pen has lifted.
+    # Losing pointer capture during a stroke must not change the active tool.
+    key("Control+t")
+    surface = find("#surface")
+    stroke((250, 200), (450, 400))
+    page.mouse.click(350, 300, button="right")
+    assert tool("pen").get_attribute("aria-pressed") == "true"
+    expect(find("#quickBar")).to_be_hidden()
+    expect(find("aside.open")).to_have_count(0)
+    surface.evaluate("""s => s.addEventListener("pointermove", e => {
+        if (s.hasPointerCapture(e.pointerId)) s.releasePointerCapture(e.pointerId)
+    }, {once:true})""")
+    stylus("Pressed", 140, 410)
+    stylus("Moved", 215, 410)
+    stylus("Moved", 230, 410)
+    stylus("Released", 230, 410)
+    assert tool("pen").get_attribute("aria-pressed") == "true"
+    stroke((350, 300), (500, 300))
+    diagonal, second = active()["objects"]
+    assert diagonal["type"] == second["type"] == "pen" and second["w"] == 150
+    expect(find("#quickBar")).to_be_hidden()
+    print("PASS uninterrupted writing over existing ink after context menu and lost capture")
+
+    # Small alternating touch errors should be damped without clipping a corner.
+    touch("Start", (200, 510))
+    for i in range(1, 40):
+        touch("Move", (200 + i * 4, 510 + (-1) ** i * 2))
+    touch("Move", (360, 510))
+    touch("Move", (360, 610))
+    touch("End")
+    mark = active()["objects"][-1]
+    points = [(round(x * mark["w"], 3), round(y * mark["h"], 3)) for x, y in mark["points"]]
+    assert points[-1][0] == 160 and points[-1][1] - points[0][1] == 100
+    assert (160, points[0][1]) in points
+    noise = [abs(y - points[0][1]) for x, y in points if 8 <= x <= 152]
+    assert noise and sum(noise) / len(noise) < 0.7, noise
+    print("PASS touch jitter suppressed with sharp corner, initial and final points preserved")
+
+    tool("select").tap()
+    page.touchscreen.tap(300, 250)
+    expect(find("#quickBar")).to_be_visible()
+    # Start well away from the diagonal, inside its otherwise empty frame.
+    stroke((290, 350), (390, 390))
+    moved = active()["objects"]
+    assert moved[0] == dict(diagonal, x=diagonal["x"] + 100, y=diagonal["y"] + 40), moved[0]
+    assert moved[1:] == [second, mark]
+    key("Control+a")
+    stroke((405, 480), (485, 520))
+    assert active()["objects"] == [dict(o, x=o["x"] + 80, y=o["y"] + 40) for o in moved]
+    print("PASS touch drag from empty space in a stroke frame and between selected objects")
+
+    # The last pen position can be delivered on release rather than in a move.
+    tool("pen").tap()
+    page.touchscreen.tap(720, 370)
+    ink(720, 370)
+    stylus("Pressed", 880, 280)
+    stylus("Moved", 850, 280)
+    stylus("Released", 830, 280)
+    ink(835, 280)
+    dot, short = active()["objects"][-2:]
+    assert dot["w"] == dot["h"] == 0.01
+    assert short["w"] == 50 and short["points"][-1] == [0, 0]
+    expect(tool("pen")).to_have_attribute("aria-pressed", "true")
+    print("PASS touch dot and pen release at a new position")
+
     # Start on the margin of a fixed sheet. Its initial fit reserves dock
     # space and therefore has a different origin than an explicit zoom.
     enter_editor(page)

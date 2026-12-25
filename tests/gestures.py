@@ -90,6 +90,14 @@ def exercise(page):
     mouse.up()
     line = objects()[1]
     assert abs(degrees(atan2(line["h"], line["w"])) + line["angle"] - 360) < 1e-6
+    # Only the actual rotated frame is draggable, not its axis-aligned bounds.
+    mouse.move(*point(286, 475))
+    expect(find("#surface")).to_have_css("cursor", "default")
+    mouse.move(*point(151, 352))
+    expect(find("#surface")).to_have_css("cursor", "move")
+    drag((151, 352), (211, 408), "Alt")
+    assert objects()[1] == dict(line, x=line["x"] + 60, y=line["y"] + 56)
+    print("PASS dragging in the empty interior of a rotated line frame")
     key("Control+a")
     key("Delete")
 
@@ -155,7 +163,10 @@ def exercise(page):
         check_bar((530, 134))
         before = objects()
         copy.click()
-        drag((380, 220), (380, 420))
+        x = 530 if grouped else 380
+        mouse.move(*point(x, 220))
+        expect(find("#surface")).to_have_css("cursor", "copy")
+        drag((x, 220), (x, 420))
         result = objects()
         assert result[:2] == before and [o["y"] for o in result[2:]] == [360, 360]
         assert len({o["id"] for o in result}) == 4

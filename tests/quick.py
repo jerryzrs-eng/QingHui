@@ -235,6 +235,14 @@ def exercise(page):
     box, viewport = active.bounding_box(), groups.bounding_box()
     assert abs(box["y"] + box["height"] / 2 - viewport["y"] - viewport["height"] / 2) <= 1
     print("PASS tab taps keep the list still until the user scrolls the results")
+    before_recent = results.evaluate("el => el.scrollTop")
+    left_top = groups.evaluate("el => el.scrollTop")
+    recent.tap()
+    expect(results).to_have_js_property("scrollTop", 0)
+    rail.get_by_text("箭头", exact=True).tap()
+    expect(picker.locator(".shape-results.jumping")).to_have_count(0)
+    expect(results).to_have_js_property("scrollTop", before_recent)
+    expect(groups).to_have_js_property("scrollTop", left_top)
     for name in ["流程图", "箭头"]:
         groups.evaluate("el => el.positions = []")
         results.get_by_role("heading", name=name, exact=True).evaluate("h => h.scrollIntoView({block: 'start'})")

@@ -37,6 +37,7 @@ import { changePlot, trimPlot } from './plot'
 import { exportImage, validateSize } from './export'
 import { validate } from './validate'
 import { createEraser } from './eraser'
+import { beginInk } from './ink'
 import { boardTouch } from './boardTouch'
 import {
   boardSize, boardColors, boardMenu, dockMarkup, updateDock, selectionTools, pageMenu, closePageSlide,
@@ -76,6 +77,7 @@ let z = 1,
   guides = [],
   hover = null,
   connectionHint = null,
+  moveFrame = null,
   handles = [],
   toastTimer,
   saveTimer,
@@ -638,6 +640,7 @@ function draw() {
   render(ctx, { objects: nearby }, edit?.id)
   ctx.restore()
   handles = []
+  moveFrame = null
   if (!page.infinite && !whiteboard && oy >= 32 && !b.zoom) {
     ctx.save()
     ctx.scale(1 / z, 1 / z)
@@ -659,6 +662,7 @@ function draw() {
     if (list.length > 1) list.forEach((o) => outline(o, false))
     const rotatingGroup = drag?.mode === 'rotate' && list.length > 1
     const border = rotatingGroup ? { ...drag.originalFrame, angle: drag.degrees || 0 } : frame(list)
+    if (!drag && tool === 'select') moveFrame = border
     outline(border, !drag || ['rotate', 'resize', 'trim'].includes(drag.mode))
   }
   quickBounds = placeQuickBar(quickBar, !drag && tool === 'select' ? list : [], handles, nearby,
@@ -786,21 +790,29 @@ function trimHandles(o, c) {
   }
   ctx.restore()
 }
-function cursor(handle) {
+function cursor(handle, inFrame = false) {
   if (drag?.mode === 'trim' || handle === 'start' || handle === 'end') return 'ew-resize'
   if (drag?.mode === 'pan') return 'grabbing'
   if (space || tool === 'hand') return 'grab'
   if (tool === 'eraser') return 'none'
   if (tool !== 'select') return tool === 'text' ? 'text' : 'crosshair'
   if (handle) return handle === 'rotate' ? 'grab' : handle + '-resize'
-  if (drag?.originalObjects || (copySource && hover && sel.includes(unit(hover)))) return 'copy'
-  return hover ? 'move' : 'default'
+  if (drag?.originalObjects || (copySource && (inFrame || (hover && sel.includes(unit(hover)))))) return 'copy'
+  return hover || inFrame || drag?.mode === 'move' ? 'move' : 'default'
 }
 function pos(e) {
   const rect = surface.getBoundingClientRect()
   return { x: (e.clientX - rect.left - ox) / z, y: (e.clientY - rect.top - oy) / z }
 }
 const at = (p) => nearby.findLast((o) => hit(o, p, z))
+// Only extend dragging to empty space in the drawn frame. Keep ordinary
+// hit testing for picking individual objects, connectors and context menus.
+function insideFrame(p) {
+  const f = moveFrame
+  if (!f) return false
+  const q = rotate(p, center(f), -f.angle)
+  return q.x >= f.x && q.x <= f.x + f.w && q.y >= f.y && q.y <= f.y + f.h
+}
 const knob = (p) => handles.find((h) => Math.hypot(p.x - h.x, p.y - h.y) * z <= (h.radius || 7))?.k
 function selectTool(t) {
   copySource = null
@@ -957,18 +969,15 @@ surface.onpointerdown = (e) => {
     const o = make(tool, p.x, p.y, 0.01, 0.01)
     if (tool === 'text' && darkPaper(page.bg)) o.fill = '#ffffff'
     if (isCurve(tool) && darkPaper(page.bg)) o.stroke = '#80c3ff'
-    if (tool === 'pen')
-      Object.assign(o, whiteboard ? { stroke: penColor(), sw: penSize } : penStyle, {
-        points: [
-          [0, 0],
-          [0.001, 0.001],
-        ],
-      })
+    drag = { ...state, mode: 'create', o, base: nearby }
+    if (tool === 'pen') {
+      Object.assign(o, whiteboard ? { stroke: penColor(), sw: penSize } : penStyle)
+      drag.ink = beginInk(o, state, z)
+    }
     b.objects.push(o)
-    choose([o])
+    if (tool !== 'pen' || !whiteboard) choose([o])
     layers = false
     panel.scrollTop = 0
-    drag = { ...state, mode: 'create', o, points: [p], base: nearby }
     if (lineType(tool)) {
       drag.startLink = previewConnection(e, p)
       if (drag.startLink) drag.p = connectionHint.point
@@ -992,9 +1001,9 @@ surface.onpointerdown = (e) => {
     const o = at(p)
     const ctrl = e.ctrlKey || e.metaKey
     const add = e.shiftKey || ctrl
-    if (o) {
-      const id = unit(o)
-      const picked = sel.includes(id)
+    if (o || (!e.shiftKey && insideFrame(p))) {
+      const id = o && unit(o)
+      const picked = !o || sel.includes(id)
       if (e.shiftKey && !ctrl && picked && !copySource) {
         sel = sel.filter((a) => a !== id)
         sidebar()
@@ -1003,7 +1012,7 @@ surface.onpointerdown = (e) => {
       }
       // Ctrl+click toggles selection, but Ctrl+drag clones the picked unit or
       // the entire existing selection. Defer the click until pointerup.
-      const clickSelection = ctrl ? (picked ? sel.filter((a) => a !== id) : [...sel, id]) : null
+      const clickSelection = ctrl && o ? (picked ? sel.filter((a) => a !== id) : [...sel, id]) : null
       if (!picked) {
         sel = e.shiftKey && !ctrl ? [...sel, id] : [id]
         ratio = o.type === 'image'
@@ -1027,6 +1036,10 @@ surface.onpointerdown = (e) => {
 surface.onpointermove = (e) => {
   if (!b) return
   if (whiteboard && touches.update(e)) return
+  if (drag?.ink) {
+    if (drag.id === e.pointerId && drag.ink(e)) draw()
+    return
+  }
   let p = pos(e)
   if (tool === 'eraser' && !space && (!drag || drag.id === e.pointerId)) showRubber(p)
   if (!drag) {
@@ -1039,7 +1052,7 @@ surface.onpointermove = (e) => {
       previous?.target !== connectionHint?.target ||
       previous?.point?.site !== connectionHint?.point?.site
     ) draw()
-    surface.style.cursor = cursor(knob(p))
+    surface.style.cursor = cursor(knob(p), !hover && !e.shiftKey && insideFrame(p))
     return
   }
   if (drag.id !== e.pointerId) return
@@ -1065,30 +1078,18 @@ surface.onpointermove = (e) => {
   } else if (mode === 'erase') {
     b.objects = drag.erase(p)
   } else if (mode === 'create') {
-    if (tool === 'pen') {
-      const points = drag.points
-      points.push(p)
-      const x = Math.min(o.x, p.x),
-        y = Math.min(o.y, p.y)
-      o.w = Math.max(0.01, Math.max(o.x + o.w, p.x) - x)
-      o.h = Math.max(0.01, Math.max(o.y + o.h, p.y) - y)
-      o.x = x
-      o.y = y
-      o.points = points.map((t) => [clamp((t.x - x) / o.w, 0, 1), clamp((t.y - y) / o.h, 0, 1)])
+    const snap = d.snap && !e.altKey
+    if (lineType(tool)) {
+      if (drag.startLink) o.startLink = drag.startLink
+      const link = previewConnection(e, p, o.startLink)
+      if (link) o.endLink = link
+      else delete o.endLink
+      setEnds(o, start, connectionHint?.point || snapPoint(start, p, z, snap, e.shiftKey))
     } else {
-      const snap = d.snap && !e.altKey
-      if (lineType(tool)) {
-        if (drag.startLink) o.startLink = drag.startLink
-        const link = previewConnection(e, p, o.startLink)
-        if (link) o.endLink = link
-        else delete o.endLink
-        setEnds(o, start, connectionHint?.point || snapPoint(start, p, z, snap, e.shiftKey))
-      } else {
-        p = snapPoint(start, p, z, snap && tool !== 'text', e.shiftKey, true)
-        Object.assign(o, rectangle(start, p))
-        o.w = Math.max(o.w, 0.01)
-        o.h = Math.max(o.h, 0.01)
-      }
+      p = snapPoint(start, p, z, snap && tool !== 'text', e.shiftKey, true)
+      Object.assign(o, rectangle(start, p))
+      o.w = Math.max(o.w, 0.01)
+      o.h = Math.max(o.h, 0.01)
     }
   } else if (mode === 'move') {
     dx /= z
@@ -1180,6 +1181,7 @@ function defaultSize(type) {
 surface.onpointerup = (e) => {
   if (whiteboard && touches.end(e)) return
   if (!drag || drag.id !== e.pointerId) return
+  drag.ink?.(e)
   const { mode, moved, o, single, clickSelection } = drag
   if (mode === 'erase') {
     b.objects = drag.erase(pos(e))
@@ -1262,7 +1264,11 @@ function abort() {
 }
 surface.onpointercancel = surface.onlostpointercapture = (e) => {
   if (whiteboard && touches.end(e, true)) return
-  if (drag?.id === e.pointerId) abort()
+  if (drag?.id !== e.pointerId) return
+  if (tool !== 'pen') return abort()
+  rewindDrag(false)
+  sel = []
+  refresh()
 }
 surface.ondblclick = (e) => {
   if (tool !== 'select') return
@@ -1864,6 +1870,8 @@ function tabMenu(id, x, y) {
 }
 function contextMenu(e) {
   e.preventDefault()
+  // Windows may send a long-press context menu *after* pointerup.
+  if (e.target === surface && tool === 'pen') return
   if (whiteboard) {
     if (e.target === surface && !drag) {
       const o = at(pos(e))
@@ -1942,7 +1950,7 @@ document.addEventListener(
 window.onblur = () => {
   space = false
   touches.reset()
-  if (whiteboard && drag?.kind === 'pen') {
+  if (drag?.ink || (whiteboard && drag?.kind === 'pen')) {
     rewindDrag(false)
     refresh()
   }

@@ -95,6 +95,7 @@ export function shapeLibrary() {
   marker.setAttribute('aria-hidden', 'true')
   let slide, railFrame, railGoal = 0
   let active, headings, jumpTop, frame, filtered = false
+  let jumpTarget, beforeRecent
   const headingFor = (index) => headings.find((h) => h.textContent === categories[index])
   // The grid stays in normal flow even when its heading is pinned.
   const groupTop = (heading) => heading.nextElementSibling.offsetTop - heading.offsetHeight
@@ -218,30 +219,37 @@ export function shapeLibrary() {
     let i = headings.length - 1
     while (i > 0 && groupTop(headings[i]) > midpoint) i--
     highlight(categories.indexOf(headings[i].textContent), { align })
+    if (align === 'center' && !filtered && active > 0) beforeRecent = undefined
   }
   results.onscroll = () => followScroll('center')
 
   // Recent shapes can gain a row after the menu closes. Anchor the position
   // to a heading or the first visible tile, not the whole list's pixel offset.
+  function capturePosition() {
+    if (frame == null) followScroll()
+    const category = categories[active]
+    const heading = headingFor(active)
+    if (!heading) return { category }
+    const top = groupTop(heading)
+    const y = frame == null ? results.scrollTop : jumpTarget
+    let tile
+    if (category !== '最近' && y !== top) {
+      const visibleTop = y + heading.offsetHeight
+      tile = Array.from(heading.nextElementSibling.children).find((el) => el.offsetTop + el.offsetHeight > visibleTop)
+    }
+    return { category, item: tile?.dataset.act, offset: (tile?.offsetTop ?? top) - y }
+  }
+  function positionFor(heading, saved) {
+    if (!Number.isFinite(saved?.offset)) return groupTop(heading)
+    const tile = saved.item && Array.from(heading.nextElementSibling.children).find((el) => el.dataset.act === saved.item)
+    // Older versions left a positive gap above a section after a jump.
+    const offset = tile ? saved.offset : Math.min(0, saved.offset)
+    return (tile?.offsetTop ?? groupTop(heading)) - offset
+  }
   function remember() {
     if (filtered || root.classList.contains('curve-shortcut')) return
     const railPosition = slide ? railGoal : rail.scrollTop
-    if (frame == null) followScroll()
-    const category = categories[active]
-    const saved = { category, rail: railPosition }
-    const heading = headingFor(active)
-    if (heading) {
-      const top = groupTop(heading)
-      const y = frame == null ? results.scrollTop : top
-      let tile
-      if (category !== '最近' && y !== top) {
-        const visibleTop = y + heading.offsetHeight
-        tile = Array.from(heading.nextElementSibling.children).find((el) => el.offsetTop + el.offsetHeight > visibleTop)
-      }
-      saved.item = tile?.dataset.act
-      saved.offset = (tile?.offsetTop ?? top) - y
-    }
-    savePosition(positionKey, saved)
+    savePosition(positionKey, { ...capturePosition(), rail: railPosition, beforeRecent })
   }
   root.dispose = () => {
     remember()
@@ -252,19 +260,17 @@ export function shapeLibrary() {
     const saved = loadPosition(positionKey)
     const index = categories.indexOf(saved?.category)
     if (index < 0 || !Number.isFinite(saved.rail)) return
+    beforeRecent = saved.beforeRecent
     highlight(index, { animate: false })
     const heading = headingFor(index)
     if (heading && Number.isFinite(saved.offset)) {
-      const tile = saved.item && Array.from(heading.nextElementSibling.children).find((el) => el.dataset.act === saved.item)
-      // Older versions left a positive gap above a section after a jump.
-      const offset = tile ? saved.offset : Math.min(0, saved.offset)
-      results.scrollTop = (tile?.offsetTop ?? groupTop(heading)) - offset
+      results.scrollTop = positionFor(heading, saved)
       followScroll()
       jumpTop = results.scrollTop
     }
     // Restore manual browsing without changing where the next follow should land.
     rail.scrollTop = saved.rail
-    if (active > 0) tabs[active].scrollIntoView({ block: 'nearest' })
+    if (active > 0 && !beforeRecent) tabs[active].scrollIntoView({ block: 'nearest' })
   }
   function section(category, matches) {
     const curves = category === '函数曲线'
@@ -309,6 +315,10 @@ export function shapeLibrary() {
     highlight(0, { align: 'nearest' })
   }
   function jump(index, { animate = true, align = 'keep' } = {}) {
+    // Recent is a detour. Only the group we just left can resume mid-list.
+    if (index === 0 && !filtered && active > 0) beforeRecent ??= capturePosition()
+    const resume = beforeRecent?.category === categories[index] ? beforeRecent : undefined
+    if (index > 0) beforeRecent = undefined
     stopJump()
     if (search.value) {
       search.value = ''
@@ -317,13 +327,14 @@ export function shapeLibrary() {
     highlight(index, { animate, align })
     const heading = index ? headingFor(index) : null
     const from = results.scrollTop
-    const top = heading ? groupTop(heading) : 0
+    const top = heading ? positionFor(heading, resume) : 0
     const target = Math.max(0, Math.min(top, results.scrollHeight - results.clientHeight))
     const distance = target - from
     if (!animate || Math.abs(distance) < 1 || reducedMotion.matches)
       return position(target)
 
     results.classList.add('jumping')
+    jumpTarget = target
     jumpTop = from
     const duration = Math.min(360, 160 + 3 * Math.sqrt(Math.abs(distance)))
     let start
