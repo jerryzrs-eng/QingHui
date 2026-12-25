@@ -1,4 +1,5 @@
 import { curvePath, isAxesOnly } from './curves.js'
+import { plotOrigin } from './plot.js'
 
 // A tick is an integer multiple of its step, so rounding errors never accumulate.
 function ticks(min, max, pixels, gap, visit) {
@@ -29,9 +30,7 @@ function layout(ctx, o) {
   const tip = standalone ? Math.min(w / 4, h / 4, Math.max(size * 0.85, 2.5 * o.sw)) : size * 0.72
   const wing = tip * 0.38, mark = size * 0.32 + pad
   const inset = standalone ? tip * 0.9 : tip / 2
-  // When zero is outside the window, use the nearest edge as a ruler.
-  const x = Math.max(0, Math.min(w, (-xMin / (xMax - xMin)) * w))
-  const y = Math.max(0, Math.min(h, (yMax / (yMax - yMin)) * h))
+  const { x, y } = plotOrigin(o)
   const side = x < 1.8 * size + pad ? 1 : -1
   const below = h - y < 1.5 * size + pad ? -1 : 1
   // Start at each arrowhead so dashed axes don't leave the tip detached.
@@ -82,6 +81,7 @@ function layout(ctx, o) {
       label(origin, x + d * (size * 0.45 + pad), y + v * (size * 0.9 + pad), d, undefined, force)
     zero(side, below) || zero(-side, below) || zero(side, -below) || zero(-side, -below) || zero(side, below, true)
   }
+  const originLabel = labels[0]
   if (!standalone || plot.labels) {
     const dir = x < w / 2 ? 1 : -1
     const titleY = y < size * 1.7 + pad ? y + size * 2.7 + pad : size * 0.8
@@ -117,7 +117,7 @@ function layout(ctx, o) {
     })
   }
   ctx.restore()
-  const result = { w, h, sw: o.sw, lines, marks, heads, labels }
+  const result = { w, h, sw: o.sw, lines, marks, heads, labels, originLabel }
   layouts.set(plot, result)
   return result
 }
@@ -157,6 +157,15 @@ export function drawAxes(ctx, o, dash = []) {
   ctx.restore()
 }
 
+const inLabel = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+
+export function hitOrigin(ctx, o, x, y, radius) {
+  const point = plotOrigin(o)
+  if (Math.hypot(point.x - x, point.y - y) <= radius) return true
+  const { originLabel } = layout(ctx, o)
+  return !!originLabel && inLabel(originLabel, x, y)
+}
+
 export function hitAxes(ctx, o, x, y) {
   if (!o.plot.axes) return false
   const { lines, marks, heads, labels } = layout(ctx, o)
@@ -164,6 +173,6 @@ export function hitAxes(ctx, o, x, y) {
     ctx.isPointInStroke(lines, x, y) ||
     (marks !== lines && ctx.isPointInStroke(marks, x, y)) ||
     ctx.isPointInPath(heads, x, y) ||
-    labels.some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
+    labels.some((r) => inLabel(r, x, y))
   )
 }

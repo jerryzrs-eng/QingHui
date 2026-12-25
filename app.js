@@ -26,14 +26,15 @@ import {
 } from './model'
 import { snapMove, resize, rotateItems, align } from './geometry'
 import { snapAngle, snapPoint, lineOffset } from './angles'
-import { placeQuickBar, showAngle, quickMenu, positionQuickMenu } from './selectionUI'
+import { placeQuickBar, showAngle, quickMenu, positionQuickMenu, offsetResizeHandle, drawOriginHandle } from './selectionUI'
 import { visibleObjects, invalidateTiles, contentBounds, limitedScale } from './infinite'
 import { findConnection } from './connectionSites'
 import { handleLink, setEnds, syncConnections, relatedLines, detachStandalone } from './connections'
 import { shapeLibrary, rememberShape } from './library'
 import { strokeOnly } from './shapes'
 import { isAxesOnly, isCurve, isPlot, curveVisible } from './curves'
-import { changePlot, trimPlot } from './plot'
+import { changePlot, trimPlot, plotOrigin, moveOrigin } from './plot'
+import { hitOrigin } from './curveAxes'
 import { exportImage, validateSize } from './export'
 import { validate } from './validate'
 import { createEraser } from './eraser'
@@ -667,7 +668,7 @@ function draw() {
     const rotatingGroup = drag?.mode === 'rotate' && list.length > 1
     const border = rotatingGroup ? { ...drag.originalFrame, angle: drag.degrees || 0 } : frame(list)
     if (!drag && tool === 'select') moveFrame = border
-    outline(border, !drag || ['rotate', 'resize', 'trim'].includes(drag.mode))
+    outline(border, !drag || ['rotate', 'resize', 'trim', 'origin'].includes(drag.mode))
   }
   quickBounds = placeQuickBar(quickBar, !drag && tool === 'select' ? list : [], handles, nearby,
     { W, H, ox, oy, z, whiteboard, copying: !!copySource })
@@ -722,7 +723,14 @@ function outline(o, full) {
   ctx.lineWidth = (full ? 1.5 : 1) / z
   ctx.fillStyle = '#fff'
   ctx.strokeRect(0, 0, w, h)
-  if (full) {
+  if (full && drag?.mode === 'origin') {
+    drawOriginHandle(ctx, o, plotOrigin(o), z, whiteboard, drag)
+  } else if (full) {
+    const origin = isAxesOnly(o.type) && tool === 'select' && !copySource ? plotOrigin(o) : null
+    if (origin) {
+      handles.push({ k: 'origin', radius: originRadius(),
+        ...rotate({ x: o.x + origin.x, y: o.y + origin.y }, c, o.angle) })
+    }
     const marks = { nw: [0, 0], ne: [w, 0], se: [w, h], sw: [0, h], rotate: [w / 2, -26 / z] }
     if (w * z > 52) Object.assign(marks, { n: [w / 2, 0], s: [w / 2, h] })
     if (h * z > 52) Object.assign(marks, { e: [w, h / 2], w: [0, h / 2] })
@@ -730,10 +738,22 @@ function outline(o, full) {
     ctx.moveTo(w / 2, 0)
     ctx.lineTo(w / 2, -26 / z)
     ctx.stroke()
-    for (const [k, [x, y]] of Object.entries(marks)) {
+    for (const [k, point] of Object.entries(marks)) {
       if (lineType(o.type) && !(o.flipY ? ['ne', 'sw', 'rotate'] : ['nw', 'se', 'rotate']).includes(k))
         continue
-      handles.push({ k, ...rotate({ x: o.x + x, y: o.y + y }, c, o.angle) })
+      let [x, y] = point
+      let anchor
+      if (origin && k !== 'rotate' && Math.hypot(x - origin.x, y - origin.y) * z < originRadius() + 7) {
+        anchor = rotate({ x: o.x + x, y: o.y + y }, c, o.angle)
+        const [u, v] = offsetResizeHandle(o, k, x, y, origin, z)
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+        ctx.lineTo(u, v)
+        ctx.stroke()
+        x = u
+        y = v
+      }
+      handles.push({ k, anchor, ...rotate({ x: o.x + x, y: o.y + y }, c, o.angle) })
       if (k !== 'rotate' && lineType(o.type) && o[handleLink(o, k)]) {
         drawSite({ x, y }, true)
         continue
@@ -744,6 +764,7 @@ function outline(o, full) {
       ctx.fill()
       ctx.stroke()
     }
+    if (origin) drawOriginHandle(ctx, o, origin, z, whiteboard)
     if (isCurve(o.type)) trimHandles(o, c)
   }
   ctx.restore()
@@ -796,11 +817,11 @@ function trimHandles(o, c) {
 }
 function cursor(handle, inFrame = false) {
   if (drag?.mode === 'trim' || handle === 'start' || handle === 'end') return 'ew-resize'
-  if (drag?.mode === 'pan') return 'grabbing'
+  if (drag?.mode === 'pan' || drag?.mode === 'origin') return 'grabbing'
   if (space || tool === 'hand') return 'grab'
   if (tool === 'eraser') return 'none'
   if (tool !== 'select') return tool === 'text' ? 'text' : 'crosshair'
-  if (handle) return handle === 'rotate' ? 'grab' : handle + '-resize'
+  if (handle) return handle === 'rotate' || handle === 'origin' ? 'grab' : handle + '-resize'
   if (drag?.originalObjects || (copySource && (inFrame || (hover && sel.includes(unit(hover)))))) return 'copy'
   return hover || inFrame || drag?.mode === 'move' ? 'move' : 'default'
 }
@@ -817,7 +838,26 @@ function insideFrame(p) {
   const q = rotate(p, center(f), -f.angle)
   return q.x >= f.x && q.x <= f.x + f.w && q.y >= f.y && q.y <= f.y + f.h
 }
-const knob = (p) => handles.find((h) => Math.hypot(p.x - h.x, p.y - h.y) * z <= (h.radius || 7))?.k
+const knob = (p) => handles.find((h) => Math.hypot(p.x - h.x, p.y - h.y) * z <= (h.radius || 7))
+const originRadius = () => whiteboard ? 16 : 11
+function originContact(o, p) {
+  if (!isAxesOnly(o?.type) || o.groups.length) return null
+  const local = rotate(p, center(o), -o.angle)
+  const x = local.x - o.x, y = local.y - o.y
+  return hitOrigin(ctx, o, x, y, originRadius() / z) ? { x, y } : null
+}
+function updateOrigin(e) {
+  const original = drag.list[0]
+  const x = (e.clientX - drag.sx) / z, y = (e.clientY - drag.sy) / z
+  const delta = rotate({ x, y }, { x: 0, y: 0 }, -original.angle)
+  drag.snap = d.snap && !e.altKey
+  const radius = drag.kind === 'touch' ? 20 : 12
+  const { plot, snapped } = moveOrigin(original, delta, drag.snap ? radius / z : 0, drag.contact)
+  drag.snapped = snapped
+  replace([{ ...original, plot }])
+  for (const field of panel.querySelectorAll('input[type=number][data-plot]'))
+    field.value = +plot[field.dataset.plot].toPrecision(7)
+}
 function selectTool(t) {
   copySource = null
   tool = t
@@ -960,8 +1000,7 @@ surface.onpointerdown = (e) => {
   if (whiteboard && touches.down(e)) return
   if (drag) return
   surface.focus({ preventScroll: true })
-  const p = pos(e),
-    k = knob(p)
+  const p = pos(e), handle = knob(p), k = handle?.k
   const state = { p, sx: e.clientX, sy: e.clientY, id: e.pointerId, kind: e.pointerType, moved: false }
   connectionHint = null
   surface.setPointerCapture(e.pointerId)
@@ -993,7 +1032,7 @@ surface.onpointerdown = (e) => {
       drag.startLink = previewConnection(e, p)
       if (drag.startLink) drag.p = connectionHint.point
     }
-  } else if (k) {
+  } else if (k && k !== 'origin') {
     copySource = null
     const list = selected(),
       originalFrame = frame(list),
@@ -1002,6 +1041,7 @@ surface.onpointerdown = (e) => {
       ...state,
       mode: k === 'rotate' ? 'rotate' : k === 'start' || k === 'end' ? 'trim' : 'resize',
       k,
+      anchor: handle.anchor,
       list,
       related: relatedLines(b.objects, list),
       originalFrame,
@@ -1009,7 +1049,7 @@ surface.onpointerdown = (e) => {
       angle: Math.atan2(p.y - c.y, p.x - c.x),
     }
   } else {
-    const o = at(p)
+    const o = k === 'origin' ? moveFrame : at(p)
     const ctrl = e.ctrlKey || e.metaKey
     const add = e.shiftKey || ctrl
     if (o || (!e.shiftKey && insideFrame(p))) {
@@ -1029,12 +1069,17 @@ surface.onpointerdown = (e) => {
         ratio = o.type === 'image'
         panel.scrollTop = 0
       }
-      const list = selected(),
-        related = relatedLines(b.objects, list)
-      drag = {
-        ...state, mode: 'move', list, related, r: box(list),
-        targets: targetList(related), single: add || copySource === sel ? null : id,
-        clickSelection, duplicate: ctrl || copySource === sel,
+      const list = selected()
+      const contact = !add && copySource !== sel && list.length === 1 && originContact(o, p)
+      if (contact) {
+        drag = { ...state, mode: 'origin', list, contact, related: [], snap: d.snap && !e.altKey }
+      } else {
+        const related = relatedLines(b.objects, list)
+        drag = {
+          ...state, mode: 'move', list, related, r: box(list),
+          targets: targetList(related), single: add || copySource === sel ? null : id,
+          clickSelection, duplicate: ctrl || copySource === sel,
+        }
       }
     } else {
       if (!add) sel = []
@@ -1063,7 +1108,8 @@ surface.onpointermove = (e) => {
       previous?.target !== connectionHint?.target ||
       previous?.point?.site !== connectionHint?.point?.site
     ) draw()
-    surface.style.cursor = cursor(knob(p), !hover && !e.shiftKey && insideFrame(p))
+    const handle = knob(p)?.k || (!copySource && originContact(hover, p) ? 'origin' : null)
+    surface.style.cursor = cursor(handle, !hover && !e.shiftKey && insideFrame(p))
     return
   }
   if (drag.id !== e.pointerId) return
@@ -1121,11 +1167,15 @@ surface.onpointermove = (e) => {
       else dx = 0
     }
     transformSelection(list.map((o) => ({ ...o, x: o.x + dx, y: o.y + dy })))
+  } else if (mode === 'origin') {
+    updateOrigin(e)
   } else if (mode === 'trim') {
     const original = list[0]
     const delta = rotate(p, c, -original.angle).x - rotate(start, c, -original.angle).x
     replace([{ ...original, plot: trimPlot(original, k, delta) }])
   } else if (mode === 'resize') {
+    // Displaced resize squares still pull the original corner, without a jump.
+    if (drag.anchor) p = { x: drag.anchor.x + dx / z, y: drag.anchor.y + dy / z }
     const next = resize(list, k, p, e.shiftKey || (ratio && list.length === 1))
     if (list.length === 1 && lineType(list[0].type)) {
       const side = handleLink(list[0], k)
@@ -1194,6 +1244,11 @@ surface.onpointerup = (e) => {
   if (whiteboard && touches.end(e)) return
   if (!drag || drag.id !== e.pointerId) return
   drag.ink?.(e)
+  // A pen can report its final position only on release.
+  if (drag.mode === 'origin' && (drag.moved || Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) >= 2)) {
+    drag.moved = true
+    updateOrigin(e)
+  }
   const { mode, moved, o, single, clickSelection } = drag
   if (mode === 'erase') {
     b.objects = drag.erase(pos(e))
@@ -1984,7 +2039,7 @@ document.addEventListener(
 window.onblur = () => {
   space = false
   touches.reset()
-  if (drag?.ink || (whiteboard && drag?.kind === 'pen')) {
+  if (drag?.ink || drag?.mode === 'origin' || (whiteboard && drag?.kind === 'pen')) {
     rewindDrag(false)
     refresh()
   }

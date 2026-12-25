@@ -206,6 +206,74 @@ def exercise(page):
     assert alpha() == plain
     print("PASS standalone arrows and selectable O, 0 or hidden origin without curve or trim controls")
 
+    def shifted(x_min, y_min, angle=0):
+        # Keep all object and plot properties except the translated range.
+        ranges = dict(xMin=x_min, xMax=x_min + 8, yMin=y_min, yMax=y_min + 6)
+        return dict(frame, angle=angle, plot={**frame["plot"], **ranges})
+
+    # Aim a few pixels inside each target. Start each subsequent drag exactly
+    # on the snapped point, even where it coincides with a resize handle.
+    source = (360, 300)
+    for x, y in [(120, 480), (360, 480), (600, 480), (600, 300), (600, 120),
+                 (360, 120), (120, 120), (120, 300), (360, 300)]:
+        drag(*source, x + (4 if x < 600 else -4), y + (3 if y < 480 else -3))
+        doc = save()
+        obj, = doc["boards"][0]["objects"]
+        assert obj == shifted((120 - x) / 60, (y - 480) / 60), ((x, y), obj)
+        source = (x, y)
+        if source == (120, 480):
+            expect(page.locator('[data-plot="xMin"]')).to_have_value("0")
+            expect(page.locator('[data-plot="yMin"]')).to_have_value("0")
+            quadrant = alpha()
+            assert ink(quadrant, 120, 260) and ink(quadrant, 415, 480)
+            assert not ink(quadrant, 360, 300)
+            key("Control+z")
+            assert save()["boards"][0]["objects"] == [frame]
+            key("Control+y")
+            assert save() == doc
+            key("Control+z")
+            load(doc)
+            submit.click()
+            assert save() == doc and alpha() == quadrant
+            key("Control+a")
+    assert alpha() == plain
+    print("PASS all nine origin snaps, first quadrant, undo, reload and dragging back from handles")
+
+    # Grab the printed letter itself, then drag the handle without a label.
+    drag(340, 320, 120, 480)
+    assert save()["boards"][0]["objects"] == [shifted(0, 0)]
+    # The displaced blue square still resizes by exactly the pointer delta.
+    drag(103, 497, 73, 527)
+    assert save()["boards"][0]["objects"] == [dict(shifted(0, 0), x=90, w=510, h=390)]
+    key("Control+z")
+    key("Control+a")
+    act("origin:none")
+    drag(120, 480, 360, 300)
+    act("origin:O")
+    assert save()["boards"][0]["objects"] == [frame]
+    page.keyboard.down("Alt")
+    drag(360, 300, 126, 474)
+    page.keyboard.up("Alt")
+    free, = save()["boards"][0]["objects"]
+    assert abs(free["plot"]["xMin"] + .1) < 1e-9 and abs(free["plot"]["yMin"] + .1) < 1e-9
+    drag(126, 474, 360, 300)
+    assert save()["boards"][0]["objects"] == [frame]
+    print("PASS origin label drag, hidden label and Alt bypass")
+
+    # A free drag keeps the 60 pixels per unit scale in each direction.
+    drag(360, 300, 450, 240)
+    assert save()["boards"][0]["objects"] == [shifted(-5.5, -4)]
+    drag(450, 240, 360, 300)
+    page.locator("#panel summary").click()
+    change("angle", 90, "prop")
+    # At +90 degrees the local lower-left corner is the screen upper-left.
+    drag(360, 300, 183, 64)
+    assert save()["boards"][0]["objects"] == [shifted(0, 0, 90)]
+    drag(180, 60, 360, 300)
+    change("angle", 0, "prop")
+    assert save()["boards"][0]["objects"] == [frame]
+    print("PASS free origin movement and rotated origin snapping without changing the frame")
+
     act("plot:labels")
     act("axes:v-t")
     change("xLabel", "t/s")
@@ -272,6 +340,9 @@ def exercise(page):
     assert (obj["type"], obj["w"], obj["h"]) == ("fnAxes", 440, 330)
     assert (obj["stroke"], obj["sw"]) == ("#ffcf45", 7)
     assert obj["plot"]["origin"] == "O" and not obj["plot"]["labels"]
+    drag(520, 350, 304, 512)
+    quadrant, = save()["boards"][-1]["objects"]
+    assert quadrant == dict(obj, plot={**obj["plot"], "xMin": 0, "xMax": 8, "yMin": 0, "yMax": 6})
     act("more", "#dock")
     act("boardProps", "#menu")
     act("paint:stroke:#38cf91")

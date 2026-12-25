@@ -246,6 +246,29 @@ def exercise(page):
     expect(tool("pen")).to_have_attribute("aria-pressed", "true")
     print("PASS touch dot and pen release at a new position")
 
+    key("Control+t")
+    dock.locator('[data-act="more"]').tap()
+    find('#menu [data-act="tool:shapes:curves"]').tap()
+    find('#shapeLibrary [data-act="tool:fnAxes"]').tap()
+    page.touchscreen.tap(520, 350)
+    axes, = active()["objects"]
+    stroke((520, 350), (307, 508))
+    quadrant = dict(axes, plot={**axes["plot"], "xMin": 0, "xMax": 8, "yMin": 0, "yMax": 6})
+    assert active()["objects"] == [quadrant]
+    # The origin now overlaps the lower-left resize handle.
+    ink(430, 350, False)
+    touch("Start", (300, 515))
+    touch("Move", (520, 350))
+    ink(430, 350)
+    touch("Start", (520, 350), (860, 350))
+    touch("Move", (550, 370), (890, 370))
+    touch("End")
+    after = active()
+    camera(after, 1, 30, 20)
+    assert after["objects"] == [quadrant]
+    expect(find("#quickBar")).to_be_visible()
+    print("PASS touch origin snap and two-finger pan rollback with frame and selection preserved")
+
     # Start on the margin of a fixed sheet. Its initial fit reserves dock
     # space and therefore has a different origin than an explicit zoom.
     enter_editor(page)

@@ -216,6 +216,46 @@ export function positionQuickMenu(menu, anchor, bounds, stage, bottom) {
   menu.style.top = best[1] + 'px'
 }
 
+// The origin uses the exact intersection, even when it's on a resize handle.
+// Move the blue square instead. Edge handles can slide along their own edge.
+export function offsetResizeHandle(o, k, x, y, origin, z) {
+  const shift = 24 / z
+  if (k === 'n' || k === 's') return [x + Math.sign(x - origin.x || 1) * Math.min(shift, o.w / 4), y]
+  if (k === 'w' || k === 'e') return [x, y + Math.sign(y - origin.y || 1) * Math.min(shift, o.h / 4)]
+  const d = shift / Math.SQRT2
+  return [x + (x ? d : -d), y + (y ? d : -d)]
+}
+
+// All of these marks are selection UI in screen pixels, never exported ink.
+export function drawOriginHandle(ctx, o, point, z, whiteboard, active) {
+  const x = point.x * z, y = point.y * z
+  const r = whiteboard ? 8 : 6
+  ctx.save()
+  ctx.scale(1 / z, 1 / z)
+  function dot(cx, cy, radius, color, rim) {
+    ctx.beginPath()
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2)
+    ctx.fillStyle = color
+    ctx.fill()
+    if (rim) {
+      ctx.lineWidth = 1.8
+      ctx.strokeStyle = rim
+      ctx.stroke()
+    }
+  }
+  if (active?.snap) {
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+      const u = i * o.w * z / 2, v = j * o.h * z / 2
+      if (Math.hypot(u - x, v - y) > r + 4) dot(u, v, r * 0.58, '#fff', '#2064fa')
+    }
+  }
+  const color = active?.snapped ? '#00865c' : '#de8100'
+  if (active) dot(x, y, r + 7, color + '38')
+  dot(x, y, r, active?.snapped ? '#18b783' : '#ffcb4b', '#fff')
+  dot(x, y, r * 0.45, '#49340c')
+  ctx.restore()
+}
+
 export function showAngle(badge, angle, pointer, whiteboard) {
   badge.hidden = angle == null
   if (badge.hidden) return

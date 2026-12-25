@@ -1,5 +1,40 @@
 import { curveParamError, isAxesOnly } from './curves.js'
 
+const limit = 100000
+
+// Both the rendered axes and their drag handle use the clamped intersection
+// when a manually entered range places zero outside the frame.
+export function plotOrigin({ w, h, plot: { xMin, xMax, yMin, yMax } }) {
+  return {
+    x: Math.max(0, Math.min(w, (-xMin / (xMax - xMin)) * w)),
+    y: Math.max(0, Math.min(h, (yMax / (yMax - yMin)) * h)),
+  }
+}
+
+// Shift the visible intervals without changing either scale. For intervals
+// wider than one side of the allowed range, stop at the valid limit.
+export function moveOrigin(o, delta, radius, contact) {
+  const { w, h, plot } = o
+  const origin = plotOrigin(o)
+  const x = Math.max(0, Math.min(w, origin.x + delta.x))
+  const y = Math.max(0, Math.min(h, origin.y + delta.y))
+  // Test points, not entire rows or columns. Grabbing the printed O can
+  // put the pointer outside the handle, so allow either to reach the target.
+  function target(px, py) {
+    const u = Math.round(2 * px / w) / 2, v = Math.round(2 * py / h) / 2
+    if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && Math.hypot(px - u * w, py - v * h) <= radius)
+      return { u, v }
+  }
+  const snap = radius > 0 && (target(x, y) || target(contact.x + delta.x, contact.y + delta.y))
+  const spanX = plot.xMax - plot.xMin, spanY = plot.yMax - plot.yMin
+  const left = Math.max(spanX - limit, Math.min(limit, (snap ? snap.u : x / w) * spanX))
+  const top = Math.max(spanY - limit, Math.min(limit, (snap ? snap.v : y / h) * spanY))
+  return {
+    plot: { ...plot, xMin: -left, xMax: spanX - left, yMin: top - spanY, yMax: top },
+    snapped: !!snap && left === snap.u * spanX && top === snap.v * spanY,
+  }
+}
+
 export function defaultPlot(spec) {
   const [xMin, xMax, yMin, yMax] = spec.range
   const axesOnly = isAxesOnly(spec.type)
@@ -24,7 +59,7 @@ export function readPlot(spec, source) {
   if (!axesOnly) range.push('start', 'end')
   for (const key of range) {
     const v = source[key]
-    if (!Number.isFinite(v) || Math.abs(v) > 1e5) throw Error('坐标范围请设在 ±100000 以内')
+    if (!Number.isFinite(v) || Math.abs(v) > limit) throw Error('坐标范围请设在 ±100000 以内')
     plot[key] = v
   }
   const { xMin, xMax, yMin, yMax, start, end } = plot
