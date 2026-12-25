@@ -1,10 +1,15 @@
-import { curveParamError } from './curves.js'
+import { curveParamError, isAxesOnly } from './curves.js'
 
 export function defaultPlot(spec) {
   const [xMin, xMax, yMin, yMax] = spec.range
+  const axesOnly = isAxesOnly(spec.type)
+  const plot = {
+    xMin, xMax, yMin, yMax,
+    axes: axesOnly, ticks: false, numbers: false, xLabel: 'x', yLabel: 'y',
+  }
+  if (axesOnly) return { ...plot, labels: false, origin: 'O' }
   return {
-    xMin, xMax, yMin, yMax, start: xMin, end: xMax,
-    axes: false, ticks: false, numbers: false, xLabel: 'x', yLabel: 'y',
+    ...plot, start: xMin, end: xMax,
     ...Object.fromEntries(spec.coeffs.map((p) => [p.key, p.default])),
   }
 }
@@ -14,7 +19,10 @@ export function defaultPlot(spec) {
 export function readPlot(spec, source) {
   if (!source || typeof source !== 'object' || Array.isArray(source)) throw Error('缺少函数曲线设置')
   const plot = {}
-  for (const key of ['xMin', 'xMax', 'yMin', 'yMax', 'start', 'end']) {
+  const axesOnly = isAxesOnly(spec.type)
+  const range = ['xMin', 'xMax', 'yMin', 'yMax']
+  if (!axesOnly) range.push('start', 'end')
+  for (const key of range) {
     const v = source[key]
     if (!Number.isFinite(v) || Math.abs(v) > 1e5) throw Error('坐标范围请设在 ±100000 以内')
     plot[key] = v
@@ -22,7 +30,7 @@ export function readPlot(spec, source) {
   const { xMin, xMax, yMin, yMax, start, end } = plot
   if (xMax - xMin < 0.001 - 1e-11 || yMax - yMin < 0.001 - 1e-11)
     throw Error('上限应比下限至少大 0.001')
-  if (start < xMin || end > xMax || start >= end)
+  if (!axesOnly && (start < xMin || end > xMax || start >= end))
     throw Error('截断起点应小于终点，两者都要在横轴范围内')
   for (const key of ['axes', 'ticks', 'numbers']) {
     if (typeof source[key] !== 'boolean') throw Error('无效的坐标轴设置')
@@ -34,6 +42,11 @@ export function readPlot(spec, source) {
       throw Error('轴名请输入 1 至 24 个字符')
     plot[key] = text.trim()
   }
+  if (axesOnly) {
+    if (!plot.axes || typeof source.labels !== 'boolean' || !['O', '0', 'none'].includes(source.origin))
+      throw Error('无效的直角坐标系设置')
+    return { ...plot, labels: source.labels, origin: source.origin }
+  }
   for (const { key } of spec.coeffs) plot[key] = source[key]
   const problem = curveParamError(spec.type, plot)
   if (problem) throw Error(problem)
@@ -42,7 +55,7 @@ export function readPlot(spec, source) {
 
 export function changePlot(spec, current, changes) {
   const p = { ...current, ...changes }
-  if (p.xMin !== current.xMin || p.xMax !== current.xMax) {
+  if (!isAxesOnly(spec.type) && (p.xMin !== current.xMin || p.xMax !== current.xMax)) {
     // Uncut ends follow the viewport. Keep a manual cut in graph coordinates
     // while it overlaps the new range, otherwise show the entire new interval.
     p.start = current.start === current.xMin ? p.xMin : Math.max(p.start, p.xMin)

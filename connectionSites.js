@@ -1,6 +1,6 @@
 import { center, lineType, meta, rotate } from './model.js'
 import { shapePath } from './shapes.js'
-import { isCurve } from './curves.js'
+import { isPlot } from './curves.js'
 
 const ctx = document.createElement('canvas').getContext('2d')
 ctx.lineJoin = ctx.lineCap = 'round'
@@ -35,7 +35,7 @@ function localSites(o, path) {
   const { type, w, h } = o
   const cx = w / 2, cy = h / 2
   const sides = [['n', cx, 0], ['e', w, cy], ['s', cx, h], ['w', 0, cy]]
-  if (isCurve(type) || ['rect', 'roundRect', 'image', 'text', 'diamond'].includes(type)) return sides
+  if (isPlot(type) || ['rect', 'roundRect', 'image', 'text', 'diamond'].includes(type)) return sides
   if (type === 'ellipse' || type === 'ring') {
     const dx = cx * Math.SQRT1_2, dy = cy * Math.SQRT1_2
     return [
@@ -66,7 +66,7 @@ function geometry(o) {
   const key = [o.type, o.w, o.h, params].join('/')
   let item = cache.get(key)
   if (!item) {
-    const frame = o.type === 'text' || o.type === 'image' || isCurve(o.type)
+    const frame = o.type === 'text' || o.type === 'image' || isPlot(o.type)
     const path = frame ? new Path2D() : shapePath(o, false)
     if (frame) path.rect(0, 0, o.w, o.h)
     item = { path, sites: localSites(o, path) }

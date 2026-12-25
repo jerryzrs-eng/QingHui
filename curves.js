@@ -11,6 +11,13 @@ const period = [-2 * pi, 2 * pi, -2, 2]
 const curve = (type, name, keywords, formula, coeffs, range, icon) =>
   ({ type, name, keywords, category: '函数曲线', params: [], formula, coeffs, range, icon })
 
+export const axesPreset = {
+  type: 'fnAxes', name: '直角坐标系', category: '函数曲线', params: [],
+  keywords: '平面直角坐标系 坐标轴 原点 横轴 纵轴 xy 物理',
+  range: [-4, 4, -3, 3],
+  icon: 'M2 13H22M18 9L22 13L18 17M10 22V2M6 6L10 2L14 6',
+}
+
 export const curvePresets = [
   curve('fnLinear', '直线', '一次函数 正比例 斜率 截距 匀速', 'y = ax + b',
     [coeff('a', '斜率 a', 1), coeff('b', '截距 b', 0)], [-4, 4, -3, 3], 'M2 19L22 5'),
@@ -41,6 +48,8 @@ export const curvePresets = [
 
 const presets = new Map(curvePresets.map((spec) => [spec.type, spec]))
 export const isCurve = (type) => presets.has(type)
+export const isAxesOnly = (type) => type === axesPreset.type
+export const isPlot = (type) => isAxesOnly(type) || isCurve(type)
 
 export function curveParamError(type, plot) {
   const spec = presets.get(type)

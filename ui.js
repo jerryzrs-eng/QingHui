@@ -101,7 +101,7 @@ import {
 } from 'lucide'
 import { meta, round, units } from './model'
 import { iconPath, strokeOnly } from './shapes'
-import { isCurve } from './curves'
+import { isAxesOnly, isPlot } from './curves'
 import { lineOffset, snapAngle } from './angles'
 const icons = {
   Ellipsis,
@@ -317,11 +317,7 @@ const toggle = (k, n, i, v, action = 'switch') =>
   `<button role="switch" aria-checked="${v}" data-act="${action}:${k}" class="switch">${icon(i, 17)}${n}<span class="grow"></span><b></b></button>`
 
 function plotControls(o) {
-  const { formula, coeffs } = meta(o.type)
   const p = o.plot
-  // Use the short variable before an optional unit in the inspector formula.
-  const display = formula.replace(/[xy]/g, (key) =>
-    p.axes && p[key + 'Label'].match(/^[a-zA-Zα-ω](?=$|[\s/(（])/u)?.[0] || key)
   const number = (key, label, title = label, step = 0.1) =>
     `<label class="field" title="${esc(title)}"><span>${esc(label)}</span>
       <input type="number" data-plot="${key}" aria-label="${esc(title)}"
@@ -332,22 +328,33 @@ function plotControls(o) {
   const choice = (action, text, on) =>
     `<button type="button" class="expand" data-act="${action}" aria-pressed="${on}">${text}</button>`
   const preset = (v) => choice('axes:' + v, v.replace('-', '–'), p.yLabel + '-' + p.xLabel === v)
+  const names = () => row(...['y-x', 'x-t', 'y-t', 'v-t'].map(preset)) +
+    row(name('yLabel', '纵轴'), name('xLabel', '横轴'))
+  const marks = () => choice('plot:ticks', '刻度', p.ticks) + choice('plot:numbers', '数字', p.numbers)
+  const range = '<div class="plot-caption">显示范围</div>' +
+    row(number('xMin', '横', '横轴下限'), '–', number('xMax', '', '横轴上限')) +
+    row(number('yMin', '纵', '纵轴下限'), '–', number('yMax', '', '纵轴上限'))
+  if (isAxesOnly(o.type)) {
+    const origin = ['O', '0', 'none'].map((v) =>
+      choice('origin:' + v, v === 'none' ? '隐藏' : v, p.origin === v)).join('')
+    return '<section class="plot-controls">' + range + '<div class="plot-axes">' +
+      '<div class="row plot-origin" role="group" aria-label="原点"><span>原点</span>' + origin + '</div>' +
+      row(choice('plot:labels', '轴名', p.labels), marks()) + (p.labels ? names() : '') +
+      '</div></section>'
+  }
+  const { formula, coeffs } = meta(o.type)
+  // Use the short variable before an optional unit in the inspector formula.
+  const display = formula.replace(/[xy]/g, (key) =>
+    p.axes && p[key + 'Label'].match(/^[a-zA-Zα-ω](?=$|[\s/(（])/u)?.[0] || key)
   const controls =
     '<div class="plot-formula">' + esc(display).replace(/\^(\(.+?\))/, '<sup>$1</sup>').replace('logᵦ', 'log<sub>b</sub>') + '</div>' +
     '<div class="plot-pairs">' + coeffs.map(({ key, label, step }) => number(key, label, label, step)).join('') + '</div>' +
-    '<div class="plot-caption">显示范围</div>' +
-    row(number('xMin', '横', '横轴下限'), '–', number('xMax', '', '横轴上限')) +
-    row(number('yMin', '纵', '纵轴下限'), '–', number('yMax', '', '纵轴上限')) +
+    range +
     '<div class="plot-caption">' + icon('Scissors', 15) + '截断<span class="grow"></span>' +
       btn('plot:full', 'RefreshCw', '恢复完整曲线', '', '还原', 13) + '</div>' +
     row(number('start', '起点'), number('end', '终点')) +
     toggle('axes', '显示坐标轴', 'ChartSpline', p.axes, 'plot') +
-    (p.axes
-      ? '<div class="plot-axes">' +
-        row(...['y-x', 'x-t', 'y-t', 'v-t'].map(preset)) +
-        row(name('yLabel', '纵轴'), name('xLabel', '横轴')) +
-        row(choice('plot:ticks', '刻度', p.ticks), choice('plot:numbers', '数字', p.numbers)) + '</div>'
-      : '')
+    (p.axes ? '<div class="plot-axes">' + names() + row(marks()) + '</div>' : '')
   return '<section class="plot-controls">' + controls + '</section>'
 }
 export const presets = [
@@ -406,7 +413,7 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
       )
   let s = section(
     head,
-    boardColors || (single && isCurve(a.type))
+    boardColors || (single && isPlot(a.type))
       ? '<details class="wb-details"><summary>位置与大小</summary>' + geometry + '</details>'
       : geometry,
     (boardColors ? '' : btn('lock', 'LockKeyhole', '锁定')) + btn('delete', 'Trash2', '删除'),
@@ -457,7 +464,7 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
       single ? btn('edit', 'FilePenLine', '编辑文字', '', '', 16) : '',
     )
   }
-  if (single && isCurve(a.type)) s += plotControls(a)
+  if (single && isPlot(a.type)) s += plotControls(a)
   if (same && meta(a.type)?.params.length)
     s += section(
       '形状参数',

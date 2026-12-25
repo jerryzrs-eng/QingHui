@@ -1,4 +1,4 @@
-import { curvePath } from './curves.js'
+import { curvePath, isAxesOnly } from './curves.js'
 
 // A tick is an integer multiple of its step, so rounding errors never accumulate.
 function ticks(min, max, pixels, gap, visit) {
@@ -20,19 +20,25 @@ function layout(ctx, o) {
   const { w, h, plot } = o
   const cached = layouts.get(plot)
   if (cached && cached.w === w && cached.h === h && cached.sw === o.sw) return cached
+  const standalone = isAxesOnly(o.type)
   const { xMin, xMax, yMin, yMax, xLabel, yLabel, numbers } = plot
   const lines = new Path2D(), heads = new Path2D(), labels = []
+  const marks = standalone && plot.ticks ? new Path2D() : lines
   const size = Math.min(24, Math.max(12, Math.min(w / 22, h / 12)), w / 6, h / 5)
-  const tip = size * 0.72, wing = tip * 0.38, mark = size * 0.32
+  const pad = standalone ? o.sw / 2 : 0
+  const tip = standalone ? Math.min(w / 4, h / 4, Math.max(size * 0.85, 2.5 * o.sw)) : size * 0.72
+  const wing = tip * 0.38, mark = size * 0.32 + pad
+  const inset = standalone ? tip * 0.9 : tip / 2
   // When zero is outside the window, use the nearest edge as a ruler.
   const x = Math.max(0, Math.min(w, (-xMin / (xMax - xMin)) * w))
   const y = Math.max(0, Math.min(h, (yMax / (yMax - yMin)) * h))
-  const side = x < 1.8 * size ? 1 : -1
-  const below = h - y < 1.5 * size ? -1 : 1
-  lines.moveTo(0, y)
-  lines.lineTo(w - tip / 2, y)
-  lines.moveTo(x, h)
-  lines.lineTo(x, tip / 2)
+  const side = x < 1.8 * size + pad ? 1 : -1
+  const below = h - y < 1.5 * size + pad ? -1 : 1
+  // Start at each arrowhead so dashed axes don't leave the tip detached.
+  lines.moveTo(w - inset, y)
+  lines.lineTo(0, y)
+  lines.moveTo(x, inset)
+  lines.lineTo(x, h)
   heads.moveTo(w, y)
   heads.lineTo(w - tip, y - wing)
   heads.lineTo(w - tip, y + wing)
@@ -43,21 +49,23 @@ function layout(ctx, o) {
   heads.closePath()
 
   const font = `${size}px "Segoe UI", "Microsoft YaHei", sans-serif`
-  const path = curvePath(o)
+  const path = standalone ? null : curvePath(o)
   function label(text, cx, cy, align = 0, titleWidth, force = false) {
     if (!text || size < 6) return
-    ctx.font = titleWidth && /^[a-zA-Zα-ω]$/.test(text) ? `italic bold ${size * 1.2}px Cambria, serif` : font
+    ctx.font = titleWidth && /^[a-zA-Zα-ω]$/.test(text) ? `italic bold ${size * 1.2}px Cambria, serif`
+      : text === 'O' ? `italic ${size * 1.2}px Cambria, serif` : font
     const width = Math.min(ctx.measureText(text).width, titleWidth ?? w * 0.6)
     const left = cx + ((align - 1) * width) / 2, top = cy - size * 0.6
     const right = left + width, bottom = cy + size * 0.6
     if (left < 0 || right > w || top < 0 || bottom > h || width < 0) return
-    if ((left < x + 2 && right > x - 2) || (top < y + 2 && bottom > y - 2)) return
+    const gap = standalone ? pad + 1 : 2
+    if ((left < x + gap && right > x - gap) || (top < y + gap && bottom > y - gap)) return
     const overlaps = (r) =>
       left < r.right + 3 && right > r.left - 3 && top < r.bottom + 2 && bottom > r.top - 2
     if (labels.some(overlaps)) return
     // Prefer the other side of the axis to printing a digit across a stroke.
     // Probe in local units so the same label positions survive zoom and export.
-    if (!force && [0.18, 0.5, 0.82].some((f) => ctx.isPointInStroke(path, left + width * f, cy))) return
+    if (path && !force && [0.18, 0.5, 0.82].some((f) => ctx.isPointInStroke(path, left + width * f, cy))) return
     labels.push({ text, font: ctx.font, left, right, top, bottom })
     return true
   }
@@ -68,60 +76,75 @@ function layout(ctx, o) {
   ctx.letterSpacing = '0px'
   ctx.fontKerning = 'normal'
   // Reserve room for both names and the origin before filling in tick values.
-  if (numbers && xMin <= 0 && xMax >= 0 && yMin <= 0 && yMax >= 0) {
-    const zero = (d, v, force) => label('0', x + d * size * 0.45, y + v * size * 0.9, d, undefined, force)
+  const origin = standalone ? plot.origin : numbers ? '0' : 'none'
+  if (origin !== 'none' && xMin <= 0 && xMax >= 0 && yMin <= 0 && yMax >= 0) {
+    const zero = (d, v, force) =>
+      label(origin, x + d * (size * 0.45 + pad), y + v * (size * 0.9 + pad), d, undefined, force)
     zero(side, below) || zero(-side, below) || zero(side, -below) || zero(-side, -below) || zero(side, below, true)
   }
-  const dir = x < w / 2 ? 1 : -1
-  const titleY = y < size * 1.7 ? y + size * 2.7 : size * 0.8
-  const yName = (d, force) => label(yLabel, x + d * size * 0.6, titleY, d, (d > 0 ? w - x : x) - size, force)
-  yName(dir) || yName(-dir) || yName(dir, true)
-  const titleX = y < size * 3.4 ? y + size : y - size
-  const room = x < w / 2 ? w - x - 2.1 * size : w
-  const xName = (pos, force) => label(xLabel, w - size * 0.4, pos, -1, room, force)
-  if (!xName(titleX) && !xName(2 * y - titleX) && !xName(titleX, true))
-    label(xLabel, x - size * 1.6, titleX, -1, x - size * 2, true)
+  if (!standalone || plot.labels) {
+    const dir = x < w / 2 ? 1 : -1
+    const titleY = y < size * 1.7 + pad ? y + size * 2.7 + pad : size * 0.8
+    const yName = (d, force) =>
+      label(yLabel, x + d * (size * 0.6 + pad), titleY, d, (d > 0 ? w - x : x) - size - pad, force)
+    yName(dir) || yName(-dir) || yName(dir, true)
+    const titleX = y < size * 3.4 + pad ? y + size + pad : y - size - pad
+    const room = x < w / 2 ? w - x - 2.1 * size - pad : w
+    const xName = (pos, force) => label(xLabel, w - size * 0.4, pos, -1, room, force)
+    if (!xName(titleX) && !xName(2 * y - titleX) && !xName(titleX, true))
+      label(xLabel, x - size * 1.6 - pad, titleX, -1, x - size * 2 - pad, true)
+  }
 
   if (plot.ticks || numbers) {
     ticks(xMin, xMax, w, size * (numbers ? 2.5 : 1.4), (u, text) => {
-      if (u < 1 || u > w - tip || Math.abs(u - x) < 2) return
+      if (u < 1 || u > w - tip || Math.abs(u - x) < 2 + pad) return
       if (plot.ticks) {
-        lines.moveTo(u, y)
-        lines.lineTo(u, y + (y < mark ? mark : -mark))
+        marks.moveTo(u, y)
+        marks.lineTo(u, y + (y < mark ? mark : -mark))
       }
-      if (numbers && !label(text, u, y + below * size * 0.9)) label(text, u, y - below * size * 0.9)
+      const offset = below * (size * 0.9 + pad)
+      if (numbers && !label(text, u, y + offset)) label(text, u, y - offset)
     })
     ticks(yMin, yMax, h, size * (numbers ? 1.8 : 1.4), (u, text) => {
       const v = h - u
-      if (v < tip || v > h - 1 || Math.abs(v - y) < 2) return
+      if (v < tip || v > h - 1 || Math.abs(v - y) < 2 + pad) return
       if (plot.ticks) {
-        lines.moveTo(x, v)
-        lines.lineTo(x + (w - x < mark ? -mark : mark), v)
+        marks.moveTo(x, v)
+        marks.lineTo(x + (w - x < mark ? -mark : mark), v)
       }
-      if (numbers && !label(text, x + side * size * 0.68, v, side))
-        label(text, x - side * size * 0.68, v, -side)
+      const offset = side * (size * 0.68 + pad)
+      if (numbers && !label(text, x + offset, v, side)) label(text, x - offset, v, -side)
     })
   }
   ctx.restore()
-  const result = { w, h, sw: o.sw, lines, heads, labels }
+  const result = { w, h, sw: o.sw, lines, marks, heads, labels }
   layouts.set(plot, result)
   return result
 }
 
-export function drawAxes(ctx, o) {
+export function drawAxes(ctx, o, dash = []) {
   if (!o.plot.axes) return
-  const { lines, heads, labels } = layout(ctx, o)
+  const { lines, marks, heads, labels } = layout(ctx, o)
+  const standalone = isAxesOnly(o.type)
   ctx.save()
-  const frame = new Path2D()
-  frame.rect(0, 0, o.w, o.h)
-  ctx.clip(frame)
+  if (!standalone) {
+    const frame = new Path2D()
+    frame.rect(0, 0, o.w, o.h)
+    ctx.clip(frame)
+  }
   ctx.strokeStyle = ctx.fillStyle = o.stroke
-  ctx.lineWidth = Math.max(1, Math.min(2, o.sw * 0.45))
-  ctx.setLineDash([])
+  ctx.lineWidth = standalone ? o.sw : Math.max(1, Math.min(2, o.sw * 0.45))
+  ctx.setLineDash(dash)
+  if (dash.length) ctx.lineCap = 'round'
   const alpha = ctx.globalAlpha
-  ctx.globalAlpha = alpha * 0.75
+  if (!standalone) ctx.globalAlpha = alpha * 0.75
   ctx.stroke(lines)
   ctx.fill(heads)
+  if (marks !== lines) {
+    ctx.setLineDash([])
+    ctx.lineWidth = Math.min(o.sw, 2)
+    ctx.stroke(marks)
+  }
   ctx.globalAlpha = alpha
   ctx.letterSpacing = '0px'
   ctx.fontKerning = 'normal'
@@ -136,9 +159,10 @@ export function drawAxes(ctx, o) {
 
 export function hitAxes(ctx, o, x, y) {
   if (!o.plot.axes) return false
-  const { lines, heads, labels } = layout(ctx, o)
+  const { lines, marks, heads, labels } = layout(ctx, o)
   return (
     ctx.isPointInStroke(lines, x, y) ||
+    (marks !== lines && ctx.isPointInStroke(marks, x, y)) ||
     ctx.isPointInPath(heads, x, y) ||
     labels.some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom)
   )

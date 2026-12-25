@@ -902,6 +902,11 @@ dialog {
 .plot-controls .field span:empty { margin: 0 }
 .plot-controls .switch { margin-top: 8px }
 .plot-axes .row { margin-top: 6px }
+.plot-controls > .plot-caption:first-child { margin-top: 0 }
+.plot-axes .plot-origin { margin: 14px 0 8px; color: var(--sub) }
+.plot-origin span { margin-right: 6px }
+.plot-origin [data-act="origin:O"] { font: italic 19px Cambria, serif }
+.plot-origin [data-act="origin:0"] { font: 16px 'Segoe UI', sans-serif }
 .plot-axes button {
   background: var(--soft);
   min-height: 34px;

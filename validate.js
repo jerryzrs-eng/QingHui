@@ -1,5 +1,5 @@
 import { catalog, lineType } from './shapes.js'
-import { isCurve } from './curves.js'
+import { isPlot } from './curves.js'
 import { readPlot } from './plot.js'
 
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i
@@ -104,7 +104,7 @@ function readObject(o, assets) {
       const [x, y] = list(point, 2, 2)
       return [number(x, 0, 1), number(y, 0, 1)]
     })
-  } else if (isCurve(o.type)) {
+  } else if (isPlot(o.type)) {
     check(obj.fill === 'none' && obj.stroke !== 'none' && obj.sw > 0, '无效的函数线条设置')
     obj.plot = readPlot(catalog.get(o.type), o.plot)
   } else {

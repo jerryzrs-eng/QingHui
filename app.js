@@ -32,7 +32,7 @@ import { findConnection } from './connectionSites'
 import { handleLink, setEnds, syncConnections, relatedLines, detachStandalone } from './connections'
 import { shapeLibrary, rememberShape } from './library'
 import { strokeOnly } from './shapes'
-import { isCurve, curveVisible } from './curves'
+import { isAxesOnly, isCurve, isPlot, curveVisible } from './curves'
 import { changePlot, trimPlot } from './plot'
 import { exportImage, validateSize } from './export'
 import { validate } from './validate'
@@ -977,7 +977,7 @@ surface.onpointerdown = (e) => {
     if (!page.infinite && (p.x < 0 || p.y < 0 || p.x > page.w || p.y > page.h)) return
     const o = make(tool, p.x, p.y, 0.01, 0.01)
     if (tool === 'text') applyTextStyle(o, page.bg)
-    if (isCurve(tool) && darkPaper(page.bg)) o.stroke = '#80c3ff'
+    if (isPlot(tool) && darkPaper(page.bg)) o.stroke = '#80c3ff'
     const shape = meta(tool)
     if (shape) Object.assign(o, shapeStyles.get(shape.category))
     drag = { ...state, mode: 'create', o, base: nearby }
@@ -1181,6 +1181,7 @@ surface.onpointerleave = () => {
   }
 }
 function defaultSize(type) {
+  if (isAxesOnly(type)) return [440, 330]
   if (isCurve(type)) return [440, 300]
   if (type === 'text') return [330, 58]
   if (type === 'line' || type === 'arrow') return [210, 0.01]
@@ -1768,7 +1769,7 @@ function setProp(key, value, live = false) {
   } else commit()
 }
 function checkCurve(o) {
-  if (!curveVisible(o.type, o.plot)) toast('当前范围内没有曲线，请调整显示范围或截断值')
+  if (isCurve(o.type) && !curveVisible(o.type, o.plot)) toast('当前范围内没有曲线，请调整显示范围或截断值')
 }
 function updatePlot(o, changes) {
   try {
@@ -2012,6 +2013,8 @@ function act(action, el) {
     case 'plot':
       if (arg === 'full') return updatePlot(a, { start: a.plot.xMin, end: a.plot.xMax })
       return updatePlot(a, { [arg]: !a.plot[arg] })
+    case 'origin':
+      return updatePlot(a, { origin: arg })
     case 'axes': {
       const [yLabel, xLabel] = arg.split('-')
       return updatePlot(a, { xLabel, yLabel })

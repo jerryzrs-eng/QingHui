@@ -272,8 +272,8 @@ body.whiteboard {
   grid-template-rows: 64px minmax(0, 1fr);
 }
 .whiteboard #shapeLibrary.curve-shortcut {
-  width: min(562px, 100vw - 36px);
-  height: min(388px, calc(100dvh - var(--dock-base) - 30px));
+  width: min(636px, 100vw - 36px);
+  height: min(364px, calc(100dvh - var(--dock-base) - 30px));
 }
 .whiteboard .library-head label { height: 44px; font-size: 15px }
 .whiteboard .shape-results { --title-height: 47px }

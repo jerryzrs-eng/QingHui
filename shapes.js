@@ -1,5 +1,5 @@
 import { categories, presets, presetIcon, presetPaths } from './shapePresets.js'
-import { curvePresets, curvePath, isCurve } from './curves.js'
+import { axesPreset, curvePresets, curvePath, isAxesOnly, isCurve, isPlot } from './curves.js'
 import { drawAxes, hitAxes } from './curveAxes.js'
 
 // Dimensions and corner radii are canvas pixels. Ratios are percentages of
@@ -78,12 +78,12 @@ for (const spec of originals) {
   if ('ellipse triangle diamond polygon star heart ring cylinder plus cross arc'.split(' ').includes(spec.type))
     spec.aspect = 1
 }
-const all = originals.concat(presets, curvePresets)
+const all = originals.concat(presets, axesPreset, curvePresets)
 export const shapes = categories.flatMap((name) => all.filter((s) => s.category === name))
 
 export const catalog = new Map(shapes.map((s) => [s.type, s]))
 export const lineType = (type) => catalog.get(type)?.category === '线条与连接符'
-export const strokeOnly = (type) => type === 'pen' || lineType(type) || isCurve(type)
+export const strokeOnly = (type) => type === 'pen' || lineType(type) || isPlot(type)
 const tau = Math.PI * 2
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n))
 
@@ -358,6 +358,7 @@ export function shapePath(o, includeDetails = true) {
 
 // Avoid the implicit closing edge of an open connector when hit testing.
 export function hitShape(ctx, o, x, y) {
+  if (isAxesOnly(o.type)) return hitAxes(ctx, o, x, y)
   if (isCurve(o.type) && hitAxes(ctx, o, x, y)) return true
   const { path, head, lines } = geometry(o)
   return !!(
@@ -368,7 +369,13 @@ export function hitShape(ctx, o, x, y) {
   )
 }
 
+function dashPattern(o) {
+  const unit = Math.max(1, o.sw ?? 1)
+  return o.dash === 'dash' ? [4 * unit, 2.8 * unit] : o.dash === 'dot' ? [0, 2.8 * unit] : []
+}
+
 export function drawShape(ctx, o) {
+  if (isAxesOnly(o.type)) return drawAxes(ctx, o, dashPattern(o))
   const { path, head, lines } = geometry(o)
   ctx.save()
   if (isCurve(o.type)) drawAxes(ctx, o)
@@ -382,8 +389,7 @@ export function drawShape(ctx, o) {
     ctx.lineWidth = sw
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
-    const unit = Math.max(1, sw)
-    ctx.setLineDash(o.dash === 'dash' ? [4 * unit, 2.8 * unit] : o.dash === 'dot' ? [0, 2.8 * unit] : [])
+    ctx.setLineDash(dashPattern(o))
     ctx.stroke(path)
     if (lines) ctx.stroke(lines)
     if (head) {

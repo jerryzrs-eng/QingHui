@@ -164,6 +164,91 @@ def exercise(page):
     assert not reciprocal.crop((356, 120, 364, 480)).getbbox(), "Branches joined across x = 0"
     print("PASS separate reciprocal branches at the asymptote")
 
+    key("Control+a")
+    key("Delete")
+    insert("fnAxes")
+    frame, = save()["boards"][0]["objects"]
+    assert (frame["type"], frame["fill"], frame["sw"]) == ("fnAxes", "none", 3)
+    plot = frame["plot"]
+    assert plot["axes"] and plot["origin"] == "O"
+    assert not any(plot[k] for k in ("labels", "ticks", "numbers"))
+    assert "start" not in plot and "end" not in plot
+    expect(page.locator('#panel .plot-formula, #panel [data-plot="start"], #panel [data-plot="end"]')).to_have_count(0)
+    expect(page.locator('#quickBar [data-act="quick:fill"]')).to_have_count(0)
+
+    # On the 480 × 360 frame the axes meet at (360, 300). The only ink off
+    # the two straight lines should be the positive arrowheads and the O.
+    plain = alpha()
+    for point in ((130, 300), (590, 300), (360, 130), (360, 470)):
+        assert ink(plain, *point)
+    assert plain.crop((580, 287, 597, 297)).getbbox()
+    assert plain.crop((363, 122, 373, 140)).getbbox()
+    origin = (310, 303, 357, 350)
+    assert plain.crop(origin).getbbox()
+    extra = plain.copy()
+    for area in ((117, 297, 603, 303), (357, 117, 363, 483),
+                 (570, 285, 603, 315), (345, 117, 375, 150), origin):
+        extra.paste(0, area)
+    assert not extra.getbbox(), "Unexpected curve, names, ticks or numbers"
+    act("origin:none")
+    assert not alpha().crop(origin).getbbox()
+    act("origin:0")
+    assert alpha().crop(origin).getbbox()
+    assert save()["boards"][0]["objects"][0]["plot"]["origin"] == "0"
+    act("origin:O")
+    assert alpha() == plain
+    # With the horizontal range strictly positive the left edge is a ruler,
+    # not the origin. Changing the range back should restore the original O.
+    change("xMin", 1)
+    positive = alpha()
+    assert ink(positive, 120, 210) and not positive.crop((123, 304, 175, 355)).getbbox()
+    change("xMin", -4)
+    assert alpha() == plain
+    print("PASS standalone arrows and selectable O, 0 or hidden origin without curve or trim controls")
+
+    act("plot:labels")
+    act("axes:v-t")
+    change("xLabel", "t/s")
+    change("yLabel", "v/(m/s)")
+    named = alpha()
+    assert named.crop((480, 240, 600, 296)).getbbox()
+    assert named.crop((220, 120, 345, 175)).getbbox()
+    act("plot:labels")
+    assert alpha() == plain
+    act("plot:labels")
+    act("plot:ticks")
+    marked = alpha()
+    assert marked.crop((145, 280, 300, 297)).getbbox()
+    assert not marked.crop((145, 305, 300, 345)).getbbox()
+    act("plot:numbers")
+    assert alpha().crop((145, 305, 300, 345)).getbbox()
+    change("xMin", -2)
+    change("yMax", 6)
+    change("sw", 7, "prop")
+    axes = alpha()
+    assert ink(axes, 280, 215) and ink(axes, 447, 360)
+    assert all(axes.getpixel((447, y)) for y in range(357, 363))
+    doc = save()
+    plot = doc["boards"][0]["objects"][0]["plot"]
+    assert all(plot[k] for k in ("labels", "ticks", "numbers"))
+    assert (plot["xLabel"], plot["yLabel"]) == ("t/s", "v/(m/s)")
+    invalid = deepcopy(doc)
+    invalid["boards"][0]["objects"][0]["plot"]["origin"] = "wrong"
+    load(invalid)
+    expect(page.locator("#toast")).to_contain_text("无法打开")
+    expect(submit).to_be_hidden()
+    assert save() == doc
+    key("Control+a")
+    key("Delete")
+    load(doc)
+    submit.click()
+    assert save() == doc and alpha() == axes
+    # Reopened objects are unselected. Start the drag on the horizontal axis.
+    drag(447, 360, 487, 320)
+    moved, = save()["boards"][0]["objects"]
+    assert (moved["x"], moved["y"]) == (160, 80) and moved["plot"] == plot
+    print("PASS standalone range, custom axis names, ticks, numbers, width, save, reopen and axis drag")
+
     act("whiteboard", "header")
     act("add", "#dock")
     insert("fnHyperbola", board=True)
@@ -177,6 +262,24 @@ def exercise(page):
     assert (obj["type"], obj["stroke"], obj["sw"]) == ("fnHyperbola", "#ffcf45", 7)
     assert obj["plot"]["axes"] and obj["plot"]["yLabel"] == "v"
     print("PASS whiteboard curve insertion, axis preset, stroke color and width")
+
+    act("add", "#dock")
+    act("more", "#dock")
+    act("tool:shapes:curves", "#menu")
+    act("tool:fnAxes", "#shapeLibrary")
+    page.mouse.click(520, 350)
+    obj, = save()["boards"][-1]["objects"]
+    assert (obj["type"], obj["w"], obj["h"]) == ("fnAxes", 440, 330)
+    assert (obj["stroke"], obj["sw"]) == ("#ffcf45", 7)
+    assert obj["plot"]["origin"] == "O" and not obj["plot"]["labels"]
+    act("more", "#dock")
+    act("boardProps", "#menu")
+    act("paint:stroke:#38cf91")
+    act("lineSize:4")
+    act("plot:ticks")
+    obj, = save()["boards"][-1]["objects"]
+    assert (obj["stroke"], obj["sw"]) == ("#38cf91", 4) and obj["plot"]["ticks"]
+    print("PASS whiteboard standalone axes, default dimensions, curve group style and inspector")
 
 
 if __name__ == "__main__":
