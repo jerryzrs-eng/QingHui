@@ -13,6 +13,25 @@ function loadRecent() {
   return []
 }
 let recent = loadRecent()
+const positions = new Map()
+
+function loadPosition(key) {
+  if (positions.has(key)) return positions.get(key)
+  try {
+    return JSON.parse(localStorage.getItem(key))
+  } catch {
+    return null
+  }
+}
+
+function savePosition(key, value) {
+  positions.set(key, value)
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // The in-memory copy still works if browser storage is unavailable.
+  }
+}
 
 // Called after a shape is placed, never on picking a tool or loading a project.
 export function rememberShape(type) {
@@ -50,6 +69,7 @@ export function shapeLibrary() {
   const root = document.createElement('div')
   root.id = 'shapeLibrary'
   const whiteboard = document.body.classList.contains('whiteboard')
+  const positionKey = 'qinghui.shapeLibrary.' + (whiteboard ? 'whiteboard' : 'editor')
   const categories = ['全部', ...(recent.length ? ['最近'] : []), ...groups.keys()]
   root.innerHTML = `
     <div class="library-head">
@@ -65,21 +85,27 @@ export function shapeLibrary() {
   const search = root.querySelector('input')
   const counter = root.querySelector('[role=status]')
   const results = root.querySelector('.shape-results')
-  const tabs = root.querySelectorAll('.shape-categories button')
+  const rail = root.querySelector('.shape-categories')
+  const tabs = rail.querySelectorAll('button')
+  let active, headings, firstTile, jumpTop, frame, filtered = false
   function highlight(index) {
-    if (tabs[index].getAttribute('aria-pressed') === 'true') return
+    if (active === index) return
+    active = index
     tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === index)))
     if (root.isConnected) tabs[index].scrollIntoView({ block: 'nearest' })
   }
-  let headings, firstTile, jumpTop, frame
   function stopJump() {
     if (frame != null) cancelAnimationFrame(frame)
     frame = null
   }
-  root.dispose = stopJump
+  function position(y) {
+    results.scrollTop = y
+    // Read back the browser's actual offset after pixel rounding.
+    jumpTop = results.scrollTop
+  }
   results.addEventListener('wheel', stopJump, { passive: true })
   results.addEventListener('pointerdown', stopJump)
-  results.onscroll = () => {
+  function followScroll() {
     const { scrollTop, clientHeight, scrollHeight } = results
     // Ignore our own frames, including the last one. Several short sections
     // can share the same bottom offset but have different selected labels.
@@ -94,6 +120,45 @@ export function shapeLibrary() {
     }
     highlight(categories.indexOf(headings[i].textContent))
   }
+  results.onscroll = followScroll
+
+  // Recent shapes can gain a row after the menu closes. Anchor the position
+  // to a heading or the first visible tile, not the whole list's pixel offset.
+  function remember() {
+    if (filtered || root.classList.contains('curve-shortcut')) return
+    if (frame == null) followScroll()
+    const category = categories[active]
+    const saved = { category, rail: rail.scrollTop, offset: 8 }
+    const heading = headings[active - 1]
+    if (heading && frame == null) {
+      const top = results.getBoundingClientRect().top
+      let anchor = heading
+      if (category !== '最近' && heading.getBoundingClientRect().bottom < top) {
+        const tiles = heading.nextElementSibling.children
+        anchor = Array.from(tiles).find((tile) => tile.getBoundingClientRect().bottom > top) || heading
+      }
+      saved.item = anchor.dataset.act
+      saved.offset = anchor.getBoundingClientRect().top - top
+    }
+    savePosition(positionKey, saved)
+  }
+  root.dispose = () => {
+    remember()
+    stopJump()
+  }
+  root.restorePosition = () => {
+    const saved = loadPosition(positionKey)
+    const index = categories.indexOf(saved?.category)
+    if (index < 0 || !Number.isFinite(saved.offset) || !Number.isFinite(saved.rail)) return
+    rail.scrollTop = saved.rail
+    highlight(index)
+    if (!index) return
+    const heading = headings[index - 1]
+    const tile = saved.item && Array.from(heading.nextElementSibling.children).find((el) => el.dataset.act === saved.item)
+    const anchor = tile || heading
+    const offset = saved.item && !tile ? 8 : saved.offset
+    position(results.scrollTop + anchor.getBoundingClientRect().top - results.getBoundingClientRect().top - offset)
+  }
   function section(category, matches) {
     const curves = category === '函数曲线'
     const action = category === '最近' ? 'recent:' : 'tool:'
@@ -106,6 +171,7 @@ export function shapeLibrary() {
   }
   function renderResults() {
     const query = search.value.trim().toLowerCase()
+    filtered = !!query
     let count = 0
     let html = ''
     if (!query && recent.length) {
@@ -128,6 +194,8 @@ export function shapeLibrary() {
     firstTile = results.querySelector('button')
   }
   function show() {
+    // Searches are temporary. Preserve where browsing left off before filtering.
+    if (search.value.trim() && !filtered) remember()
     stopJump()
     renderResults()
     jumpTop = null
@@ -149,11 +217,6 @@ export function shapeLibrary() {
       : 0
     const target = Math.max(0, Math.min(top, results.scrollHeight - results.clientHeight))
     const distance = target - from
-    function position(y) {
-      results.scrollTop = y
-      // Read back the browser's actual offset after pixel rounding.
-      jumpTop = results.scrollTop
-    }
     if (!animate || Math.abs(distance) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches)
       return position(target)
 

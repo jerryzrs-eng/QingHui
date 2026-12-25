@@ -2194,6 +2194,7 @@ function act(action, el) {
         if (curves) gallery.classList.add('curve-shortcut')
         popup(gallery, anchor)
         if (curves) gallery.goToCategory('函数曲线')
+        else gallery.restorePosition()
         if (!whiteboard) $('#shapeSearch').focus({ preventScroll: true })
         return
       }

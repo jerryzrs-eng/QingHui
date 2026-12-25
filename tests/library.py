@@ -138,6 +138,71 @@ def picker(page):
     return types
 
 
+def remember_position(page):
+    page.set_default_timeout(6000)
+    page.route(URL, lambda route: route.fulfill(path=INDEX, content_type="text/html"))
+    page.goto(URL)
+    find, key = page.locator, page.keyboard.press
+    open_board = find('#dock [data-act="tool:shapes"]').tap
+    open_editor = find('nav [data-act="tool:shapes"]').click
+    rail, results = find(".shape-categories"), find(".shape-results")
+    active = rail.locator('[aria-pressed="true"]')
+    tiles = results.locator("h4", has_text="流程图").locator("+ .shapegrid button")
+
+    def top_of_tile():
+        return tiles.nth(6).bounding_box()["y"] - results.bounding_box()["y"]
+
+    open_board()
+    rail.get_by_text("流程图", exact=True).tap()
+    results.evaluate("el => el.scrollTop += 132")
+    expect(active).to_have_text("流程图")
+    start = top_of_tile()
+    # Recent appears after the first placement, then grows to a second row.
+    for i in range(7):
+        # Tap the visible part directly. A locator tap auto-scrolls a clipped
+        # tile into full view, changing the offset before the picker closes.
+        box = tiles.nth(6 + i).bounding_box()
+        page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        page.touchscreen.tap(160 + 60 * i, 180)
+        open_board()
+        expect(results.locator('[data-act^="recent:"]')).to_have_count(i + 1)
+        expect(active).to_have_text("流程图")
+        assert abs(top_of_tile() - start) <= 1
+    print("PASS repeated insertion keeps the same row in place as Recent grows")
+
+    before = results.evaluate("el => el.scrollTop")
+    find("#shapeSearch").fill("圆角矩形")
+    key("Escape")
+    find('#dock [data-act="more"]').tap()
+    find('#menu [data-act="tool:shapes:curves"]').tap()
+    expect(active).to_have_text("函数曲线")
+    key("Escape")
+    open_board()
+    expect(find("#shapeSearch")).to_have_value("")
+    expect(results).to_have_js_property("scrollTop", before)
+    expect(active).to_have_text("流程图")
+    key("Escape")
+    key("F11")
+    open_editor()
+    expect(active).to_have_text("全部")
+    rail.get_by_text("动作按钮", exact=True).click()
+    editor_top = results.evaluate("el => el.scrollTop")
+    find("#surface").click(position={"x": 600, "y": 260})
+    open_editor()
+    expect(results).to_have_js_property("scrollTop", editor_top)
+    expect(active).to_have_text("动作按钮")
+    page.reload()
+    open_board()
+    expect(active).to_have_text("流程图")
+    expect(results).to_have_js_property("scrollTop", before)
+    rail.get_by_text("全部", exact=True).tap()
+    key("Escape")
+    open_board()
+    expect(active).to_have_text("全部")
+    expect(results).to_have_js_property("scrollTop", 0)
+    print("PASS independent layouts, temporary search, curve shortcut, reload and return to All")
+
+
 def exercise(page):
     page.set_default_timeout(15000)
     page.route(URL, lambda route: route.fulfill(path=INDEX, content_type="text/html"))
@@ -217,4 +282,9 @@ if __name__ == "__main__":
         errors = []
         page.on("pageerror", lambda error: errors.append(error.stack))
         exercise(page)
+        page.close()
+        page = browser.new_page(viewport={"width": 920, "height": 620}, has_touch=True,
+                                reduced_motion="reduce")
+        page.on("pageerror", lambda error: errors.append(error.stack))
+        remember_position(page)
         assert not errors, errors
