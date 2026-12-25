@@ -918,6 +918,92 @@ dialog {
   box-shadow: inset 0 0 0 1px var(--blue);
 }
 .whiteboard .plot-controls button { min-height: 38px }
+.graph-picker {
+  width: min(368px, 100vw - 36px);
+}
+.graph-picker h3 {
+  padding: 0 9px;
+  margin: 6px 0 9px;
+}
+.graph-picker > div {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  gap: 4px;
+}
+.graph-picker button {
+  flex-direction: column;
+  gap: 5px;
+  height: 70px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+.graph-picker svg { color: var(--blue) }
+.whiteboard .graph-picker { width: min(416px, 100vw - 36px) }
+.whiteboard .graph-picker button { height: 78px; font-size: 14px }
+.whiteboard .graph-picker svg { width: 30px; height: 30px }
+@media (max-width: 400px) {
+  .graph-picker > div { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+}
+.graph-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.graph-head button { flex: 1; padding: 0 5px }
+.graph-head [data-act="graph:add"] { color: var(--blue); border: 1px solid var(--border) }
+.graph-rows {
+  position: relative;
+  margin-top: 7px;
+  max-height: 142px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+.graph-rows button {
+  width: 100%;
+  justify-content: flex-start;
+  height: 34px;
+  font-size: 13px;
+}
+.graph-rows b { font-weight: 600; font-variant-numeric: tabular-nums }
+.graph-rows small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-left: auto;
+  color: var(--sub);
+  font-size: 12px;
+  white-space: pre;
+}
+.graph-line {
+  width: 25px;
+  flex: none;
+  border-radius: 1px;
+  filter: drop-shadow(0 0 1px #77849399);
+}
+.graph-list [aria-pressed=true] { color: var(--blue); background: var(--light) }
+.graph-current { margin: 14px 0 6px; height: auto }
+.whiteboard .graph-rows { max-height: 166px }
+.whiteboard .graph-list button { height: 42px; font-size: 14px }
+.whiteboard .graph-rows small { font-size: 13px }
+.graph-current [data-act="graph:remove"], #quickBar [data-act="graph:remove"] { color: #d53745 }
+.whiteboard .graph-current [data-act="graph:remove"],
+.whiteboard #quickBar [data-act="graph:remove"] { color: #ff9298 }
+#quickBar .graph-add { position: relative; color: var(--blue) }
+#quickBar .graph-add svg:last-child {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+#quickBar .graph-target { gap: 2px; font-size: 12px; font-weight: 600 }
+.whiteboard #quickBar .graph-target { font-size: 14px }
+.whiteboard aside.open.graph-left { left: 10px }
+.whiteboard aside.open.graph-right { left: auto; right: 10px }
 dialog {
   padding: 20px 24px 23px;
   width: 374px;

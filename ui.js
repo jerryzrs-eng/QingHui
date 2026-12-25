@@ -101,8 +101,8 @@ import {
 } from 'lucide'
 import { meta, round, units } from './model'
 import { iconPath, strokeOnly } from './shapes'
-import { isAxesOnly, isPlot } from './curves'
-import { plotNumber } from './plot'
+import { curvePresets, isAxesOnly, isPlot } from './curves'
+import { graphCurve, plotNumber } from './plot'
 import { lineOffset, snapAngle } from './angles'
 const icons = {
   Ellipsis,
@@ -317,8 +317,36 @@ const colorPresets = (k) =>
 const toggle = (k, n, i, v, action = 'switch') =>
   `<button role="switch" aria-checked="${v}" data-act="${action}:${k}" class="switch">${icon(i, 17)}${n}<span class="grow"></span><b></b></button>`
 
-function plotControls(o) {
-  const p = o.plot
+export function graphPicker() {
+  return '<div class="graph-picker"><h3>添加曲线</h3><div>' +
+    curvePresets.map(({ type, name }) =>
+      btn('graph:new:' + type, type, name, '', '<span>' + name + '</span>', 26)
+    ).join('') + '</div></div>'
+}
+
+function graphList(o, index) {
+  const curves = o.plot.curves || []
+  const pick = (i, label, content) =>
+    `<button data-act="graph:pick:${i < 0 ? 'axis' : i}" aria-pressed="${i === index}"
+        aria-label="${esc(label)}" title="${esc(label)}">${content}</button>`
+  const rows = curves.map(({ type, stroke, sw, dash, plot }, i) => {
+    const { name, coeffs } = meta(type)
+    const values = coeffs.map(({ key, label }) =>
+      label.split(' ').at(-1) + '=' + plotNumber(plot, key)).join('  ')
+    const sample = `<span class="graph-line" style="border-color:${stroke};border-width:${Math.min(5, Math.max(2, sw))}px;border-top-style:${{ solid: 'solid', dash: 'dashed', dot: 'dotted' }[dash]}"></span>`
+    return pick(i, '曲线 ' + (i + 1) + ' · ' + name + '  ' + values,
+      sample + '<b>' + (i + 1) + '</b>' + name + '<small>' + esc(values) + '</small>')
+  }).join('')
+  return '<div class="graph-list"><div class="graph-head">' +
+    pick(-1, '坐标轴', icon('fnAxes', 17) + '坐标轴') +
+    btn('graph:add', 'Plus', '添加曲线', '', '添加曲线', 16) + '</div>' +
+    (rows ? '<div class="graph-rows">' + rows + '</div>' : '') + '</div>'
+}
+
+function plotControls(o, index = -1) {
+  const shared = index >= 0
+  const curve = shared ? graphCurve(o, index) : o
+  const p = curve.plot
   const number = (key, label, title = label, step = 0.1) =>
     `<label class="field" title="${esc(title)}"><span>${esc(label)}</span>
       <input type="number" data-plot="${key}" aria-label="${esc(title)}"
@@ -335,28 +363,31 @@ function plotControls(o) {
   const range = '<div class="plot-caption">显示范围</div>' +
     row(number('xMin', '横', '横轴下限'), '–', number('xMax', '', '横轴上限')) +
     row(number('yMin', '纵', '纵轴下限'), '–', number('yMax', '', '纵轴上限'))
-  if (isAxesOnly(o.type)) {
+  if (isAxesOnly(curve.type)) {
     const origin = ['O', '0', 'none'].map((v) =>
       choice('origin:' + v, v === 'none' ? '隐藏' : v, p.origin === v)).join('')
-    return '<section class="plot-controls">' + range + '<div class="plot-axes">' +
+    return '<section class="plot-controls">' + graphList(o, -1) + range + '<div class="plot-axes">' +
       '<div class="row plot-origin" role="group" aria-label="原点"><span>原点</span>' + origin + '</div>' +
       row(choice('plot:labels', '轴名', p.labels), marks()) + (p.labels ? names() : '') +
       '</div></section>'
   }
-  const { formula, coeffs } = meta(o.type)
+  const { formula, coeffs, name: curveName } = meta(curve.type)
   // Use the short variable before an optional unit in the inspector formula.
   const display = formula.replace(/[xy]/g, (key) =>
-    p.axes && p[key + 'Label'].match(/^[a-zA-Zα-ω](?=$|[\s/(（])/u)?.[0] || key)
+    (shared ? o.plot.labels : p.axes) && o.plot[key + 'Label'].match(/^[a-zA-Zα-ω](?=$|[\s/(（])/u)?.[0] || key)
   const controls =
     '<div class="plot-formula">' + esc(display).replace(/\^(\(.+?\))/, '<sup>$1</sup>').replace('logᵦ', 'log<sub>b</sub>') + '</div>' +
     '<div class="plot-pairs">' + coeffs.map(({ key, label, step }) => number(key, label, label, step)).join('') + '</div>' +
-    range +
+    (shared ? '' : range) +
     '<div class="plot-caption">' + icon('Scissors', 15) + '截断<span class="grow"></span>' +
       btn('plot:full', 'RefreshCw', '恢复完整曲线', '', '还原', 13) + '</div>' +
     row(number('start', '起点'), number('end', '终点')) +
-    toggle('axes', '显示坐标轴', 'ChartSpline', p.axes, 'plot') +
-    (p.axes ? '<div class="plot-axes">' + names() + row(marks()) + '</div>' : '')
-  return '<section class="plot-controls">' + controls + '</section>'
+    (shared ? '' : toggle('axes', '显示坐标轴', 'ChartSpline', p.axes, 'plot') +
+      (p.axes ? '<div class="plot-axes">' + names() + row(marks()) + '</div>' : ''))
+  const heading = shared ? graphList(o, index) +
+    '<h3 class="graph-current">曲线 ' + (index + 1) + ' · ' + curveName + '<span class="grow"></span>' +
+    btn('graph:remove', 'Trash2', '删除这条曲线', '', '', 16) + '</h3>' : ''
+  return '<section class="plot-controls">' + heading + controls + '</section>'
 }
 export const presets = [
   ['custom', '自定义'],
@@ -368,7 +399,7 @@ export const presets = [
   ['794x1123', 'A4  竖向'],
   ['1123x794', 'A4  横向'],
 ]
-export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots) {
+export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots, curveIndex = -1) {
   const color = boardColors || colorField
   const colors = boardColors ? () => '' : colorPresets
   if (!list.length)
@@ -417,7 +448,8 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
     boardColors || (single && isPlot(a.type))
       ? '<details class="wb-details"><summary>位置与大小</summary>' + geometry + '</details>'
       : geometry,
-    (boardColors ? '' : btn('lock', 'LockKeyhole', '锁定')) + btn('delete', 'Trash2', '删除'),
+    (boardColors ? '' : btn('lock', 'LockKeyhole', '锁定')) +
+      btn('delete', 'Trash2', single && a.plot?.curves?.length ? '删除整个坐标系' : '删除'),
   )
   if (same && a.type === 'text') {
     const fonts = [
@@ -465,7 +497,7 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
       single ? btn('edit', 'FilePenLine', '编辑文字', '', '', 16) : '',
     )
   }
-  if (single && isPlot(a.type)) s += plotControls(a)
+  if (single && isPlot(a.type)) s += plotControls(a, curveIndex)
   if (same && meta(a.type)?.params.length)
     s += section(
       '形状参数',
@@ -475,14 +507,14 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
     )
   const filled = list.find((o) => meta(o.type) && !strokeOnly(o.type))
   if (filled) s += section('填充', color('fill', filled.fill) + colors('fill'))
-  const stroke = list.find((o) => o.type !== 'text')
+  const stroke = curveIndex >= 0 ? graphCurve(a, curveIndex) : list.find((o) => o.type !== 'text')
   if (stroke)
     s += section(
-      strokeOnly(stroke.type) ? '线条' : '边框',
+      curveIndex >= 0 ? '曲线样式' : single && isAxesOnly(a.type) ? '坐标轴样式' : strokeOnly(stroke.type) ? '线条' : '边框',
       color('stroke', stroke.stroke, !strokeOnly(stroke.type)) +
         (boardColors ? stylePresets('sw', stroke.sw) : '') +
         row(
-          field('sw', '粗细', stroke.sw, 0, 500),
+          field('sw', '粗细', stroke.sw, curveIndex >= 0 ? 1 : 0, 500),
           same && ['pen', 'image'].includes(a.type)
             ? ''
             : dropdown('dash', stroke.dash, [

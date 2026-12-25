@@ -1,4 +1,4 @@
-import { inkBounds, meta } from './model.js'
+import { inkBounds, inkPadding, meta } from './model.js'
 import { maxPixels, maxSide } from './export.js'
 
 const tile = 1024
@@ -14,7 +14,7 @@ export function paintedRect(o) {
   const { x, y, w, h } = inkBounds(o)
   const sw = o.stroke === 'none' ? 0 : o.sw ?? 0
   const arrow = o.type === 'arrow' || o.plot?.axes || meta(o.type)?.heads
-  const pad = arrow ? Math.max(sw, (o.arrowSize ?? 16) / 2) : sw / 2
+  const pad = inkPadding(o, arrow ? Math.max(sw, (o.arrowSize ?? 16) / 2) : sw / 2)
   return { x: x - pad, y: y - pad, w: w + 2 * pad, h: h + 2 * pad }
 }
 

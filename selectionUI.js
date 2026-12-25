@@ -1,7 +1,7 @@
 import { inkBounds, clamp, unit } from './model.js'
-import { btn } from './ui.js'
+import { btn, icon } from './ui.js'
 import { strokeOnly } from './shapes.js'
-import { isCurve } from './curves.js'
+import { isCurve, isAxesOnly } from './curves.js'
 import { boardColors, stylePresets } from './whiteboard.js'
 
 // Offer a style only when the whole selection can use it. A text object's
@@ -49,25 +49,33 @@ const extraButtons = {
   edit: ['FilePenLine', '编辑文字'],
 }
 
-function populateBar(bar, list) {
+function populateBar(bar, list, curveIndex) {
   const first = unit(list[0])
+  const graph = list.length === 1 && isAxesOnly(list[0].type) && !list[0].groups.length
+  const curves = graph && list[0].plot.curves
+  const curve = curves?.[curveIndex]
   const extra = list.some((o) => unit(o) !== first) ? 'group'
     : list[0].groups.length ? 'ungroup' : list[0].type === 'text' ? 'edit' : ''
   const keys = quickTools(list)
   const text = keys.includes('format'), line = list.some((o) => strokeOnly(o.type))
-  const layout = [extra, line, ...keys].join(':')
+  const layout = [extra, line, ...keys, graph, !!curves?.length, curveIndex, curve?.type].join(':')
   if (bar.dataset.layout !== layout) {
     bar.dataset.layout = layout
-    bar.innerHTML = btn('copy', 'Copy', '复制') +
+    const graphButtons = graph ? btn('graph:add', 'ChartSpline', '添加曲线', 'graph-add', icon('Plus', 12)) +
+      (curves?.length ? btn('graph:manage', curve?.type || 'fnAxes', '曲线与坐标轴属性', 'graph-target',
+        curve ? String(curveIndex + 1) : '', 16) : '') : ''
+    bar.innerHTML = btn('copy', 'Copy', graph ? '复制整个坐标系' : '复制') +
+      graphButtons +
       (extra ? btn(extra, ...extraButtons[extra]) : '') + '<i></i>' +
       keys.map((key) => styleButton(key, text, line)).join('') +
-      (keys.length ? '<i></i>' : '') + btn('delete', 'Trash2', '删除')
+      (keys.length ? '<i></i>' : '') + (curve ? btn('graph:remove', 'Trash2', '删除这条曲线')
+        : btn('delete', 'Trash2', graph ? '删除整个坐标系' : '删除'))
   }
   // Preserve the active menu's anchor and keyboard focus during redraws.
   for (const key of ['fill', 'stroke']) {
     if (!keys.includes(key)) continue
     const sample = bar.querySelector('[data-act="quick:' + key + '"] .quick-sample')
-    const color = common(list, key) ?? 'mixed'
+    const color = (curve ? curve[key] : common(list, key)) ?? 'mixed'
     if (sample.dataset.color !== color) {
       sample.dataset.color = color
       sample.style.backgroundColor = color === 'none' || color === 'mixed' ? '' : color
@@ -121,7 +129,7 @@ export function quickMenu(key, list) {
 
 // Keep the controls in screen pixels. A large selection can fill the viewport,
 // so try outer edges before falling back to visible space inside the frame.
-export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, whiteboard, copying }) {
+export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, whiteboard, copying, curveIndex }) {
   if (!list.length) {
     bar.hidden = true
     return
@@ -141,7 +149,7 @@ export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, wh
     bar.hidden = true
     return
   }
-  populateBar(bar, list)
+  populateBar(bar, list, curveIndex)
   const copy = bar.firstElementChild
   if (copy.getAttribute('aria-pressed') !== String(copying)) {
     copy.setAttribute('aria-pressed', String(copying))

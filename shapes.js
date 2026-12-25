@@ -1,6 +1,7 @@
 import { categories, presets, presetIcon, presetPaths } from './shapePresets.js'
 import { axesPreset, curvePresets, curvePath, isAxesOnly, isCurve, isPlot } from './curves.js'
 import { drawAxes, hitAxes } from './curveAxes.js'
+import { graphCurve } from './plot.js'
 
 // Dimensions and corner radii are canvas pixels. Ratios are percentages of
 // the enclosing box, so editing the shape size preserves its proportions.
@@ -356,9 +357,39 @@ export function shapePath(o, includeDetails = true) {
   return path
 }
 
+// Pick the topmost painted stroke first. Keep the usual wider target for
+// narrow lines and dash gaps when there is no visible stroke under the pointer.
+export function hitGraphCurve(ctx, o, x, y, radius) {
+  const curves = o.plot?.curves
+  if (!curves?.length) return -1
+  ctx.save()
+  ctx.resetTransform()
+  ctx.lineJoin = ctx.lineCap = 'round'
+  ctx.setLineDash([])
+  let hit = -1
+  for (let i = curves.length - 1; i >= 0; i--) {
+    const pad = Math.max(radius, curves[i].sw / 2)
+    if (x < -pad || y < -pad || x > o.w + pad || y > o.h + pad) continue
+    const curve = graphCurve(o, i)
+    const path = curvePath(curve)
+    ctx.lineWidth = 2 * pad
+    if (!ctx.isPointInStroke(path, x, y)) continue
+    if (hit < 0) hit = i
+    ctx.lineWidth = curve.sw
+    ctx.setLineDash(dashPattern(curve))
+    if (ctx.isPointInStroke(path, x, y)) {
+      hit = i
+      break
+    }
+    ctx.setLineDash([])
+  }
+  ctx.restore()
+  return hit
+}
+
 // Avoid the implicit closing edge of an open connector when hit testing.
-export function hitShape(ctx, o, x, y) {
-  if (isAxesOnly(o.type)) return hitAxes(ctx, o, x, y)
+export function hitShape(ctx, o, x, y, radius = ctx.lineWidth / 2) {
+  if (isAxesOnly(o.type)) return hitAxes(ctx, o, x, y) || hitGraphCurve(ctx, o, x, y, radius) >= 0
   if (isCurve(o.type) && hitAxes(ctx, o, x, y)) return true
   const { path, head, lines } = geometry(o)
   return !!(
@@ -375,7 +406,11 @@ function dashPattern(o) {
 }
 
 export function drawShape(ctx, o) {
-  if (isAxesOnly(o.type)) return drawAxes(ctx, o, dashPattern(o))
+  if (isAxesOnly(o.type)) {
+    drawAxes(ctx, o, dashPattern(o))
+    o.plot.curves?.forEach((_, i) => drawShape(ctx, graphCurve(o, i)))
+    return
+  }
   const { path, head, lines } = geometry(o)
   ctx.save()
   if (isCurve(o.type)) drawAxes(ctx, o)

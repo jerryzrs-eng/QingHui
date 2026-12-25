@@ -21,7 +21,7 @@
 
 ### 测试
 
-安装 `playwright Pillow PyMuPDF` 后执行 `.\build.bat -Test`，会先校验 EXE，再运行 `tests/` 中的 15 套测试。测试使用独立的浏览器配置，模拟原生消息。
+安装 `playwright Pillow PyMuPDF` 后执行 `.\build.bat -Test`，会先校验 EXE，再运行 `tests/` 中的 16 套测试。测试使用独立的浏览器配置，模拟原生消息。
 
 - `text.py`、`shapes.py`、`files.py`、`library.py`、`interface.py` 和 `connections.py` 覆盖原有编辑、工程读写和导出。形状库测试逐个插入全部预设，保存、重开并导出透明 PNG。
 - `whiteboard.py`、`curves.py` 和 `gestures.py` 覆盖布局切换、退出确认、橡皮擦、函数曲线、特殊角吸附及拖动复制。
@@ -29,6 +29,7 @@
 - `multitouch.py` 模拟多点触摸和触控笔，检查手势接管、两指中心定位、取消和防误触。`pages.py` 检查列表侧滑、右键、合并翻页按钮和 10 秒撤销删除。实机测试时还需确认屏幕驱动能分别上报笔和手指。
 - `page_order.py` 检查鼠标拖动和触摸长按排序、侧滑与上下滚动的区分、边缘自动滚动、取消、撤销重做和草稿恢复。
 - `thumbnails.py` 检查无限页视野、有限页整页、可见行按需加载、排序时的缩略图归属，以及离屏和延迟返回的图片资源回收。
+- `graph.py` 检查同一坐标系内多条曲线的添加、点选、独立编辑、拖动原点、截断、工程读写、删除撤销、白板触控和导出像素。
 
 第七组 `tests/whiteboard.py` 覆盖白板切换、视图恢复、翻页、画笔、像素擦和对象擦、透明 PNG 和保存重开。测试模拟 WebView2 窗口消息，并在浏览器备用版验证全屏 API。桌面版需另行检查全屏、最小化和复原。
 

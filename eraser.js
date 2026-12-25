@@ -1,4 +1,4 @@
-import { capsule, center, inkBounds, render, rotate } from './model.js'
+import { capsule, center, inkBounds, inkPadding, render, rotate } from './model.js'
 
 // Reuse a small strip aligned with the pointer movement. Rendering the actual
 // object catches thin strokes, dashed lines, text overflow, holes and prior
@@ -56,7 +56,7 @@ export function createEraser(objects, mode, radius, nearby = objects) {
   for (const o of nearby) {
     if (o.hidden || o.locked || !o.opacity || (pixel && ['image', 'text'].includes(o.type))) continue
     const { x, y, w, h } = inkBounds(o)
-    const pad = radius + o.sw + (o.arrowSize ?? 16)
+    const pad = radius + inkPadding(o)
     candidates.set(o.id, { source: o, left: x - pad, top: y - pad, right: x + w + pad, bottom: y + h + pad })
   }
   let last, current = objects

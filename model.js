@@ -162,12 +162,19 @@ export function capsule(ax, ay, bx, by, radius) {
   return path
 }
 
+// A shared graph can have a much wider curve than its axes. Include its
+// round caps at the ends of the frame in eraser clips and export bounds.
+export function inkPadding(o, pad = o.sw + (o.arrowSize ?? 16)) {
+  if (o.plot?.curves) for (const curve of o.plot.curves) pad = Math.max(pad, curve.sw / 2)
+  return pad
+}
+
 // Clip the current object, never the board beneath it. Intersecting separate
 // inverse clips keeps crossing eraser strokes from filling each other back in.
 const cutCache = new WeakMap()
 function cutClips(o, cut) {
   const sx = o.flipX ? -o.w : o.w, sy = !!o.flipX !== !!o.flipY ? -o.h : o.h
-  const pad = 2 + o.sw + (o.arrowSize ?? 16)
+  const pad = 2 + inkPadding(o)
   const cached = cutCache.get(cut)
   if (cached && cached.sx === sx && cached.sy === sy && cached.pad === pad) return cached.clips
   const clips = []
@@ -321,8 +328,9 @@ export function hit(o, p, z) {
     for (const cut of o.cuts)
       for (const clip of cutClips(o, cut))
         if (!measure.isPointInPath(clip, x, y, 'evenodd')) return false
-  measure.lineWidth = Math.max(o.sw, 10 / z)
-  return o.type === 'pen' ? measure.isPointInStroke(penPath(o), x, y) : hitShape(measure, o, x, y)
+  const radius = 5 / z
+  measure.lineWidth = Math.max(o.sw, 2 * radius)
+  return o.type === 'pen' ? measure.isPointInStroke(penPath(o), x, y) : hitShape(measure, o, x, y, radius)
 }
 export const unit = (o) => o.groups[0] || o.id
 export function units(list) {

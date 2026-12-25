@@ -1,5 +1,5 @@
 import logo from './logo.svg'
-import { esc, icon, btn, shell, inspector, tools, toolName } from './ui'
+import { esc, icon, btn, shell, inspector, tools, toolName, graphPicker } from './ui'
 import {
   uid,
   clamp,
@@ -31,9 +31,10 @@ import { visibleObjects, invalidateTiles, contentBounds, limitedScale } from './
 import { findConnection } from './connectionSites'
 import { handleLink, setEnds, syncConnections, relatedLines, detachStandalone } from './connections'
 import { shapeLibrary, rememberShape } from './library'
-import { strokeOnly } from './shapes'
+import { strokeOnly, hitGraphCurve } from './shapes'
 import { isAxesOnly, isCurve, isPlot, curveVisible } from './curves'
-import { changePlot, trimPlot, plotOrigin, moveOrigin, plotNumber } from './plot'
+import { changePlot, trimPlot, plotOrigin, moveOrigin, plotNumber,
+  graphCurve, addGraphCurve, editGraphCurve, trimGraphCurve } from './plot'
 import { hitOrigin } from './curveAxes'
 import { exportImage, validateSize } from './export'
 import { validate } from './validate'
@@ -89,6 +90,15 @@ let past = [],
   current = '',
   manualRevision
 let preserveInspector = false
+// This is a property target within a selected object, never a canvas layer.
+let curveFocus = null
+function curveIndex(o) {
+  return curveFocus && o?.id === curveFocus.id && o.plot?.curves?.[curveFocus.index] ? curveFocus.index : -1
+}
+function focusedCurve(o) {
+  const index = curveIndex(o)
+  return index < 0 ? null : graphCurve(o, index)
+}
 // Session preferences stay outside documents, drafts and undo snapshots.
 const penStyle = {}
 const shapeStyles = new Map()
@@ -173,7 +183,7 @@ function penColor() {
   return ink || (darkPaper(sheet().bg) ? '#ffffff' : '#1c293b')
 }
 function closeProps() {
-  aside.classList.remove('open')
+  aside.classList.remove('open', 'graph-left', 'graph-right')
   dock.querySelector('[data-act=more]')?.removeAttribute('aria-expanded')
 }
 function toggleProps() {
@@ -475,8 +485,15 @@ function sidebar() {
   if (!layers) {
     const list = selected()
     const page = sheet()
+    const index = list.length === 1 ? curveIndex(list[0]) : -1
+    if (whiteboard) {
+      const axes = list.length === 1 && isAxesOnly(list[0].type)
+      const left = axes && ox + center(list[0]).x * z > W / 2
+      aside.classList.toggle('graph-left', left)
+      aside.classList.toggle('graph-right', axes && !left)
+    }
     const markup = (whiteboard ? selectionTools(list.length, clipboard.length) : '') +
-      inspector(d, page, list, ratio, whiteboard ? boardColors : null, stylePresets, showDots(page))
+      inspector(d, page, list, ratio, whiteboard ? boardColors : null, stylePresets, showDots(page), index)
     // A change event on blur precedes the next control's click. Keep that node alive.
     if (preserveInspector && list.length === preserveInspector.count) {
       const updated = document.createElement('div')
@@ -489,6 +506,14 @@ function sidebar() {
       }
       const formula = panel.querySelector('.plot-formula')
       if (formula && updated.querySelector('.plot-formula')) formula.replaceWith(updated.querySelector('.plot-formula'))
+      for (const row of panel.querySelectorAll('.graph-rows button')) {
+        const match = updated.querySelector('[data-act="' + row.dataset.act + '"]')
+        if (match) {
+          row.innerHTML = match.innerHTML
+          row.title = match.title
+          row.setAttribute('aria-label', match.title)
+        }
+      }
       for (const button of panel.querySelectorAll('.plot-axes [aria-pressed]')) {
         const match = updated.querySelector('[data-act="' + button.dataset.act + '"]')
         if (match) button.setAttribute('aria-pressed', match.getAttribute('aria-pressed'))
@@ -496,7 +521,19 @@ function sidebar() {
       return
     }
     const expanded = panel.querySelector('.wb-details')?.open
+    const scroll = panel.querySelector('.graph-rows')?.scrollTop
     panel.innerHTML = markup
+    const rows = panel.querySelector('.graph-rows')
+    if (rows) {
+      rows.scrollTop = scroll || 0
+      const active = rows.querySelector('[aria-pressed=true]')
+      if (active) {
+        const top = active.offsetTop
+        if (top < rows.scrollTop) rows.scrollTop = top
+        else if (top + active.offsetHeight > rows.scrollTop + rows.clientHeight)
+          rows.scrollTop = top + active.offsetHeight - rows.clientHeight
+      }
+    }
     if (whiteboard) panel.querySelector('[data-act=copy]').setAttribute('aria-pressed', String(copySource === sel))
     if (expanded) panel.querySelector('.wb-details')?.setAttribute('open', '')
     return
@@ -661,6 +698,8 @@ function draw() {
     return
   }
   const list = drag?.mode === 'create' ? [] : selected()
+  if (curveFocus && !drag && (list.length !== 1 || curveIndex(list[0]) < 0 || list[0].groups.length))
+    curveFocus = null
   if (hover && !drag && tool === 'select' && !list.includes(hover) && b.objects.includes(hover))
     outline(hover, false)
   if (list.length && drag?.mode !== 'create') {
@@ -671,7 +710,7 @@ function draw() {
     outline(border, !drag || ['rotate', 'resize', 'trim', 'origin'].includes(drag.mode))
   }
   quickBounds = placeQuickBar(quickBar, !drag && tool === 'select' ? list : [], handles, nearby,
-    { W, H, ox, oy, z, whiteboard, copying: !!copySource })
+    { W, H, ox, oy, z, whiteboard, copying: !!copySource, curveIndex: list.length === 1 ? curveIndex(list[0]) : -1 })
   if (drag?.mode === 'marquee') {
     const r = drag.r
     ctx.fillStyle = '#3167ee17'
@@ -765,7 +804,8 @@ function outline(o, full) {
       ctx.stroke()
     }
     if (origin) drawOriginHandle(ctx, o, origin, z, whiteboard)
-    if (isCurve(o.type)) trimHandles(o, c, origin)
+    const curve = isCurve(o.type) ? o : focusedCurve(o)
+    if (curve) trimHandles(curve, c, origin)
   }
   ctx.restore()
 }
@@ -858,8 +898,9 @@ function updateOrigin(e) {
   const { plot, snapped } = moveOrigin(original, delta, drag.snap ? radius / z : 0, drag.contact)
   drag.snapped = snapped
   replace([{ ...original, plot }])
+  const edited = focusedCurve({ ...original, plot })?.plot || plot
   for (const field of panel.querySelectorAll('input[type=number][data-plot]'))
-    field.value = plotNumber(plot, field.dataset.plot)
+    field.value = plotNumber(edited, field.dataset.plot)
 }
 function selectTool(t) {
   copySource = null
@@ -1077,6 +1118,12 @@ surface.onpointerdown = (e) => {
       if (contact) {
         drag = { ...state, mode: 'origin', list, contact, related: [], snap: d.snap && !e.altKey }
       } else {
+        if (!add && !copySource && list.length === 1 && o?.plot?.curves?.length && !o.groups.length) {
+          const local = rotate(p, center(o), -o.angle)
+          const index = hitGraphCurve(ctx, o, local.x - o.x, local.y - o.y, 5 / z)
+          curveFocus = index < 0 ? null : { id: o.id, index }
+          panel.scrollTop = 0
+        }
         const related = relatedLines(b.objects, list)
         drag = {
           ...state, mode: 'move', list, related, r: box(list),
@@ -1175,7 +1222,9 @@ surface.onpointermove = (e) => {
   } else if (mode === 'trim') {
     const original = list[0]
     const delta = rotate(p, c, -original.angle).x - rotate(start, c, -original.angle).x
-    replace([{ ...original, plot: trimPlot(original, k, delta) }])
+    const index = curveIndex(original)
+    const plot = index < 0 ? trimPlot(original, k, delta) : trimGraphCurve(original, index, k, delta)
+    replace([{ ...original, plot }])
   } else if (mode === 'resize') {
     // Displaced resize squares still pull the original corner, without a jump.
     if (drag.anchor) p = { x: drag.anchor.x + dx / z, y: drag.anchor.y + dy / z }
@@ -1783,6 +1832,10 @@ function rememberStyle(o, key) {
 }
 function setProp(key, value, live = false) {
   const list = selected()
+  if (list.length === 1 && curveIndex(list[0]) >= 0 && ['stroke', 'sw', 'dash'].includes(key)) {
+    if (key === 'sw') value = Math.max(1, value)
+    return updatePlot(list[0], { [key]: value }, live)
+  }
   if (key === 'angle' && list.length === 1) value -= lineOffset(list[0])
   if (['x', 'y', 'w', 'h', 'angle'].includes(key) && list.some((o) => o[key] !== value))
     detachStandalone(list)
@@ -1827,18 +1880,71 @@ function setProp(key, value, live = false) {
   } else commit()
 }
 function checkCurve(o) {
+  o = focusedCurve(o) || o
   if (isCurve(o.type) && !curveVisible(o.type, o.plot)) toast('当前范围内没有曲线，请调整显示范围或截断值')
 }
-function updatePlot(o, changes) {
+function updatePlot(o, changes, live = false) {
+  const index = curveIndex(o)
   try {
-    o.plot = changePlot(meta(o.type), o.plot, changes)
+    o.plot = index < 0 ? changePlot(meta(o.type), o.plot, changes) : editGraphCurve(o.plot, index, changes)
   } catch (error) {
     sidebar()
     toast(error.message)
     return
   }
+  if (live) {
+    invalidateTiles()
+    draw()
+    return
+  }
   commit()
   checkCurve(o)
+}
+
+function graphColor(o) {
+  const colors = darkPaper(sheet().bg)
+    ? ['#ffcf45', '#ff747c', '#38cf91', '#c5a3ff', '#62e2fa', '#ff9f50', '#ff92cd', '#ffffff']
+    : ['#2862ed', '#dc374b', '#078659', '#8651cc', '#e07912', '#0786a4', '#c02f8e', '#394d62']
+  const curves = o.plot.curves || []
+  const used = new Set([o.stroke, ...curves.map((c) => c.stroke)].map((c) => c.toLowerCase()))
+  return colors.find((c) => !used.has(c)) || colors[curves.length % colors.length]
+}
+
+function graphAction(o, action, value, anchor) {
+  if (!isAxesOnly(o?.type) || o.groups.length) return
+  if (action === 'add') return popup(graphPicker(), anchor)
+  let index = curveIndex(o)
+  if (action === 'new') {
+    try {
+      o.plot = addGraphCurve(o.plot, meta(value), graphColor(o), 3)
+    } catch (error) {
+      toast(error.message)
+      return
+    }
+    index = o.plot.curves.length - 1
+  } else if (action === 'remove') {
+    if (index < 0) return
+    const curves = o.plot.curves.filter((_, i) => i !== index)
+    o.plot = { ...o.plot, curves }
+    if (!curves.length) delete o.plot.curves
+    index = -1
+  } else if (action === 'pick') {
+    index = value === 'axis' ? -1 : Number(value)
+  }
+  curveFocus = index < 0 ? null : { id: o.id, index }
+  copySource = null
+  layers = false
+  if (action === 'new' || action === 'manage') {
+    if (whiteboard && !aside.classList.contains('open')) toggleProps()
+    if (!whiteboard && document.body.classList.contains('focus')) act('focus')
+  }
+  if (action === 'new' || action === 'remove') commit()
+  else {
+    sidebar()
+    draw()
+  }
+  if (action !== 'remove') panel.scrollTop = 0
+  if (index >= 0) checkCurve(o)
 }
 panel.oninput = (e) => {
   const input = e.target
@@ -1907,6 +2013,16 @@ function popup(content, anchor, x, y) {
   else menu.replaceChildren(content)
   menu.hidden = false
   menu.scrollTop = 0
+  if (panel.contains(anchor)) {
+    menuAnchor = anchor
+    anchor.setAttribute('aria-expanded', 'true')
+    const side = aside.getBoundingClientRect()
+    x = side.left > innerWidth / 2 ? side.left - menu.offsetWidth - 8 : side.right + 8
+    y = anchor.getBoundingClientRect().top
+    menu.style.left = clamp(x, 8, innerWidth - menu.offsetWidth - 8) + 'px'
+    menu.style.top = clamp(y, 6, innerHeight - dockHeight() - menu.offsetHeight - 6) + 'px'
+    return
+  }
   if (whiteboard || quickBar.contains(anchor)) {
     closeProps()
     menuAnchor = dock.contains(anchor) || quickBar.contains(anchor) ? anchor : dock.querySelector('[data-act=boardMenu]')
@@ -2031,7 +2147,8 @@ document.addEventListener(
       }
     }
     if (!menu.contains(e.target) && !menuAnchor?.contains(e.target)) hideMenu()
-    if (whiteboard && !aside.contains(e.target) && !e.target.closest('[data-act=boardProps]')) closeProps()
+    if (whiteboard && !aside.contains(e.target) && !e.target.closest('[data-act=boardProps]') &&
+        !(menu.contains(e.target) && panel.contains(menuAnchor))) closeProps()
     if (panel.contains(e.target) && (edit || panel.contains(document.activeElement))) {
       preserveInspector = { count: selected().length }
       setTimeout(() => (preserveInspector = false), 0)
@@ -2068,6 +2185,9 @@ function act(action, el) {
     if (!contextTab) return
   }
   switch (cmd) {
+    case 'graph':
+      if (list.length === 1) graphAction(a, arg, val, el)
+      return
     case 'plot':
       if (arg === 'full') return updatePlot(a, { start: a.plot.xMin, end: a.plot.xMax })
       return updatePlot(a, { [arg]: !a.plot[arg] })
@@ -2090,9 +2210,11 @@ function act(action, el) {
     case 'boardMenu':
       popup(boardMenu(d, $('#saved').textContent, z), el)
       return
-    case 'quick':
-      popup(quickMenu(arg, list), el)
+    case 'quick': {
+      const curve = list.length === 1 && focusedCurve(a)
+      popup(quickMenu(arg, curve ? [curve] : list), el)
       return
+    }
     case 'dash':
       setProp('dash', arg)
       return
@@ -2582,6 +2704,11 @@ window.addEventListener('keydown', (e) => {
   if (command) {
     e.preventDefault()
     hideMenu()
+    if (command === 'delete') {
+      // One long press must not remove the parent after removing a curve.
+      if (e.repeat) return
+      if (curveFocus) command = 'graph:remove'
+    }
     act(command)
   }
 })

@@ -1,5 +1,5 @@
 import { curvePath, isAxesOnly } from './curves.js'
-import { plotOrigin } from './plot.js'
+import { graphCurve, plotOrigin } from './plot.js'
 
 // A tick is an integer multiple of its step, so rounding errors never accumulate.
 function ticks(min, max, pixels, gap, visit) {
@@ -12,6 +12,37 @@ function ticks(min, max, pixels, gap, visit) {
     if (!i) continue
     const text = String(Number((i * step).toFixed(digits))).replace('-', '−')
     visit(((i * step - min) / (max - min)) * pixels, text)
+  }
+}
+
+// Probe one bounded mask per layout instead of stroking every curve again
+// for each candidate label. A continuous stroke reserves dash gaps as well.
+let probe
+function graphOverlap(o) {
+  if (!probe) {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 512
+    probe = canvas.getContext('2d', { willReadFrequently: true })
+    probe.lineJoin = probe.lineCap = 'round'
+  }
+  const w = Math.min(probe.canvas.width, Math.ceil(o.w))
+  const h = Math.min(probe.canvas.height, Math.ceil(o.h))
+  const sx = w / o.w, sy = h / o.h
+  probe.setTransform(sx, 0, 0, sy, 0, 0)
+  probe.clearRect(0, 0, o.w, o.h)
+  o.plot.curves.forEach((_, i) => {
+    const curve = graphCurve(o, i)
+    probe.lineWidth = curve.sw + 2
+    probe.stroke(curvePath(curve))
+  })
+  const pixels = probe.getImageData(0, 0, w, h).data
+  return (left, top, right, bottom) => {
+    const x0 = Math.floor(left * sx), x1 = Math.ceil(right * sx)
+    const y0 = Math.floor(top * sy), y1 = Math.ceil(bottom * sy)
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++)
+        if (pixels[4 * (y * w + x) + 3]) return true
+    return false
   }
 }
 
@@ -49,6 +80,7 @@ function layout(ctx, o) {
 
   const font = `${size}px "Segoe UI", "Microsoft YaHei", sans-serif`
   const path = standalone ? null : curvePath(o)
+  let overlapsGraph
   function label(text, cx, cy, align = 0, titleWidth, force = false) {
     if (!text || size < 6) return
     ctx.font = titleWidth && /^[a-zA-Zα-ω]$/.test(text) ? `italic bold ${size * 1.2}px Cambria, serif`
@@ -65,6 +97,10 @@ function layout(ctx, o) {
     // Prefer the other side of the axis to printing a digit across a stroke.
     // Probe in local units so the same label positions survive zoom and export.
     if (path && !force && [0.18, 0.5, 0.82].some((f) => ctx.isPointInStroke(path, left + width * f, cy))) return
+    if (plot.curves?.length && !force) {
+      overlapsGraph ??= graphOverlap(o)
+      if (overlapsGraph(left, top, right, bottom)) return
+    }
     labels.push({ text, font: ctx.font, left, right, top, bottom })
     return true
   }
