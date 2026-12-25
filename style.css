@@ -803,14 +803,21 @@ dialog {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-.shape-results h4[aria-current] {
+  /* Each section's bottom edge pushes its sticky heading offscreen. */
   position: sticky;
   top: 0;
-  /* Pin the target even when jumping down from an earlier section. */
-  bottom: calc(100% - var(--title-height));
   z-index: 1;
   background: var(--dock, white);
+}
+/* During a tab jump, keep just the destination pinned to the full list. */
+.shape-results.jumping .shape-section {
+  display: contents;
+}
+.shape-results.jumping h4:not([aria-current]) {
+  position: static;
+}
+.shape-results.jumping h4[aria-current] {
+  bottom: calc(100% - var(--title-height));
 }
 .shape-results h4::after {
   content: '';
@@ -824,7 +831,10 @@ dialog {
   gap: 2px;
 }
 /* Short final groups need room to scroll their heading to the top. */
-.shape-results:not(.filtered) .shapegrid:last-child {
+.shape-results.align-last .shape-section:last-child {
+  min-height: 100%;
+}
+.shape-results.jumping .shape-section:last-child .shapegrid {
   min-height: calc(100% - var(--title-height));
   align-content: start;
 }

@@ -14,11 +14,27 @@ URL = "https://qinghui.invalid/"
 INDEX = Path(__file__).resolve().parents[1] / "dist" / "index.html"
 
 
-def check_title(results, name):
+def check_title(results, name, offset=0):
     title = results.locator('h4[aria-current="true"]')
     expect(title).to_have_text([name])
     expect(results.page.locator('.shape-categories [aria-pressed="true"]')).to_have_text([name])
-    assert abs(title.bounding_box()["y"] - results.bounding_box()["y"]) < 1
+    assert abs(title.bounding_box()["y"] - results.bounding_box()["y"] - offset) < 1
+
+
+def check_push(results, current, incoming):
+    first = results.get_by_role("heading", name=current, exact=True)
+    second = results.get_by_role("heading", name=incoming, exact=True)
+    start, height = second.evaluate("h => [h.nextElementSibling.offsetTop - 2 * h.offsetHeight, h.offsetHeight]")
+    # Sample the handoff in both directions, including a reversal partway through.
+    for dy in [0, 8, 16, 8, height - 8, height, height - 8, 8, 0]:
+        results.evaluate("(el, y) => el.scrollTop = y", start + dy)
+        if dy < height / 2:
+            check_title(results, current, -dy)
+        else:
+            check_title(results, incoming, height - dy)
+        old, new = first.bounding_box(), second.bounding_box()
+        assert abs(old["y"] + old["height"] - new["y"]) < 1
+        assert abs(new["y"] - results.bounding_box()["y"] - (height - dy)) < 1
 
 
 def picker(page):
@@ -70,13 +86,7 @@ def picker(page):
     check_title(results, "函数曲线")
     results.evaluate("el => el.scrollTop += 100")
     check_title(results, "函数曲线")
-    # The next heading takes over when it meets the pinned one, in both directions.
-    boundary = results.get_by_role("heading", name="箭头", exact=True).evaluate(
-        "h => h.offsetTop - h.offsetHeight"
-    )
-    for y, name in [(boundary - 1, "函数曲线"), (boundary, "箭头"), (boundary - 1, "函数曲线")]:
-        results.evaluate("(el, y) => el.scrollTop = y", y)
-        check_title(results, name)
+    check_push(results, "函数曲线", "箭头")
     expect(buttons.last).not_to_be_in_viewport()
     results.evaluate("el => el.scrollTop = el.scrollHeight")
     expect(buttons.last).to_be_in_viewport()
@@ -136,6 +146,7 @@ def picker(page):
     search.fill("圆角矩形")
     expect(menu.locator('[data-act="tool:roundRect"]')).to_be_visible()
     expect(menu.locator('[data-act="tool:ellipse"]')).not_to_be_visible()
+    assert results.evaluate("el => el.scrollHeight === el.clientHeight")
     search.fill("没有这种图形xyz")
     expect(buttons).to_have_count(0)
     expect(results.locator('h4[aria-current]')).to_have_count(0)
@@ -181,6 +192,15 @@ def remember_position(page):
         return tiles.nth(6).bounding_box()["y"] - results.bounding_box()["y"]
 
     open_board()
+    check_push(results, "矩形", "基本形状")
+    results.evaluate("el => el.scrollTop += 10")
+    key("Escape")
+    open_board()
+    check_title(results, "矩形", -10)
+    find("#shapeSearch").fill("箭头")
+    check_push(results, "线条与连接符", "箭头")
+    results.evaluate("el => el.scrollTop = el.scrollHeight")
+    check_title(results, "箭头")
     rail.get_by_text("流程图", exact=True).tap()
     results.evaluate("el => el.scrollTop += 100")
     check_title(results, "流程图")

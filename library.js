@@ -103,8 +103,10 @@ export function shapeLibrary() {
     if (index > 0 && root.isConnected) tabs[index].scrollIntoView({ block: 'nearest' })
   }
   function stopJump() {
-    if (frame != null) cancelAnimationFrame(frame)
+    if (frame == null) return
+    cancelAnimationFrame(frame)
     frame = null
+    results.classList.remove('jumping')
   }
   function position(y) {
     results.scrollTop = y
@@ -124,11 +126,10 @@ export function shapeLibrary() {
     if (scrollTop === jumpTop || !headings.length) return
     stopJump()
     jumpTop = null
-    // Switch as soon as the incoming title touches the pinned one, before
-    // either can cover the other. The previous group's tiles are now hidden.
-    const visibleTop = scrollTop + headings[0].offsetHeight
+    // Follow the heading that occupies most of the pinned row during a push.
+    const midpoint = scrollTop + headings[0].offsetHeight / 2
     let i = headings.length - 1
-    while (i > 0 && groupTop(headings[i]) > visibleTop) i--
+    while (i > 0 && groupTop(headings[i]) > midpoint) i--
     highlight(categories.indexOf(headings[i].textContent))
   }
   results.onscroll = followScroll
@@ -169,7 +170,8 @@ export function shapeLibrary() {
     const tile = saved.item && Array.from(heading.nextElementSibling.children).find((el) => el.dataset.act === saved.item)
     // Older versions left a positive gap above a section after a jump.
     const offset = tile ? saved.offset : Math.min(0, saved.offset)
-    position((tile?.offsetTop ?? groupTop(heading)) - offset)
+    results.scrollTop = (tile?.offsetTop ?? groupTop(heading)) - offset
+    followScroll()
   }
   function section(category, matches) {
     const curves = category === '函数曲线'
@@ -178,8 +180,8 @@ export function shapeLibrary() {
       const label = whiteboard || curves ? '<span>' + esc(name) + '</span>' : ''
       return btn((flowAlias ? 'flow:' : action) + type, type, name, '', label, whiteboard ? 32 : 25)
     })
-    return '<h4>' + esc(category) + '</h4><div class="shapegrid' + (curves ? ' curves' : '') + '">' +
-      buttons.join('') + '</div>'
+    return '<div class="shape-section"><h4>' + esc(category) + '</h4><div class="shapegrid' +
+      (curves ? ' curves' : '') + '">' + buttons.join('') + '</div></div>'
   }
   function renderResults() {
     const query = search.value.trim().toLowerCase()
@@ -199,7 +201,9 @@ export function shapeLibrary() {
       html += section(category, !query && category === '流程图' ? [...flowSymbols, ...matches] : matches)
     }
     results.innerHTML = html || '<div class="empty" role="status">没有找到匹配的形状</div>'
-    results.classList.toggle('filtered', filtered)
+    // Let the last title finish its push, but don't make short searches scroll.
+    results.classList.remove('align-last')
+    if (!filtered || results.scrollHeight > results.clientHeight) results.classList.add('align-last')
     headings = Array.from(results.querySelectorAll('h4'))
     active = undefined
   }
@@ -228,6 +232,7 @@ export function shapeLibrary() {
     if (!animate || Math.abs(distance) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches)
       return position(target)
 
+    results.classList.add('jumping')
     jumpTop = from
     const duration = Math.min(360, 160 + 3 * Math.sqrt(Math.abs(distance)))
     let start
@@ -235,7 +240,8 @@ export function shapeLibrary() {
       start ??= now
       const t = Math.min(1, (now - start) / duration)
       position(from + distance * t * t * (3 - 2 * t))
-      frame = t < 1 ? requestAnimationFrame(step) : null
+      if (t < 1) frame = requestAnimationFrame(step)
+      else stopJump()
     }
     frame = requestAnimationFrame(step)
   }
