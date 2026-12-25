@@ -102,7 +102,7 @@ import {
 import { meta, round, units } from './model'
 import { iconPath, strokeOnly } from './shapes'
 import { curvePresets, isAxesOnly, isPlot } from './curves'
-import { graphCurve, plotNumber } from './plot'
+import { graphCurve, graphTransform, plotNumber } from './plot'
 import { lineOffset, snapAngle } from './angles'
 const icons = {
   Ellipsis,
@@ -343,6 +343,19 @@ function graphList(o, index) {
     (rows ? '<div class="graph-rows">' + rows + '</div>' : '') + '</div>'
 }
 
+function curveTransformControls(o, index) {
+  const t = graphTransform(o, index)
+  const input = (key, label, title, scale = false) =>
+    `<label class="field" title="${title}"><span>${label}</span>
+      <input type="number" data-transform="${key}" aria-label="${title}"
+        value="${+(t[key] * (scale ? 100 : 1)).toPrecision(7)}" step="${scale ? 5 : 0.1}"></label>`
+  return '<div class="plot-caption">平移与缩放<span class="grow"></span>' +
+    btn('graph:reset', 'RefreshCw', '还原曲线位置和缩放', '', '还原', 13) + '</div>' +
+    '<div class="plot-pairs">' +
+      input('x', '水平', '水平偏移量') + input('y', '垂直', '垂直偏移量') +
+      input('sx', '宽 %', '横向缩放百分比', true) + input('sy', '高 %', '纵向缩放百分比', true) + '</div>'
+}
+
 function plotControls(o, index = -1) {
   const shared = index >= 0
   const curve = shared ? graphCurve(o, index) : o
@@ -378,7 +391,7 @@ function plotControls(o, index = -1) {
   const controls =
     '<div class="plot-formula">' + esc(display).replace(/\^(\(.+?\))/, '<sup>$1</sup>').replace('logᵦ', 'log<sub>b</sub>') + '</div>' +
     '<div class="plot-pairs">' + coeffs.map(({ key, label, step }) => number(key, label, label, step)).join('') + '</div>' +
-    (shared ? '' : range) +
+    (shared ? curveTransformControls(o, index) : range) +
     '<div class="plot-caption">' + icon('Scissors', 15) + '截断<span class="grow"></span>' +
       btn('plot:full', 'RefreshCw', '恢复完整曲线', '', '还原', 13) + '</div>' +
     row(number('start', '起点'), number('end', '终点')) +
@@ -386,6 +399,7 @@ function plotControls(o, index = -1) {
       (p.axes ? '<div class="plot-axes">' + names() + row(marks()) + '</div>' : ''))
   const heading = shared ? graphList(o, index) +
     '<h3 class="graph-current">曲线 ' + (index + 1) + ' · ' + curveName + '<span class="grow"></span>' +
+    btn('duplicate', 'CopyPlus', '创建曲线副本', '', '', 16) +
     btn('graph:remove', 'Trash2', '删除这条曲线', '', '', 16) + '</h3>' : ''
   return '<section class="plot-controls">' + heading + controls + '</section>'
 }
@@ -446,9 +460,9 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
   let s = section(
     head,
     boardColors || (single && isPlot(a.type))
-      ? '<details class="wb-details"><summary>位置与大小</summary>' + geometry + '</details>'
+      ? '<details class="wb-details"><summary>' + (curveIndex >= 0 ? '整个坐标系的' : '') + '位置与大小</summary>' + geometry + '</details>'
       : geometry,
-    (boardColors ? '' : btn('lock', 'LockKeyhole', '锁定')) +
+    curveIndex >= 0 ? '' : (boardColors ? '' : btn('lock', 'LockKeyhole', '锁定')) +
       btn('delete', 'Trash2', single && a.plot?.curves?.length ? '删除整个坐标系' : '删除'),
   )
   if (same && a.type === 'text') {

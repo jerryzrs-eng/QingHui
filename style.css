@@ -985,6 +985,7 @@ dialog {
 }
 .graph-list [aria-pressed=true] { color: var(--blue); background: var(--light) }
 .graph-current { margin: 14px 0 6px; height: auto }
+.whiteboard .graph-current button { min-width: 42px }
 .whiteboard .graph-rows { max-height: 166px }
 .whiteboard .graph-list button { height: 42px; font-size: 14px }
 .whiteboard .graph-rows small { font-size: 13px }

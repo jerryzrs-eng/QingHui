@@ -1,20 +1,9 @@
 import { catalog, lineType } from './shapes.js'
-import { isPlot } from './curves.js'
-import { readPlot } from './plot.js'
+import { isCurve, isPlot } from './curves.js'
+import { graphRange, readPlot } from './plot.js'
+import { check, list, number, readCuts, record } from './validateValues.js'
 
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i
-function check(ok, message = '项目数据不完整或格式有误') {
-  if (!ok) throw new Error(message)
-}
-const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
-function list(value, limit, min = 0) {
-  check(Array.isArray(value) && value.length >= min && value.length <= limit)
-  return value
-}
-function number(value, min = -1e7, max = 1e7) {
-  check(Number.isFinite(value) && value >= min && value <= max, '项目中有超出范围的数值')
-  return value
-}
 function string(value, limit = 1024) {
   check(typeof value === 'string' && value.length <= limit)
   return value
@@ -113,21 +102,9 @@ function readObject(o, assets) {
       if (o[key] !== undefined) obj[key] = number(o[key], min, max)
     }
   }
-  // Masks use local coordinates in the object's frame at the time of erasure.
   if (o.cuts !== undefined) {
     check(!['text', 'image'].includes(o.type), '此对象不支持局部擦除')
-    let remaining = 1_000_000
-    obj.cuts = list(o.cuts, 50000).map((cut) => {
-      check(record(cut))
-      const points = list(cut.points, remaining, 1)
-      remaining -= points.length
-      return {
-        w: number(cut.w, 0.01),
-        h: number(cut.h, 0.01),
-        r: number(cut.r, 0.001, 1e6),
-        points: points.map((pair) => list(pair, 2, 2).map((v) => number(v, -1e8, 1e8))),
-      }
-    })
+    obj.cuts = readCuts(o.cuts, isCurve(o.type) ? graphRange : undefined)
   }
   for (const key of ['startLink', 'endLink']) {
     const link = o[key]

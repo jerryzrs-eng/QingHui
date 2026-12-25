@@ -1,10 +1,11 @@
 import { capsule, center, inkBounds, inkPadding, render, rotate } from './model.js'
+import { graphCurve, graphRange } from './plot.js'
 
 // Reuse a small strip aligned with the pointer movement. Rendering the actual
 // object catches thin strokes, dashed lines, text overflow, holes and prior
 // erasures without allocating an image-sized surface or sampling the board.
 let probe
-function touches(o, a, b, r) {
+function touches({ source, index }, a, b, r, ordered) {
   if (!probe) {
     const canvas = document.createElement('canvas')
     canvas.width = 512
@@ -19,14 +20,53 @@ function touches(o, a, b, r) {
   probe.save()
   probe.scale(sx, 32 / r)
   probe.translate(r, r)
-  probe.clip(capsule(0, 0, length, 0, r))
+  // Two antialiased clips can leave a fringe where a previous erasure
+  // exactly fits this tap. Inset just the clip, keeping the same probe
+  // resolution for comparing masked and unmasked traces at intersections.
+  const inset = index !== undefined && source.cuts?.length ? 2 * r / 32 : 0
+  probe.clip(capsule(0, 0, length, 0, r - inset))
   probe.rotate(-Math.atan2(dy, dx))
   probe.translate(-a.x, -a.y)
-  render(probe, { objects: [o] })
+  render(probe, { objects: [source] })
   probe.restore()
   const pixels = probe.getImageData(0, 0, width, 64).data
-  for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) return true
-  return false
+  let first = Infinity
+  for (let i = 3; i < pixels.length; i += 4) {
+    if (!pixels[i]) continue
+    if (!ordered) return 0
+    // A fast move can cross several traces in one event. Find where the
+    // leading edge of the round brush reached this pixel. For a tap, prefer
+    // the stroke nearest the pointer, even if a neighbour is within reach.
+    const x = ((i >> 2) % width + 0.5) / sx - r
+    const y = (Math.floor(i / (4 * width)) + 0.5) * r / 32 - r
+    const distance = length ? x - Math.sqrt(r * r - y * y) : Math.hypot(x, y)
+    if (distance <= (length ? 0 : r / 32)) return 0
+    first = Math.min(first, distance)
+  }
+  return first
+}
+
+function candidate(source, radius, index) {
+  const { x, y, w, h } = inkBounds(source, index !== undefined)
+  const pad = radius + inkPadding(source)
+  return { source, index, left: x - pad, top: y - pad, right: x + w + pad, bottom: y + h + pad }
+}
+
+function firstHit(list, a, b, radius) {
+  let hit, first = Infinity
+  // Reverse paint order breaks ties at intersections.
+  for (let i = list.length - 1; i >= 0; i--) {
+    const c = list[i]
+    if (Math.max(a.x, b.x) < c.left || Math.min(a.x, b.x) > c.right ||
+        Math.max(a.y, b.y) < c.top || Math.min(a.y, b.y) > c.bottom) continue
+    const distance = touches(c, a, b, radius, list.length > 1)
+    if (distance < first) {
+      hit = c
+      first = distance
+      if (!first) break
+    }
+  }
+  return hit
 }
 
 function localPoint(o, p) {
@@ -48,6 +88,17 @@ function addPoint(points, p) {
   return [...points, p]
 }
 
+function erasePixels(item, c, last, p, radius) {
+  const o = c.source
+  const cuts = item.cuts?.slice() || []
+  const points = last && c.end === last ? cuts.pop().points : last ? [localPoint(o, last)] : []
+  const cut = { w: o.w, h: o.h, r: radius, points: addPoint(points, localPoint(o, p)) }
+  if (c.index !== undefined) cut.range = graphRange(o.plot)
+  cuts.push(cut)
+  c.end = p
+  return { ...item, cuts }
+}
+
 // One gesture owns one snapshot. No source object is mutated, so cancelling
 // needs only the original array and mouseup commits a single history entry.
 export function createEraser(objects, mode, radius, nearby = objects) {
@@ -55,9 +106,11 @@ export function createEraser(objects, mode, radius, nearby = objects) {
   const candidates = new Map()
   for (const o of nearby) {
     if (o.hidden || o.locked || !o.opacity || (pixel && ['image', 'text'].includes(o.type))) continue
-    const { x, y, w, h } = inkBounds(o)
-    const pad = radius + inkPadding(o)
-    candidates.set(o.id, { source: o, left: x - pad, top: y - pad, right: x + w + pad, bottom: y + h + pad })
+    // Curves can extend beyond the axes. Probe each in its own world frame.
+    const curves = o.plot?.curves
+    candidates.set(o.id, curves?.length
+      ? curves.map((_, i) => candidate(graphCurve(o, i), radius, i))
+      : [candidate(o, radius)])
   }
   let last, current = objects
   return (p) => {
@@ -65,21 +118,29 @@ export function createEraser(objects, mode, radius, nearby = objects) {
     if (last && p.x === a.x && p.y === a.y) return current
     const next = []
     for (const o of current) {
-      const c = candidates.get(o.id)
-      if (
-        !c || Math.max(a.x, p.x) < c.left || Math.min(a.x, p.x) > c.right ||
-        Math.max(a.y, p.y) < c.top || Math.min(a.y, p.y) > c.bottom ||
-        !touches(c.source, a, p, radius)
-      ) {
+      const list = candidates.get(o.id)
+      const c = list && firstHit(list, a, p, radius)
+      if (!c) {
         next.push(o)
         continue
       }
-      if (!pixel) continue
-      const cuts = o.cuts?.slice() || []
-      const points = last && c.end === last ? cuts.pop().points : last ? [localPoint(o, a)] : []
-      cuts.push({ w: o.w, h: o.h, r: radius, points: addPoint(points, localPoint(o, p)) })
-      c.end = p
-      next.push({ ...o, cuts })
+      if (c.index === undefined) {
+        if (pixel) next.push(erasePixels(o, c, last, p, radius))
+        continue
+      }
+      // Lock this gesture to one curve per graph. Removing the last trace
+      // must never expose the axes to the remainder of the same drag.
+      const curves = o.plot.curves.slice()
+      if (pixel) {
+        if (list.length > 1) candidates.set(o.id, [c])
+        curves[c.index] = erasePixels(curves[c.index], c, last, p, radius)
+      } else {
+        candidates.delete(o.id)
+        curves.splice(c.index, 1)
+      }
+      const plot = { ...o.plot, curves }
+      if (!curves.length) delete plot.curves
+      next.push({ ...o, plot })
     }
     last = p
     current = next

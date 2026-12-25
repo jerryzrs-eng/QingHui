@@ -34,7 +34,8 @@ import { shapeLibrary, rememberShape } from './library'
 import { strokeOnly, hitGraphCurve } from './shapes'
 import { isAxesOnly, isCurve, isPlot, curveVisible } from './curves'
 import { changePlot, trimPlot, plotOrigin, moveOrigin, plotNumber,
-  graphCurve, addGraphCurve, editGraphCurve, trimGraphCurve } from './plot'
+  graphCurve, addGraphCurve, editGraphCurve, trimGraphCurve, graphTransform, setGraphTransform } from './plot'
+import { curveBox, moveCurve, resizeCurve, copyCurve, appendCurve } from './graphEdit'
 import { hitOrigin } from './curveAxes'
 import { exportImage, validateSize } from './export'
 import { validate } from './validate'
@@ -68,6 +69,7 @@ let d,
   edit,
   space = false,
   clipboard = [],
+  curveClipboard = null,
   copySource = null,
   replaceId,
   contextTab
@@ -425,6 +427,7 @@ async function loadDoc(doc, local = false) {
   past = []
   future = []
   clipboard = []
+  curveClipboard = null
   sel = []
   layers = false
   tool = whiteboard ? 'pen' : 'select'
@@ -488,7 +491,7 @@ function sidebar() {
     const index = list.length === 1 ? curveIndex(list[0]) : -1
     if (whiteboard) {
       const axes = list.length === 1 && isAxesOnly(list[0].type)
-      const left = axes && ox + center(list[0]).x * z > W / 2
+      const left = axes && ox + center(focusedCurve(list[0]) || list[0]).x * z > W / 2
       aside.classList.toggle('graph-left', left)
       aside.classList.toggle('graph-right', axes && !left)
     }
@@ -702,15 +705,18 @@ function draw() {
     curveFocus = null
   if (hover && !drag && tool === 'select' && !list.includes(hover) && b.objects.includes(hover))
     outline(hover, false)
+  const curve = list.length === 1 && drag?.mode !== 'origin' && focusedCurve(list[0])
+  const curveFrame = curve && curveBox(curve, z, whiteboard)
   if (list.length && drag?.mode !== 'create') {
     if (list.length > 1) list.forEach((o) => outline(o, false))
     const rotatingGroup = drag?.mode === 'rotate' && list.length > 1
-    const border = rotatingGroup ? { ...drag.originalFrame, angle: drag.degrees || 0 } : frame(list)
+    const border = curveFrame || (rotatingGroup ? { ...drag.originalFrame, angle: drag.degrees || 0 } : frame(list))
     if (!drag && tool === 'select') moveFrame = border
-    outline(border, !drag || ['rotate', 'resize', 'trim', 'origin'].includes(drag.mode))
+    outline(border, !drag || ['rotate', 'resize', 'trim', 'origin', 'curveResize'].includes(drag.mode),
+      curve ? list[0] : null)
   }
   quickBounds = placeQuickBar(quickBar, !drag && tool === 'select' ? list : [], handles, nearby,
-    { W, H, ox, oy, z, whiteboard, copying: !!copySource, curveIndex: list.length === 1 ? curveIndex(list[0]) : -1 })
+    { W, H, ox, oy, z, whiteboard, copying: !!copySource, curveFrame, curveIndex: list.length === 1 ? curveIndex(list[0]) : -1 })
   if (drag?.mode === 'marquee') {
     const r = drag.r
     ctx.fillStyle = '#3167ee17'
@@ -750,7 +756,16 @@ function drawSite(p, active) {
   ctx.stroke()
   ctx.restore()
 }
-function outline(o, full) {
+// A selected child has a tight ink frame, but the gold origin still belongs
+// to the parent and trim tabs follow the full sampling window.
+function relativeOrigin(axes, frame) {
+  const p = plotOrigin(axes)
+  if (axes === frame) return p
+  const world = rotate({ x: axes.x + p.x, y: axes.y + p.y }, center(axes), axes.angle)
+  const local = rotate(world, center(frame), -frame.angle)
+  return { x: local.x - frame.x, y: local.y - frame.y }
+}
+function outline(o, full, parent = null) {
   const c = center(o),
     w = o.w,
     h = o.h
@@ -765,18 +780,22 @@ function outline(o, full) {
   if (full && drag?.mode === 'origin') {
     drawOriginHandle(ctx, o, plotOrigin(o), z, whiteboard, drag)
   } else if (full) {
-    const origin = canDragOrigin(o) && tool === 'select' && !copySource ? plotOrigin(o) : null
+    const axes = parent || o
+    const origin = canDragOrigin(axes) && tool === 'select' && !copySource ? relativeOrigin(axes, o) : null
     if (origin) {
-      handles.push({ k: 'origin', radius: originRadius(),
+      handles.push({ k: 'origin', radius: originRadius(), axes,
         ...rotate({ x: o.x + origin.x, y: o.y + origin.y }, c, o.angle) })
     }
-    const marks = { nw: [0, 0], ne: [w, 0], se: [w, h], sw: [0, h], rotate: [w / 2, -26 / z] }
+    const marks = { nw: [0, 0], ne: [w, 0], se: [w, h], sw: [0, h] }
+    if (!parent) {
+      marks.rotate = [w / 2, -26 / z]
+      ctx.beginPath()
+      ctx.moveTo(w / 2, 0)
+      ctx.lineTo(w / 2, -26 / z)
+      ctx.stroke()
+    }
     if (w * z > 52) Object.assign(marks, { n: [w / 2, 0], s: [w / 2, h] })
     if (h * z > 52) Object.assign(marks, { e: [w, h / 2], w: [0, h / 2] })
-    ctx.beginPath()
-    ctx.moveTo(w / 2, 0)
-    ctx.lineTo(w / 2, -26 / z)
-    ctx.stroke()
     for (const [k, point] of Object.entries(marks)) {
       if (lineType(o.type) && !(o.flipY ? ['ne', 'sw', 'rotate'] : ['nw', 'se', 'rotate']).includes(k))
         continue
@@ -792,20 +811,26 @@ function outline(o, full) {
         x = u
         y = v
       }
-      handles.push({ k, anchor, ...rotate({ x: o.x + x, y: o.y + y }, c, o.angle) })
+      handles.push({ k, anchor, curve: !!parent, radius: parent && whiteboard ? 11 : 7,
+        ...rotate({ x: o.x + x, y: o.y + y }, c, o.angle) })
       if (k !== 'rotate' && lineType(o.type) && o[handleLink(o, k)]) {
         drawSite({ x, y }, true)
         continue
       }
       ctx.beginPath()
-      if (k === 'rotate' || lineType(o.type)) ctx.arc(x, y, 4.7 / z, 0, 2 * Math.PI)
+      if (k === 'rotate' || lineType(o.type) || parent)
+        ctx.arc(x, y, (parent && whiteboard ? 6 : 4.7) / z, 0, 2 * Math.PI)
       else ctx.rect(x - 3.7 / z, y - 3.7 / z, 7.4 / z, 7.4 / z)
       ctx.fill()
       ctx.stroke()
     }
     if (origin) drawOriginHandle(ctx, o, origin, z, whiteboard)
-    const curve = isCurve(o.type) ? o : focusedCurve(o)
-    if (curve) trimHandles(curve, c, origin)
+    if (parent) {
+      const curve = focusedCurve(parent)
+      const pos = rotate(center(curve), c, -o.angle)
+      ctx.translate(pos.x - o.x - curve.w / 2, pos.y - o.y - curve.h / 2)
+      trimHandles(curve, center(curve), relativeOrigin(parent, curve))
+    } else if (isCurve(o.type)) trimHandles(o, c, origin)
   }
   ctx.restore()
 }
@@ -817,10 +842,34 @@ function trimHandles(o, c, origin) {
   ctx.scale(1 / z, 1 / z)
   const h = o.h * z
   // Leave room to grab the origin when it lies on the bottom edge.
-  const baseline = h + (origin ? Math.max(0, originRadius() - 5 - (o.h - origin.y) * z) : 0)
+  const gap = origin ? (o.h - origin.y) * z : Infinity
+  let baseline = h + (gap > -40 ? Math.max(0, originRadius() - 5 - gap) : 0)
+  const tabX = (key) => (o.plot[key] - xMin) / (xMax - xMin) * o.w * z
+  if (handles.some((handle) => handle.curve)) {
+    // A horizontal trace near the bottom of its sampling window can put
+    // the resize grip directly over a trim tab. Move both tabs together.
+    const left = tabX('start') - 7, right = tabX('end') + 7
+    for (const handle of handles) {
+      if (!handle.curve) continue
+      const p = rotate(handle, c, -o.angle)
+      const x = (p.x - o.x) * z, y = (p.y - o.y) * z
+      const clearance = handle.radius + 12
+      if (Math.min(Math.abs(x - left), Math.abs(x - right)) < clearance)
+        baseline = Math.max(baseline, y + clearance - 18)
+    }
+    ctx.save()
+    ctx.strokeStyle = '#db950080'
+    ctx.setLineDash([3, 5])
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(left + 7, baseline + 14)
+    ctx.lineTo(right - 7, baseline + 14)
+    ctx.stroke()
+    ctx.restore()
+  }
   for (const k of ['start', 'end']) {
     const value = o.plot[k]
-    const x = (value - xMin) / (xMax - xMin) * o.w * z
+    const x = tabX(k)
     const active = drag?.mode === 'trim' && drag.k === k
     const dir = k === 'start' ? -1 : 1
     const cx = x + dir * 7, cy = baseline + 18
@@ -864,8 +913,8 @@ function cursor(handle, inFrame = false) {
   if (tool === 'eraser') return 'none'
   if (tool !== 'select') return tool === 'text' ? 'text' : 'crosshair'
   if (handle) return handle === 'rotate' || handle === 'origin' ? 'grab' : handle + '-resize'
-  if (drag?.originalObjects || (copySource && (inFrame || (hover && sel.includes(unit(hover)))))) return 'copy'
-  return hover || inFrame || drag?.mode === 'move' ? 'move' : 'default'
+  if (drag?.originalObjects || drag?.curveCopy || (copySource && (inFrame || (hover && sel.includes(unit(hover)))))) return 'copy'
+  return hover || inFrame || drag?.mode === 'move' || drag?.mode === 'curveMove' ? 'move' : 'default'
 }
 function pos(e) {
   const rect = surface.getBoundingClientRect()
@@ -1004,10 +1053,10 @@ function showRubber(p) {
 }
 const touches = boardTouch(surface, {
   busy: () => !!drag,
-  remember: () => ({ sel, ratio, copySource, tool }),
+  remember: () => ({ sel, ratio, copySource, tool, curveFocus }),
   rewind(before, keepPan) {
     rewindDrag(keepPan)
-    ;({ sel, ratio, copySource, tool } = before)
+    ;({ sel, ratio, copySource, tool, curveFocus } = before)
     if (!keepPan) refresh()
   },
   begin(at) {
@@ -1038,6 +1087,48 @@ const touches = boardTouch(surface, {
     saveView()
   },
 })
+function curveAt(o, p) {
+  if (!o?.plot?.curves?.length || o.groups.length) return -1
+  const local = rotate(p, center(o), -o.angle)
+  return hitGraphCurve(ctx, o, local.x - o.x, local.y - o.y, 5 / z, curveIndex(o))
+}
+
+// Keep the parent in drag.list for rollback. Copy-drag creates a second
+// entry once, after the drag threshold, never a second set of axes.
+function updateCurveDrag(e) {
+  const source = drag.list[0]
+  const resizing = drag.mode === 'curveResize'
+  if (drag.failed) return
+  let dx = (e.clientX - drag.sx) / z, dy = (e.clientY - drag.sy) / z
+  try {
+    if (!drag.base) {
+      drag.base = source
+      if (!resizing && (drag.duplicate || e.ctrlKey || e.metaKey)) {
+        drag.duplicate = true
+        const plot = appendCurve(source, copyCurve(source, drag.index))
+        drag.base = { ...source, plot }
+        drag.curveCopy = true
+        drag.sourceIndex = drag.index
+        drag.index = plot.curves.length - 1
+        curveFocus = { id: source.id, index: drag.index }
+        copySource = null
+      }
+    }
+    if (!resizing && e.shiftKey) {
+      if (Math.abs(dx) > Math.abs(dy)) dy = 0
+      else dx = 0
+    }
+    const plot = resizing
+      ? resizeCurve(drag.base, drag.index, drag.k, dx, dy, e.shiftKey)
+      : moveCurve(drag.base, drag.index, dx, dy)
+    const next = { ...source, plot }
+    replace([next])
+    updateTransformFields(next, drag.index)
+  } catch (error) {
+    if (drag.duplicate && !drag.curveCopy) drag.failed = true
+    toast(error.message)
+  }
+}
 surface.onpointerdown = (e) => {
   if (!b || e.button === 2) return
   if (edit) $('#editor').blur()
@@ -1083,7 +1174,8 @@ surface.onpointerdown = (e) => {
       c = center(originalFrame)
     drag = {
       ...state,
-      mode: k === 'rotate' ? 'rotate' : k === 'start' || k === 'end' ? 'trim' : 'resize',
+      mode: handle.curve ? 'curveResize' : k === 'rotate' ? 'rotate' : k === 'start' || k === 'end' ? 'trim' : 'resize',
+      index: curveIndex(list[0]),
       k,
       anchor: handle.anchor,
       list,
@@ -1093,7 +1185,7 @@ surface.onpointerdown = (e) => {
       angle: Math.atan2(p.y - c.y, p.x - c.x),
     }
   } else {
-    const o = k === 'origin' ? moveFrame : at(p)
+    const o = k === 'origin' ? handle.axes : at(p)
     const ctrl = e.ctrlKey || e.metaKey
     const add = e.shiftKey || ctrl
     if (o || (!e.shiftKey && insideFrame(p))) {
@@ -1118,17 +1210,22 @@ surface.onpointerdown = (e) => {
       if (contact) {
         drag = { ...state, mode: 'origin', list, contact, related: [], snap: d.snap && !e.altKey }
       } else {
-        if (!add && !copySource && list.length === 1 && o?.plot?.curves?.length && !o.groups.length) {
-          const local = rotate(p, center(o), -o.angle)
-          const index = hitGraphCurve(ctx, o, local.x - o.x, local.y - o.y, 5 / z)
-          curveFocus = index < 0 ? null : { id: o.id, index }
-          panel.scrollTop = 0
-        }
-        const related = relatedLines(b.objects, list)
-        drag = {
-          ...state, mode: 'move', list, related, r: box(list),
-          targets: targetList(related), single: add || copySource === sel ? null : id,
-          clickSelection, duplicate: ctrl || copySource === sel,
+        const parent = list.length === 1 && list[0]
+        const copying = copySource === sel
+        const index = (ctrl || copying || !e.shiftKey) && parent?.plot?.curves?.length
+          ? (copying || !o ? curveIndex(parent) : curveAt(o, p)) : -1
+        if (index >= 0) {
+          if (curveIndex(parent) !== index) panel.scrollTop = 0
+          curveFocus = { id: parent.id, index }
+          drag = { ...state, mode: 'curveMove', list, related: [], index, duplicate: ctrl || copying, clickSelection }
+        } else {
+          curveFocus = null
+          const related = relatedLines(b.objects, list)
+          drag = {
+            ...state, mode: 'move', list, related, r: box(list),
+            targets: targetList(related), single: add || copying ? null : id,
+            clickSelection, duplicate: ctrl || copying,
+          }
         }
       }
     } else {
@@ -1219,6 +1316,8 @@ surface.onpointermove = (e) => {
     transformSelection(list.map((o) => ({ ...o, x: o.x + dx, y: o.y + dy })))
   } else if (mode === 'origin') {
     updateOrigin(e)
+  } else if (mode === 'curveMove' || mode === 'curveResize') {
+    updateCurveDrag(e)
   } else if (mode === 'trim') {
     const original = list[0]
     const delta = rotate(p, c, -original.angle).x - rotate(start, c, -original.angle).x
@@ -1297,9 +1396,11 @@ surface.onpointerup = (e) => {
   if (!drag || drag.id !== e.pointerId) return
   drag.ink?.(e)
   // A pen can report its final position only on release.
-  if (drag.mode === 'origin' && (drag.moved || Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) >= 2)) {
+  if (['origin', 'curveMove', 'curveResize'].includes(drag.mode) &&
+      (drag.moved || Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) >= 2)) {
     drag.moved = true
-    updateOrigin(e)
+    if (drag.mode === 'origin') updateOrigin(e)
+    else updateCurveDrag(e)
   }
   const { mode, moved, o, single, clickSelection } = drag
   if (mode === 'erase') {
@@ -1358,6 +1459,7 @@ function rewindDrag(keepPan) {
     sel = drag.sourceSelection
   } else if (drag) {
     const { mode, list, x, y, o } = drag
+    if (drag.curveCopy) curveFocus = { id: list[0].id, index: drag.sourceIndex }
     if (list) replace(list.concat(drag.related))
     if (mode === 'erase') b.objects = drag.original
     if (mode === 'pan' && !keepPan) {
@@ -1374,7 +1476,7 @@ function rewindDrag(keepPan) {
 }
 function abort() {
   if (touches.active) return touches.reset()
-  const copying = drag?.originalObjects
+  const copying = drag?.originalObjects || drag?.mode === 'curveMove' || drag?.mode === 'curveResize'
   rewindDrag(false)
   if (copying) return refresh()
   sel = []
@@ -1683,8 +1785,11 @@ function inputActive() {
 function copySelection(cut = false) {
   const list = selected()
   if (!list.length) return
-  clipboard = structuredClone(list)
-  if (cut) act('delete')
+  const index = list.length === 1 ? curveIndex(list[0]) : -1
+  curveClipboard = index < 0 ? null : copyCurve(list[0], index)
+  // Keep an ordinary standalone curve for a page with no destination axes.
+  clipboard = structuredClone(curveClipboard ? [focusedCurve(list[0])] : list)
+  if (cut) act(curveClipboard ? 'graph:remove' : 'delete')
   else {
     // Every selection change replaces sel, so the mode cannot follow a new selection.
     copySource = sel
@@ -1883,6 +1988,13 @@ function checkCurve(o) {
   o = focusedCurve(o) || o
   if (isCurve(o.type) && !curveVisible(o.type, o.plot)) toast('当前范围内没有曲线，请调整显示范围或截断值')
 }
+function updateTransformFields(o, index) {
+  const t = graphTransform(o, index)
+  for (const field of panel.querySelectorAll('input[data-transform]')) {
+    const key = field.dataset.transform
+    field.value = +(t[key] * (key.startsWith('s') ? 100 : 1)).toPrecision(7)
+  }
+}
 function updatePlot(o, changes, live = false) {
   const index = curveIndex(o)
   try {
@@ -1922,6 +2034,11 @@ function graphAction(o, action, value, anchor) {
       return
     }
     index = o.plot.curves.length - 1
+  } else if (action === 'reset') {
+    if (index < 0) return
+    o.plot = setGraphTransform(o, index, null)
+    copySource = null
+    return commit()
   } else if (action === 'remove') {
     if (index < 0) return
     const curves = o.plot.curves.filter((_, i) => i !== index)
@@ -1956,6 +2073,19 @@ panel.oninput = (e) => {
 panel.onchange = (e) => {
   const input = e.target,
     key = input.dataset.prop || input.dataset.color || input.dataset.hex
+  if (input.dataset.transform) {
+    const o = selected()[0], index = curveIndex(o), prop = input.dataset.transform
+    if (index < 0 || !Number.isFinite(input.valueAsNumber)) return sidebar()
+    const t = graphTransform(o, index)
+    t[prop] = input.valueAsNumber / (prop.startsWith('s') ? 100 : 1)
+    try {
+      o.plot = setGraphTransform(o, index, t)
+    } catch (error) {
+      sidebar()
+      return toast(error.message)
+    }
+    return commit()
+  }
   if (input.dataset.plot) {
     if (input.type === 'number' && !Number.isFinite(input.valueAsNumber)) return sidebar()
     const value = input.type === 'number' ? input.valueAsNumber : input.value
@@ -2080,10 +2210,18 @@ function contextMenu(e) {
   e.preventDefault()
   // Windows may send a long-press context menu *after* pointerup.
   if (e.target === surface && tool === 'pen') return
+  let o
+  if (e.target === surface) {
+    if (drag) return
+    const p = pos(e)
+    o = at(p)
+    if (!o || !sel.includes(unit(o))) choose(o ? [o] : [])
+    const index = sel.length === 1 ? curveAt(o, p) : -1
+    if (index !== curveIndex(o)) copySource = null
+    curveFocus = index < 0 ? null : { id: o.id, index }
+  }
   if (whiteboard) {
-    if (e.target === surface && !drag) {
-      const o = at(pos(e))
-      if (!o || !sel.includes(unit(o))) choose(o ? [o] : [])
+    if (e.target === surface) {
       selectTool('select')
       closeProps()
       toggleProps()
@@ -2096,11 +2234,19 @@ function contextMenu(e) {
     return
   }
   if (e.target !== surface) return
-  const o = at(pos(e))
-  if (o && !sel.includes(unit(o))) choose([o])
-  if (!o) sel = []
   sidebar()
   draw()
+  if (curveFocus) {
+    const actions = [
+      ['cut', 'Scissors', '剪切曲线', 'Ctrl+X'],
+      ['copy', 'Copy', '复制曲线', 'Ctrl+C'],
+      ['duplicate', 'CopyPlus', '创建曲线副本', 'Ctrl+D'],
+      ['graph:reset', 'RefreshCw', '还原位置和缩放'],
+      null,
+      ['graph:remove', 'Trash2', '删除这条曲线', 'Del'],
+    ]
+    return popup(items(actions), null, e.clientX, e.clientY)
+  }
   const list = selected(),
     n = units(list).length
   const actions = n
@@ -2159,7 +2305,7 @@ document.addEventListener(
 window.onblur = () => {
   space = false
   touches.reset()
-  if (drag?.ink || drag?.mode === 'origin' || (whiteboard && drag?.kind === 'pen')) {
+  if (drag?.ink || ['origin', 'curveMove', 'curveResize'].includes(drag?.mode) || (whiteboard && drag?.kind === 'pen')) {
     rewindDrag(false)
     refresh()
   }
@@ -2484,6 +2630,7 @@ function act(action, el) {
       replace(detachStandalone(align(list, arg, workArea())))
       break
     case 'all':
+      curveFocus = null
       choose(b.objects.filter((o) => !o.hidden && !o.locked))
       tool = 'select'
       refresh()
@@ -2507,9 +2654,33 @@ function act(action, el) {
       return
     case 'duplicate':
     case 'paste': {
+      const index = list.length === 1 ? curveIndex(a) : -1
+      const entry = cmd === 'paste' ? curveClipboard : index < 0 ? null : copyCurve(a, index)
+      if (entry) {
+        const target = list.length === 1 && isAxesOnly(a.type) ? a :
+          b.objects.find((o) => o.id === entry.owner && !o.hidden && !o.locked)
+        if (target && !target.groups.length && isAxesOnly(target.type)) {
+          try {
+            target.plot = appendCurve(target, entry, 20 / z)
+          } catch (error) {
+            return toast(error.message)
+          }
+          choose([target])
+          curveFocus = { id: target.id, index: target.plot.curves.length - 1 }
+          if (cmd === 'paste') {
+            curveClipboard = copyCurve(target, curveFocus.index)
+            clipboard = [structuredClone(focusedCurve(target))]
+          }
+          copySource = null
+          tool = 'select'
+          break
+        }
+      }
       const src = cmd === 'paste' ? clipboard : list
       if (!src.length) return
       const copy = cloneList(src, 20)
+      if (entry && copy.some((o) => o.w < 0.01 || o.h < 0.01 || o.w > 1e7 || o.h > 1e7))
+        return toast('曲线尺寸超出范围，请选中坐标系后粘贴')
       const r = box(copy), area = workArea()
       // Copying from a much larger canvas should still leave the selection reachable.
       if (r.x > area.x + area.w || r.y > area.y + area.h || r.x + r.w < area.x || r.y + r.h < area.y)
@@ -2583,6 +2754,7 @@ document.addEventListener('click', (e) => {
       toast(o.locked ? '请先解锁对象' : '请先显示对象')
       return
     }
+    curveFocus = null
     sel = e.ctrlKey || e.shiftKey ? (sel.includes(id) ? sel.filter((k) => k !== id) : [...sel, id]) : [id]
     ratio = o.type === 'image'
     tool = 'select'
@@ -2621,7 +2793,8 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (k === 'escape') {
-    if (copySource && !drag) {
+    if (drag) return abort()
+    if (copySource) {
       copySource = null
       if (whiteboard) sidebar()
       draw()
@@ -2632,7 +2805,7 @@ window.addEventListener('keydown', (e) => {
       surface.focus({ preventScroll: true })
       return
     }
-    if (whiteboard && !drag && !sel.length && ['select', 'pen', 'eraser'].includes(tool))
+    if (whiteboard && !sel.length && ['select', 'pen', 'eraser'].includes(tool))
       return toggleWhiteboard()
     abort()
     return
@@ -2679,6 +2852,17 @@ window.addEventListener('keydown', (e) => {
     const list = selected()
     if (!list.length) return
     e.preventDefault()
+    const index = list.length === 1 ? curveIndex(list[0]) : -1
+    if (index >= 0) {
+      const dx = k === 'arrowleft' ? -delta : k === 'arrowright' ? delta : 0
+      const dy = k === 'arrowup' ? -delta : k === 'arrowdown' ? delta : 0
+      try {
+        list[0].plot = moveCurve(list[0], index, dx, dy)
+      } catch (error) {
+        return toast(error.message)
+      }
+      return commit()
+    }
     detachStandalone(list).forEach((o) => {
       if (k === 'arrowleft') o.x -= delta
       if (k === 'arrowright') o.x += delta

@@ -133,8 +133,11 @@ const cache = new WeakMap()
 
 function build(type, p, width, height) {
   const path = new Path2D()
-  let visible = false
-  const result = () => ({ type, width, height, visible, path })
+  let xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity
+  const result = () => ({
+    type, width, height, path,
+    bounds: xmin === Infinity ? null : { x: xmin, y: ymin, w: xmax - xmin, h: ymax - ymin },
+  })
   if (curveParamError(type, p)) return result()
   const { xMin, xMax, yMin, yMax, start, end } = p
   const pixelX = (x) => (x - xMin) / (xMax - xMin) * width
@@ -174,10 +177,15 @@ function build(type, p, width, height) {
       ;[left, right] = [right, left]
       ;[lo, hi] = [hi, lo]
     }
-    if (penX !== left || penY !== lo) path.moveTo(pixelX(left), pixelY(lo))
+    // Each clipped piece is monotone, so its endpoints bound every sample.
+    const x0 = pixelX(left), x1 = pixelX(right), y0 = pixelY(lo), y1 = pixelY(hi)
+    xmin = Math.min(xmin, x0, x1)
+    xmax = Math.max(xmax, x0, x1)
+    ymin = Math.min(ymin, y0, y1)
+    ymax = Math.max(ymax, y0, y1)
+    if (penX !== left || penY !== lo) path.moveTo(x0, y0)
     penX = right
     penY = hi
-    visible = true
 
     // Adapt to curvature in screen space. Near-vertical strokes do not need
     // many samples if the midpoint stays close to the chord.
@@ -195,23 +203,32 @@ function build(type, p, width, height) {
       }
       path.lineTo(pixelX(x1), y1)
     }
-    sample(left, pixelY(lo), right, pixelY(hi), 0)
+    sample(left, y0, right, y1, 0)
   })
   return result()
 }
 
 // Property changes replace plot. Moving or rotating the object reuses its path.
-export function curvePath(o) {
+function sampledCurve(o) {
   const { type, plot, w, h } = o
   let item = cache.get(plot)
   if (!item || item.width !== w || item.height !== h || item.type !== type) {
     item = build(type, plot, w, h)
     cache.set(plot, item)
   }
-  return item.path
+  return item
+}
+
+export function curvePath(o) {
+  return sampledCurve(o).path
+}
+
+// Local centerline bounds, excluding stroke width, dash gaps and pixel masks.
+export function curveBounds(o) {
+  return sampledCurve(o).bounds
 }
 
 export function curveVisible(type, plot) {
   const item = cache.get(plot)
-  return item?.type === type ? item.visible : build(type, plot, 1, 1).visible
+  return !!(item?.type === type ? item : build(type, plot, 1, 1)).bounds
 }

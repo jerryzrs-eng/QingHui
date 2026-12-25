@@ -58,14 +58,15 @@ function populateBar(bar, list, curveIndex) {
     : list[0].groups.length ? 'ungroup' : list[0].type === 'text' ? 'edit' : ''
   const keys = quickTools(list)
   const text = keys.includes('format'), line = list.some((o) => strokeOnly(o.type))
-  const layout = [extra, line, ...keys, graph, !!curves?.length, curveIndex, curve?.type].join(':')
+  const layout = [extra, line, ...keys, graph, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
   if (bar.dataset.layout !== layout) {
     bar.dataset.layout = layout
     const graphButtons = graph ? btn('graph:add', 'ChartSpline', '添加曲线', 'graph-add', icon('Plus', 12)) +
       (curves?.length ? btn('graph:manage', curve?.type || 'fnAxes', '曲线与坐标轴属性', 'graph-target',
         curve ? String(curveIndex + 1) : '', 16) : '') : ''
-    bar.innerHTML = btn('copy', 'Copy', graph ? '复制整个坐标系' : '复制') +
+    bar.innerHTML = btn('copy', 'Copy', curve ? '复制这条曲线' : graph ? '复制整个坐标系' : '复制') +
       graphButtons +
+      (curve?.transform ? btn('graph:reset', 'RefreshCw', '还原曲线位置和缩放') : '') +
       (extra ? btn(extra, ...extraButtons[extra]) : '') + '<i></i>' +
       keys.map((key) => styleButton(key, text, line)).join('') +
       (keys.length ? '<i></i>' : '') + (curve ? btn('graph:remove', 'Trash2', '删除这条曲线')
@@ -129,7 +130,7 @@ export function quickMenu(key, list) {
 
 // Keep the controls in screen pixels. A large selection can fill the viewport,
 // so try outer edges before falling back to visible space inside the frame.
-export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, whiteboard, copying, curveIndex }) {
+export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, whiteboard, copying, curveIndex, curveFrame }) {
   if (!list.length) {
     bar.hidden = true
     return
@@ -138,7 +139,7 @@ export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, wh
   // Accumulate visible ink extents without allocating arrays for each edge.
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
   for (const o of list) {
-    const r = inkBounds(o)
+    const r = curveFrame ? inkBounds(curveFrame) : inkBounds(o)
     left = Math.min(left, ox + z * r.x)
     top = Math.min(top, oy + z * r.y)
     right = Math.max(right, ox + z * (r.x + r.w))
@@ -153,7 +154,8 @@ export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, wh
   const copy = bar.firstElementChild
   if (copy.getAttribute('aria-pressed') !== String(copying)) {
     copy.setAttribute('aria-pressed', String(copying))
-    copy.title = copying ? '已复制 · 拖动选区创建副本，再点取消' : '复制 · 可拖动创建副本'
+    copy.title = copying ? '已复制 · 拖动选区创建副本，再点取消' :
+      (curveIndex >= 0 ? '复制这条曲线' : '复制') + ' · 可拖动创建副本'
   }
   bar.hidden = false
 

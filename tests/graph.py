@@ -182,6 +182,16 @@ def exercise(page):
     assert save() == doc and export() == centered
     print("PASS removal and undo of a single curve")
 
+    # Right-clicking another trace retargets the context actions before
+    # deleting, even if the previously selected curve has a large frame.
+    page.mouse.click(paper["x"] + 420, paper["y"] + 210)
+    page.mouse.click(paper["x"] + 240, paper["y"] + 240, button="right")
+    act("graph:remove", "#menu")
+    assert frame(save())["plot"]["curves"] == [line]
+    key("Control+z")
+    assert save() == doc
+    print("PASS context menu targets only the right-clicked trace")
+
     act("whiteboard", "header")
     act("add", "#dock")
     act("more", "#dock")

@@ -1,7 +1,8 @@
 import { categories, presets, presetIcon, presetPaths } from './shapePresets.js'
 import { axesPreset, curvePresets, curvePath, isAxesOnly, isCurve, isPlot } from './curves.js'
 import { drawAxes, hitAxes } from './curveAxes.js'
-import { graphCurve } from './plot.js'
+import { graphCurve, graphLocalFrame } from './plot.js'
+import { applyCuts, erasedAt } from './cuts.js'
 
 // Dimensions and corner radii are canvas pixels. Ratios are percentages of
 // the enclosing box, so editing the shape size preserves its proportions.
@@ -357,27 +358,33 @@ export function shapePath(o, includeDetails = true) {
   return path
 }
 
-// Pick the topmost painted stroke first. Keep the usual wider target for
-// narrow lines and dash gaps when there is no visible stroke under the pointer.
-export function hitGraphCurve(ctx, o, x, y, radius) {
+// A selected trace wins ties, otherwise use paint order. Consider the wider
+// target for narrow lines and dash gaps only if no stroke covers the pointer.
+export function hitGraphCurve(ctx, o, x, y, radius, preferred = -1) {
   const curves = o.plot?.curves
   if (!curves?.length) return -1
+  const order = []
+  if (curves[preferred]) order.push(preferred)
+  for (let i = curves.length - 1; i >= 0; i--) if (i !== preferred) order.push(i)
   ctx.save()
   ctx.resetTransform()
   ctx.lineJoin = ctx.lineCap = 'round'
   ctx.setLineDash([])
   let hit = -1
-  for (let i = curves.length - 1; i >= 0; i--) {
+  for (const i of order) {
+    const frame = graphLocalFrame(o, i)
+    const u = x - frame.x, v = y - frame.y
     const pad = Math.max(radius, curves[i].sw / 2)
-    if (x < -pad || y < -pad || x > o.w + pad || y > o.h + pad) continue
+    if (u < -pad || v < -pad || u > frame.w + pad || v > frame.h + pad) continue
     const curve = graphCurve(o, i)
+    if (erasedAt(ctx, curve, u, v)) continue
     const path = curvePath(curve)
     ctx.lineWidth = 2 * pad
-    if (!ctx.isPointInStroke(path, x, y)) continue
+    if (!ctx.isPointInStroke(path, u, v)) continue
     if (hit < 0) hit = i
     ctx.lineWidth = curve.sw
     ctx.setLineDash(dashPattern(curve))
-    if (ctx.isPointInStroke(path, x, y)) {
+    if (ctx.isPointInStroke(path, u, v)) {
       hit = i
       break
     }
@@ -389,7 +396,9 @@ export function hitGraphCurve(ctx, o, x, y, radius) {
 
 // Avoid the implicit closing edge of an open connector when hit testing.
 export function hitShape(ctx, o, x, y, radius = ctx.lineWidth / 2) {
-  if (isAxesOnly(o.type)) return hitAxes(ctx, o, x, y) || hitGraphCurve(ctx, o, x, y, radius) >= 0
+  if (o.plot?.curves?.length && hitGraphCurve(ctx, o, x, y, radius) >= 0) return true
+  if (erasedAt(ctx, o, x, y)) return false
+  if (isAxesOnly(o.type)) return hitAxes(ctx, o, x, y)
   if (isCurve(o.type) && hitAxes(ctx, o, x, y)) return true
   const { path, head, lines } = geometry(o)
   return !!(
@@ -405,14 +414,21 @@ function dashPattern(o) {
   return o.dash === 'dash' ? [4 * unit, 2.8 * unit] : o.dash === 'dot' ? [0, 2.8 * unit] : []
 }
 
-export function drawShape(ctx, o) {
+export function drawShape(ctx, o, offset) {
   if (isAxesOnly(o.type)) {
+    // Each trace owns its mask. Restore the axes clip before drawing even
+    // a partially external trace, so its round caps and dashes stay intact.
+    ctx.save()
+    applyCuts(ctx, o)
     drawAxes(ctx, o, dashPattern(o))
-    o.plot.curves?.forEach((_, i) => drawShape(ctx, graphCurve(o, i)))
+    ctx.restore()
+    o.plot.curves?.forEach((_, i) => drawShape(ctx, graphCurve(o, i), graphLocalFrame(o, i)))
     return
   }
   const { path, head, lines } = geometry(o)
   ctx.save()
+  if (offset) ctx.translate(offset.x, offset.y)
+  applyCuts(ctx, o)
   if (isCurve(o.type)) drawAxes(ctx, o)
   if (!strokeOnly(o.type) && o.fill && o.fill !== 'none') {
     ctx.fillStyle = o.fill

@@ -1,5 +1,6 @@
 import { curvePath, isAxesOnly } from './curves.js'
-import { graphCurve, plotOrigin } from './plot.js'
+import { graphCurve, graphLocalFrame, plotOrigin } from './plot.js'
+import { applyCuts } from './cuts.js'
 
 // A tick is an integer multiple of its step, so rounding errors never accumulate.
 function ticks(min, max, pixels, gap, visit) {
@@ -32,8 +33,13 @@ function graphOverlap(o) {
   probe.clearRect(0, 0, o.w, o.h)
   o.plot.curves.forEach((_, i) => {
     const curve = graphCurve(o, i)
+    const { x, y } = graphLocalFrame(o, i)
+    probe.save()
+    probe.translate(x, y)
+    applyCuts(probe, curve)
     probe.lineWidth = curve.sw + 2
     probe.stroke(curvePath(curve))
+    probe.restore()
   })
   const pixels = probe.getImageData(0, 0, w, h).data
   return (left, top, right, bottom) => {

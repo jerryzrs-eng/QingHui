@@ -1,7 +1,9 @@
 import poster from './poster.webp'
 import { catalog, drawShape, hitShape, lineType } from './shapes.js'
-import { isPlot } from './curves.js'
-import { defaultPlot } from './plot.js'
+import { curveBounds, isCurve, isPlot } from './curves.js'
+import { defaultPlot, graphCurve, graphWorldFrame } from './plot.js'
+import { applyCuts, erasedAt } from './cuts.js'
+export { capsule, inkPadding } from './cuts.js'
 export { lineType }
 export const uid = () => crypto.randomUUID()
 export const clamp = (n, min, max) => Math.max(min, Math.min(n, max))
@@ -152,59 +154,6 @@ function penPath(o) {
   o.points.forEach(([x, y]) => p.lineTo(x * o.w, y * o.h))
   return p
 }
-// A brush segment is a capsule, including the round ends of a single tap.
-export function capsule(ax, ay, bx, by, radius) {
-  const path = new Path2D()
-  const a = Math.atan2(by - ay, bx - ax) - Math.PI / 2
-  path.arc(bx, by, radius, a, a + Math.PI)
-  path.arc(ax, ay, radius, a + Math.PI, a + 2 * Math.PI)
-  path.closePath()
-  return path
-}
-
-// A shared graph can have a much wider curve than its axes. Include its
-// round caps at the ends of the frame in eraser clips and export bounds.
-export function inkPadding(o, pad = o.sw + (o.arrowSize ?? 16)) {
-  if (o.plot?.curves) for (const curve of o.plot.curves) pad = Math.max(pad, curve.sw / 2)
-  return pad
-}
-
-// Clip the current object, never the board beneath it. Intersecting separate
-// inverse clips keeps crossing eraser strokes from filling each other back in.
-const cutCache = new WeakMap()
-function cutClips(o, cut) {
-  const sx = o.flipX ? -o.w : o.w, sy = !!o.flipX !== !!o.flipY ? -o.h : o.h
-  const pad = 2 + inkPadding(o)
-  const cached = cutCache.get(cut)
-  if (cached && cached.sx === sx && cached.sy === sy && cached.pad === pad) return cached.clips
-  const clips = []
-  const { w, h, r, points } = cut
-  const matrix = new DOMMatrix([sx / w, 0, 0, sy / h, sx < 0 ? o.w : 0, sy < 0 ? o.h : 0])
-  // Disjoint capsules may share a clip. Keep the search bounded even for
-  // repeated scribbles over the same area.
-  const lanes = []
-  for (let i = points.length === 1 ? 0 : 1; i < points.length; i++) {
-    const [ax, ay] = points[Math.max(0, i - 1)], [bx, by] = points[i]
-    const left = Math.min(ax, bx) - r, right = Math.max(ax, bx) + r
-    const top = Math.min(ay, by) - r, bottom = Math.max(ay, by) + r
-    let lane = lanes.find((v) => right < v.left || left > v.right || top > v.bottom || bottom < v.top)
-    if (!lane) {
-      const clip = new Path2D()
-      clip.rect(-pad, -pad, o.w + 2 * pad, o.h + 2 * pad)
-      lane = { left, right, top, bottom, clip }
-      clips.push(clip)
-      if (lanes.length >= 32) lanes.shift()
-      lanes.push(lane)
-    }
-    lane.clip.addPath(capsule(ax, ay, bx, by, r), matrix)
-    lane.left = Math.min(lane.left, left)
-    lane.right = Math.max(lane.right, right)
-    lane.top = Math.min(lane.top, top)
-    lane.bottom = Math.max(lane.bottom, bottom)
-  }
-  cutCache.set(cut, { sx, sy, pad, clips })
-  return clips
-}
 export function paint(ctx, o, bitmap) {
   const { w, h } = o
   ctx.save()
@@ -212,9 +161,6 @@ export function paint(ctx, o, bitmap) {
   ctx.translate(o.x + w / 2, o.y + h / 2)
   ctx.rotate((o.angle * Math.PI) / 180)
   ctx.translate(-w / 2, -h / 2)
-  if (o.cuts)
-    for (const cut of o.cuts)
-      for (const clip of cutClips(o, cut)) ctx.clip(clip, 'evenodd')
   if (o.type === 'text') {
     ctx.font = font(o)
     ctx.fontKerning = 'none'
@@ -256,6 +202,7 @@ export function paint(ctx, o, bitmap) {
       ctx.strokeRect(0, 0, w, h)
     }
   } else if (o.type === 'pen') {
+    applyCuts(ctx, o)
     ctx.strokeStyle = o.stroke
     ctx.lineWidth = o.sw
     ctx.lineJoin = ctx.lineCap = 'round'
@@ -297,7 +244,25 @@ export function bounds(o) {
     h = t * o.h + s * o.w
   return { x: o.x + (o.w - w) / 2, y: o.y + (o.h - h) / 2, w, h }
 }
-export function inkBounds(o) {
+export function inkBounds(o, tightCurve = false) {
+  if (o.plot?.curves?.length) {
+    // An untransformed curve is already inside the axes. Expand only for
+    // actual line segments, never the empty parts of a moved sampling frame.
+    const frames = [o]
+    o.plot.curves.forEach((item, i) => {
+      if (!item.transform) return
+      const curve = graphCurve(o, i)
+      const rect = curveBounds(curve)
+      if (rect) frames.push(graphWorldFrame(curve, rect))
+    })
+    if (frames.length > 1) return box(frames)
+  }
+  // Only a per-trace eraser probe needs the smaller frame. Standalone
+  // plots keep their complete window for selection and whole-page exports.
+  if (tightCurve && isCurve(o.type) && !o.plot.axes) {
+    const rect = curveBounds(o)
+    if (rect) return bounds(graphWorldFrame(o, rect))
+  }
   if (o.type !== 'text') return bounds(o)
   const h = Math.max(o.h, lines(o).length * o.size * o.leading)
   const c = rotate({ x: o.x + o.w / 2, y: o.y + h / 2 }, center(o), o.angle)
@@ -324,13 +289,10 @@ export function hit(o, p, z) {
     if (x < 0 || x > o.w || y < 0) return false
     return y <= o.h || (o.type === 'text' && y < lines(o).length * o.size * o.leading)
   }
-  if (o.cuts)
-    for (const cut of o.cuts)
-      for (const clip of cutClips(o, cut))
-        if (!measure.isPointInPath(clip, x, y, 'evenodd')) return false
   const radius = 5 / z
   measure.lineWidth = Math.max(o.sw, 2 * radius)
-  return o.type === 'pen' ? measure.isPointInStroke(penPath(o), x, y) : hitShape(measure, o, x, y, radius)
+  if (o.type === 'pen') return !erasedAt(measure, o, x, y) && measure.isPointInStroke(penPath(o), x, y)
+  return hitShape(measure, o, x, y, radius)
 }
 export const unit = (o) => o.groups[0] || o.id
 export function units(list) {

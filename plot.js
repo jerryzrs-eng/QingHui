@@ -1,10 +1,11 @@
-import { axesPreset, curveParamError, curvePresets, isAxesOnly } from './curves.js'
+import { curveParamError, curvePresets, isAxesOnly } from './curves.js'
+import { readCuts, record } from './validateValues.js'
 
 const limit = 100000
 const maxCurves = 128
 const ends = [['start', 'xMin', 'cutStart'], ['end', 'xMax', 'cutEnd']]
 const inWindow = (p, x) => Math.max(p.xMin, Math.min(p.xMax, x))
-const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const identity = { x: 0, y: 0, sx: 1, sy: 1 }
 
 // Untrimmed ends fill the window. A manual cut stays at its mathematical x,
 // even after a drag puts it exactly on (or beyond) the edge. Keep that value
@@ -95,6 +96,17 @@ function coordinate(value) {
   return value
 }
 
+// A curve's eraser strokes remember the mathematical window at creation.
+// Store only its four limits, without a reference to the graph or its curves.
+export function graphRange(source) {
+  if (!record(source)) throw Error('无效的曲线显示范围')
+  const xMin = coordinate(source.xMin), xMax = coordinate(source.xMax)
+  const yMin = coordinate(source.yMin), yMax = coordinate(source.yMax)
+  if (xMax - xMin < 0.001 - 1e-11 || yMax - yMin < 0.001 - 1e-11)
+    throw Error('上限应比下限至少大 0.001')
+  return { xMin, xMax, yMin, yMax }
+}
+
 // Store only the coefficients and trim. The window belongs to the axes.
 function readCurve(spec, source, frame) {
   const { xMin, xMax } = frame
@@ -118,7 +130,18 @@ function readCurve(spec, source, frame) {
   return plot
 }
 
-function readGraphCurve(frame, curve) {
+function readTransform(value) {
+  if (!record(value) || Object.keys(value).some((key) => !Object.hasOwn(identity, key)))
+    throw Error('无效的曲线变换')
+  const { x, y, sx, sy } = value
+  coordinate(x)
+  coordinate(y)
+  if (![sx, sy].every((s) => Number.isFinite(s) && s >= 0.001 && s <= 1000))
+    throw Error('曲线缩放倍数应在 0.001 至 1000 之间')
+  if (x || y || sx !== 1 || sy !== 1) return { x, y, sx, sy }
+}
+
+function readGraphCurve(frame, curve, { source = frame, previous } = {}) {
   if (!record(curve) || !record(curve.plot)) throw Error('无效的函数曲线设置')
   const { type, stroke, sw, dash } = curve
   const spec = curvePresets.find((item) => item.type === type)
@@ -127,23 +150,31 @@ function readGraphCurve(frame, curve) {
     throw Error('无效的曲线颜色')
   if (!Number.isFinite(sw) || sw < 1 || sw > 500 || !['solid', 'dash', 'dot'].includes(dash))
     throw Error('无效的曲线线条设置')
-  const plot = readCurve(spec, curve.plot, frame)
+  const plot = readCurve(spec, curve.plot, source)
   const result = { type, stroke, sw, dash, plot }
+  if (curve.transform !== undefined) result.transform = readTransform(curve.transform)
+  // Range edits reuse immutable masks. Importing or copying a curve always
+  // rebuilds the points, keeping them independent of the source document.
+  if (curve.cuts !== undefined)
+    result.cuts = curve.cuts === previous?.cuts ? curve.cuts : readCuts(curve.cuts, graphRange)
   if (Object.keys(curve).some((k) => !Object.hasOwn(result, k)) ||
       Object.keys(curve.plot).some((k) => !Object.hasOwn(plot, k)))
     throw Error('无效的曲线属性')
+  if (!result.transform) delete result.transform
+  // Pasting across graphs uses the same trim rules as moving the origin.
+  if (source.xMin !== frame.xMin || source.xMax !== frame.xMax) {
+    const fitted = { ...plot }
+    fitCurve(plot, fitted, source, frame)
+    result.plot = readCurve(spec, fitted, frame)
+  }
   return result
 }
 
 // Rebuild only known fields. The file loader and interactive edits enforce the
 // same limits, including bounds that involve more than one property.
-export function readPlot(spec, source) {
+export function readPlot(spec, source, previous) {
   if (!record(source)) throw Error('缺少函数曲线设置')
-  const plot = {}
-  for (const key of ['xMin', 'xMax', 'yMin', 'yMax']) plot[key] = coordinate(source[key])
-  const { xMin, xMax, yMin, yMax } = plot
-  if (xMax - xMin < 0.001 - 1e-11 || yMax - yMin < 0.001 - 1e-11)
-    throw Error('上限应比下限至少大 0.001')
+  const plot = graphRange(source)
   for (const key of ['axes', 'ticks', 'numbers']) {
     if (typeof source[key] !== 'boolean') throw Error('无效的坐标轴设置')
     plot[key] = source[key]
@@ -165,7 +196,8 @@ export function readPlot(spec, source) {
   if (source.curves !== undefined) {
     if (!Array.isArray(source.curves)) throw Error('无效的曲线列表')
     if (source.curves.length > maxCurves) throw Error('每个坐标系最多添加 ' + maxCurves + ' 条曲线')
-    plot.curves = Array.from(source.curves, (curve) => readGraphCurve(plot, curve))
+    plot.curves = Array.from(source.curves, (curve, i) =>
+      readGraphCurve(plot, curve, { previous: previous?.curves?.[i] }))
   }
   return plot
 }
@@ -185,7 +217,7 @@ export function changePlot(spec, current, changes) {
   }
   if ('start' in changes) delete p.cutStart
   if ('end' in changes) delete p.cutEnd
-  return readPlot(spec, p)
+  return readPlot(spec, p, current)
 }
 
 export function trimPlot(o, key, delta) {
@@ -207,6 +239,40 @@ export function trimPlot(o, key, delta) {
   return next
 }
 
+export function graphTransform(o, index) {
+  return { ...(o.plot.curves?.[index]?.transform ?? identity) }
+}
+
+// Scale the sampled window about mathematical zero, which can be outside the
+// displayed axes. Positive y means up, whereas local canvas y increases down.
+export function graphLocalFrame(o, index) {
+  const { w, h, plot: { xMin, xMax, yMin, yMax } } = o
+  const transform = o.plot.curves?.[index]?.transform
+  if (!transform) return { x: 0, y: 0, w, h }
+  const { x, y, sx, sy } = transform
+  return {
+    x: (x + (sx - 1) * xMin) * w / (xMax - xMin),
+    y: ((1 - sy) * yMax - y) * h / (yMax - yMin),
+    w: sx * w,
+    h: sy * h,
+  }
+}
+
+// The child inherits the parent's rotation about the parent's center. Canvas
+// objects store their unrotated top-left and rotate about their own center.
+export function graphWorldFrame(o, { x, y, w, h }) {
+  const angle = o.angle ?? 0
+  if (!angle) return { x: o.x + x, y: o.y + y, w, h, angle }
+  const radians = angle * Math.PI / 180
+  const c = Math.cos(radians), s = Math.sin(radians)
+  const dx = x + (w - o.w) / 2, dy = y + (h - o.h) / 2
+  return {
+    x: o.x + (o.w - w) / 2 + c * dx - s * dy,
+    y: o.y + (o.h - h) / 2 + s * dx + c * dy,
+    w, h, angle,
+  }
+}
+
 // curvePath caches by plot identity. Share the derived plot across repaints
 // and sibling edits, but always take position and size from the live object.
 const derived = new WeakMap()
@@ -221,13 +287,34 @@ export function graphCurve(o, index) {
     for (const key of shared) plot[key] = o.plot[key]
     derived.set(curve.plot, plot)
   }
-  return { ...o, ...curve, plot }
+  const { cuts, ...base } = o
+  const { transform, ...child } = curve
+  if (transform) Object.assign(base, graphWorldFrame(o, graphLocalFrame(o, index)))
+  return { ...base, ...child, plot }
 }
 
 export function addGraphCurve(parent, spec, stroke, sw) {
   if (!spec?.coeffs) throw Error('未知的函数曲线')
   const curve = { type: spec.type, stroke, sw, dash: 'solid', plot: defaultCurve(spec, parent) }
-  return readPlot(axesPreset, { ...parent, curves: [...(parent.curves ?? []), curve] })
+  return insertGraphCurve(parent, curve)
+}
+
+export function insertGraphCurve(parent, entry, source = parent) {
+  const curves = parent.curves ?? []
+  if (curves.length >= maxCurves) throw Error('每个坐标系最多添加 ' + maxCurves + ' 条曲线')
+  return { ...parent, curves: [...curves, readGraphCurve(parent, entry, { source })] }
+}
+
+export function setGraphTransform(o, index, transform) {
+  const curve = o.plot.curves?.[index]
+  if (!curve?.plot) throw Error('找不到该曲线')
+  const curves = o.plot.curves.slice()
+  const next = { ...curve }
+  const value = transform == null ? undefined : readTransform(transform)
+  if (value) next.transform = value
+  else delete next.transform
+  curves[index] = next
+  return { ...o.plot, curves }
 }
 
 export function editGraphCurve(parent, index, changes) {
@@ -238,7 +325,7 @@ export function editGraphCurve(parent, index, changes) {
   if ('start' in changes) delete plot.cutStart
   if ('end' in changes) delete plot.cutEnd
   const curves = parent.curves.slice()
-  curves[index] = readGraphCurve(parent, { type: curve.type, stroke, sw, dash, plot })
+  curves[index] = readGraphCurve(parent, { ...curve, stroke, sw, dash, plot }, { previous: curve })
   return { ...parent, curves }
 }
 
