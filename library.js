@@ -108,20 +108,29 @@ export function shapeLibrary() {
     marker.remove()
     rail.onscroll = null
   }
-  // Center within the scrolling rows only. The pinned Recent row never moves.
-  function slideTo(from, tab) {
+  // Clicks keep the targets under the pointer. Only browsing the results
+  // centers a row; search and shortcuts just reveal offscreen matches.
+  function railOffset(tab, align) {
+    if (align === 'top') return 0
+    if (!tab || !root.isConnected || align === 'keep') return rail.scrollTop
+    if (tab === tabs[0]) return align === 'center' ? 0 : rail.scrollTop
     const bounds = rail.getBoundingClientRect()
     const to = tab.getBoundingClientRect()
+    const delta = align === 'center'
+      ? to.top - bounds.top + (to.height - bounds.height) / 2
+      : Math.min(0, to.top - bounds.top) + Math.max(0, to.bottom - bounds.bottom)
+    return Math.max(0, Math.min(Math.round(rail.scrollTop + delta), rail.scrollHeight - rail.clientHeight))
+  }
+  function slideTo(from, tab, goal) {
+    const to = tab.getBoundingClientRect()
     const start = rail.scrollTop
-    const center = start + to.top - bounds.top + (to.height - bounds.height) / 2
-    const pinned = tab === tabs[0]
-    railGoal = pinned ? 0 : Math.max(0, Math.min(Math.round(center), rail.scrollHeight - rail.clientHeight))
+    railGoal = goal
     const travel = railGoal - start
-    const top = pinned ? to.top : to.top - travel
+    const top = tab === tabs[0] ? to.top : to.top - travel
     const dy = (from ?? top) - top
     const distance = Math.max(Math.abs(dy), Math.abs(travel))
     if (from == null || distance < 1) {
-      rail.scrollTop = railGoal
+      if (travel) rail.scrollTop = railGoal
       return
     }
     const pane = categoriesPane.getBoundingClientRect()
@@ -148,14 +157,15 @@ export function shapeLibrary() {
       if (rail.scrollTop !== expected) stopSlide()
     }
     slide.onfinish = () => {
-      rail.scrollTop = railGoal
+      if (travel) rail.scrollTop = railGoal
       stopSlide()
     }
   }
-  function highlight(index, animate = true) {
+  function highlight(index, { animate = true, align = 'keep' } = {}) {
     // Before the first insertion, Recent still takes us to the first real group.
     if (index === 0) index = categories.indexOf(headings[0]?.textContent)
-    if (active === index && (slide || Math.abs(rail.scrollTop - railGoal) < 1)) return
+    const goal = railOffset(tabs[index], align)
+    if (active === index && Math.abs((slide ? railGoal : rail.scrollTop) - goal) < 1) return
     let from
     if (animate && index >= 0 && !reducedMotion.matches) {
       // Retarget a moving marker from its current position. A tab scrolled
@@ -172,8 +182,11 @@ export function shapeLibrary() {
     active = index
     headingFor(active)?.setAttribute('aria-current', 'true')
     tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === index)))
-    if (tabs[index] && root.isConnected) slideTo(from, tabs[index])
+    if (tabs[index] && root.isConnected) slideTo(from, tabs[index], goal)
   }
+  categoriesPane.addEventListener('pointerdown', () => {
+    if (railFrame != null) stopSlide()
+  })
   rail.addEventListener('wheel', stopSlide, { passive: true })
   rail.addEventListener('touchmove', stopSlide, { passive: true })
   function stopJump() {
@@ -191,10 +204,11 @@ export function shapeLibrary() {
     if (frame == null) return
     jumpTop = null
     followScroll()
+    jumpTop = results.scrollTop
   }
   results.addEventListener('wheel', interruptJump, { passive: true })
   results.addEventListener('pointerdown', interruptJump)
-  function followScroll() {
+  function followScroll(align = 'keep') {
     const { scrollTop } = results
     // Keep both labels on the destination throughout a smooth jump.
     if (scrollTop === jumpTop || !headings.length) return
@@ -204,9 +218,9 @@ export function shapeLibrary() {
     const midpoint = scrollTop + headings[0].offsetHeight / 2
     let i = headings.length - 1
     while (i > 0 && groupTop(headings[i]) > midpoint) i--
-    highlight(categories.indexOf(headings[i].textContent))
+    highlight(categories.indexOf(headings[i].textContent), { align })
   }
-  results.onscroll = followScroll
+  results.onscroll = () => followScroll('center')
 
   // Recent shapes can gain a row after the menu closes. Anchor the position
   // to a heading or the first visible tile, not the whole list's pixel offset.
@@ -239,7 +253,7 @@ export function shapeLibrary() {
     const saved = loadPosition(positionKey)
     const index = categories.indexOf(saved?.category)
     if (index < 0 || !Number.isFinite(saved.rail)) return
-    highlight(index, false)
+    highlight(index, { animate: false })
     const heading = headingFor(index)
     if (heading && Number.isFinite(saved.offset)) {
       const tile = saved.item && Array.from(heading.nextElementSibling.children).find((el) => el.dataset.act === saved.item)
@@ -292,17 +306,16 @@ export function shapeLibrary() {
     if (search.value.trim() && !filtered) remember()
     stopJump()
     renderResults()
-    jumpTop = null
-    results.scrollTop = 0
-    highlight(0)
+    position(0)
+    highlight(0, { align: 'nearest' })
   }
-  function jump(index, animate = true) {
+  function jump(index, { animate = true, align = 'keep' } = {}) {
     stopJump()
     if (search.value) {
       search.value = ''
       renderResults()
     }
-    highlight(index, animate)
+    highlight(index, { animate, align: index ? align : 'top' })
     const heading = index ? headingFor(index) : null
     const from = results.scrollTop
     const top = heading ? groupTop(heading) : 0
@@ -328,7 +341,7 @@ export function shapeLibrary() {
     tab.onclick = () => jump(i)
   })
   // The dock shortcut opens directly at its category.
-  root.goToCategory = (name) => jump(Math.max(0, categories.indexOf(name)), false)
+  root.goToCategory = (name) => jump(Math.max(0, categories.indexOf(name)), { animate: false, align: 'nearest' })
   search.oninput = show
   root.onkeydown = (e) => {
     if (e.isComposing) return

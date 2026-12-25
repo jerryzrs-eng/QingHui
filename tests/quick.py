@@ -214,6 +214,27 @@ def exercise(page):
         el.positions = []
         el.addEventListener('scroll', () => el.positions.push(el.scrollTop))
     }""")
+    # Keep the same set of buttons under the pointer throughout a series of
+    # jumps. The first wheel input should recenter even within the same group.
+    groups.evaluate("""async el => {
+        el.scrollTop = 100
+        await new Promise(requestAnimationFrame)
+        el.positions = []
+    }""")
+    for name in ["函数曲线", "星与旗帜", "箭头"]:
+        rail.get_by_text(name, exact=True).tap()
+        expect(active).to_have_text([name])
+        expect(picker.locator(".shape-results.jumping")).to_have_count(0)
+        expect(groups).to_have_js_property("scrollTop", 100)
+    assert not groups.evaluate("el => el.positions")
+    results.hover()
+    page.mouse.wheel(0, 48)
+    page.wait_for_function("el => el.scrollTop < 99", arg=groups.element_handle())
+    expect(rail.locator(".shape-highlight")).to_have_count(0)
+    expect(active).to_have_text(["箭头"])
+    box, viewport = active.bounding_box(), groups.bounding_box()
+    assert abs(box["y"] + box["height"] / 2 - viewport["y"] - viewport["height"] / 2) <= 1
+    print("PASS tab taps keep the list still until the user scrolls the results")
     for name in ["流程图", "箭头"]:
         groups.evaluate("el => el.positions = []")
         results.get_by_role("heading", name=name, exact=True).evaluate("h => h.scrollIntoView({block: 'start'})")
