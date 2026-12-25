@@ -202,6 +202,8 @@ def remember_position(page):
     results.evaluate("el => el.scrollTop = el.scrollHeight")
     check_title(results, "箭头")
     rail.get_by_text("流程图", exact=True).tap()
+    # Reduced motion uses the button's own background immediately.
+    expect(rail.locator(".shape-highlight")).to_have_count(0)
     results.evaluate("el => el.scrollTop += 100")
     check_title(results, "流程图")
     start = top_of_tile()
@@ -249,6 +251,27 @@ def remember_position(page):
     check_title(results, "最近")
     expect(results).to_have_js_property("scrollTop", 0)
     print("PASS independent layouts, temporary search, curve shortcut, reload and return to Recent")
+
+    # Inspect an in-flight slide without relying on wall-clock timing.
+    page.emulate_media(reduced_motion="no-preference")
+    rail.evaluate("""pane => {
+        const top = el => el.getBoundingClientRect().top
+        const recent = pane.querySelector('.shape-recent button')
+        const target = [...pane.querySelectorAll('button')].find(b => b.textContent === '流程图')
+        const marker = () => pane.querySelector('.shape-highlight')
+        target.click()
+        const slide = marker().getAnimations()[0]
+        slide.pause()
+        slide.currentTime = slide.effect.getTiming().duration * 0.25
+        const y = top(marker())
+        if (!(top(recent) < y && y < top(target))) throw Error('Missing intermediate position')
+        recent.click()
+        if (Math.abs(top(marker()) - y) > 1) throw Error('Highlight jumped during reversal')
+    }""")
+    check_title(results, "最近")
+    expect(rail.locator(".shape-highlight")).to_have_count(0)
+    expect(results).to_have_js_property("scrollTop", 0)
+    print("PASS sliding category highlight reverses smoothly across the pinned Recent row")
 
 
 def exercise(page):

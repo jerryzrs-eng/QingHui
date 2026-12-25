@@ -296,7 +296,7 @@ body.whiteboard {
   padding: 0 3px;
 }
 .whiteboard .shape-categories button { height: 48px; padding-inline: 8px; font-size: 15px }
-.whiteboard .shape-categories button[aria-pressed=true] { color: #d6eaff }
+.whiteboard .shape-categories button[aria-pressed=true] { background: var(--light); color: #d6eaff }
 .whiteboard .library-head label:focus-within { background: var(--soft) }
 .whiteboard .library-head input::placeholder { color: var(--sub) }
 .whiteboard .dropdown select option { background: var(--soft); color: var(--ink) }

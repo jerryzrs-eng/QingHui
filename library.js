@@ -86,21 +86,70 @@ export function shapeLibrary() {
     <div class="shape-results"></div>`
   const search = root.querySelector('input')
   const results = root.querySelector('.shape-results')
+  const categoriesPane = root.querySelector('.shape-categories')
   const rail = root.querySelector('.shape-groups')
-  const tabs = root.querySelectorAll('.shape-categories button')
+  const tabs = categoriesPane.querySelectorAll('button')
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+  const marker = document.createElement('span')
+  marker.className = 'shape-highlight'
+  marker.setAttribute('aria-hidden', 'true')
+  let slide
   let active, headings, jumpTop, frame, filtered = false
   const headingFor = (index) => headings.find((h) => h.textContent === categories[index])
   // The grid stays in normal flow even when its heading is pinned.
   const groupTop = (heading) => heading.nextElementSibling.offsetTop - heading.offsetHeight
-  function highlight(index) {
+  function stopSlide() {
+    if (!slide) return
+    slide.onfinish = null
+    slide.cancel()
+    slide = null
+    marker.remove()
+    rail.onscroll = null
+  }
+  // Move one background across both the pinned and scrollable rows. Once
+  // settled, the button paints its own background and scrolls normally.
+  function slideTo(from, tab) {
+    const pane = categoriesPane.getBoundingClientRect()
+    const to = tab.getBoundingClientRect()
+    const dy = from - to.top
+    if (Math.abs(dy) < 1) return
+    Object.assign(marker.style, {
+      left: to.left - pane.left + 'px', top: to.top - pane.top + 'px',
+      width: to.width + 'px', height: to.height + 'px',
+    })
+    categoriesPane.prepend(marker)
+    slide = marker.animate(
+      [{ transform: 'translateY(' + dy + 'px)' }, { transform: 'translateY(0)' }],
+      { duration: Math.min(245, 145 + Math.abs(dy) * 0.22), easing: 'cubic-bezier(.22,.72,.24,1)' },
+    )
+    slide.onfinish = stopSlide
+    const scrollTop = rail.scrollTop
+    rail.onscroll = () => {
+      if (tab !== tabs[0] && rail.scrollTop !== scrollTop) stopSlide()
+    }
+  }
+  function highlight(index, animate = true) {
     // Before the first insertion, Recent still takes us to the first real group.
     if (index === 0) index = categories.indexOf(headings[0]?.textContent)
     if (active === index) return
+    let from
+    if (animate && index >= 0 && !reducedMotion.matches) {
+      // Retarget a moving marker from its current position. A tab scrolled
+      // out of sight starts at the nearest edge of the scrollable rows.
+      const source = slide ? marker : categoriesPane.querySelector('[aria-pressed="true"]')
+      from = source?.getBoundingClientRect().top
+      if (source?.parentElement === rail) {
+        const bounds = rail.getBoundingClientRect()
+        from = Math.max(bounds.top, Math.min(from, bounds.bottom - source.offsetHeight))
+      }
+    }
+    stopSlide()
     headingFor(active)?.removeAttribute('aria-current')
     active = index
     headingFor(active)?.setAttribute('aria-current', 'true')
     tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === index)))
     if (index > 0 && root.isConnected) tabs[index].scrollIntoView({ block: 'nearest' })
+    if (from != null) slideTo(from, tabs[index])
   }
   function stopJump() {
     if (frame == null) return
@@ -157,6 +206,7 @@ export function shapeLibrary() {
   }
   root.dispose = () => {
     remember()
+    stopSlide()
     stopJump()
   }
   root.restorePosition = () => {
@@ -164,7 +214,7 @@ export function shapeLibrary() {
     const index = categories.indexOf(saved?.category)
     if (index < 0 || !Number.isFinite(saved.rail)) return
     rail.scrollTop = saved.rail
-    highlight(index)
+    highlight(index, false)
     const heading = headingFor(index)
     if (!heading || !Number.isFinite(saved.offset)) return
     const tile = saved.item && Array.from(heading.nextElementSibling.children).find((el) => el.dataset.act === saved.item)
@@ -218,18 +268,18 @@ export function shapeLibrary() {
   }
   function jump(index, animate = true) {
     stopJump()
-    if (!index) rail.scrollTop = 0
     if (search.value) {
       search.value = ''
       renderResults()
     }
-    highlight(index)
+    highlight(index, animate)
+    if (!index) rail.scrollTop = 0
     const heading = index ? headingFor(index) : null
     const from = results.scrollTop
     const top = heading ? groupTop(heading) : 0
     const target = Math.max(0, Math.min(top, results.scrollHeight - results.clientHeight))
     const distance = target - from
-    if (!animate || Math.abs(distance) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches)
+    if (!animate || Math.abs(distance) < 1 || reducedMotion.matches)
       return position(target)
 
     results.classList.add('jumping')

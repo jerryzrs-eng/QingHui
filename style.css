@@ -754,6 +754,9 @@ dialog {
 .shape-categories {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
   padding: 10px 0 6px;
   border-right: 1px solid var(--border);
 }
@@ -771,6 +774,7 @@ dialog {
   border-bottom: 1px solid var(--border);
 }
 .shape-categories button {
+  -webkit-tap-highlight-color: transparent;
   display: flex;
   width: 100%;
   justify-content: flex-start;
@@ -783,6 +787,16 @@ dialog {
   background: var(--light);
   color: var(--blue);
   font-weight: 600;
+}
+.shape-highlight {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 6px;
+  background: var(--light);
+}
+#shapeLibrary .shape-highlight ~ div button {
+  position: relative;
+  background: transparent;
 }
 @media (max-height: 540px) {
   .shape-categories button {
