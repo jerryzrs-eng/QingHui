@@ -145,13 +145,25 @@ def exercise(page):
         page.touchscreen.tap(x, 205)
         find("#editor").fill(str(x))
         key("Control+Enter")
-        if x == 80:
+        if x == 470:
             choose("format", "toggle:bold")
+    first, second = objects()
+    for o in (first, second):
+        assert (o["size"], o["fill"], o["align"]) == (56, "#ff615f", "center")
+        assert o["italic"] and o["underline"]
+    assert first["bold"] and not second["bold"]
     key("Control+a")
     choose("format", "toggle:bold")
     assert [o["bold"] for o in objects()] == [True, True]
     choose("format", "toggle:bold")
     assert [o["bold"] for o in objects()] == [False, False]
+    tap("more")
+    tap("tool:text", menu)
+    page.touchscreen.tap(85, 375)
+    find("#editor").fill("合计")
+    key("Control+Enter")
+    last = objects()[-1]
+    assert not last["bold"] and last["italic"] and last["size"] == 56
     print("PASS curve, text and common multi-selection styles")
 
     tap("tool:shapes")

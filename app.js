@@ -88,9 +88,11 @@ let past = [],
   current = '',
   manualRevision
 let preserveInspector = false
-const penStyle = {}
 // Session preferences stay outside documents, drafts and undo snapshots.
+const penStyle = {}
 const shapeStyles = new Map()
+const textStyle = {}
+const textStyleKeys = new Set(['font', 'size', 'fill', 'bold', 'italic', 'underline', 'align', 'leading', 'spacing'])
 const dock = document.createElement('div')
 dock.id = 'dock'
 dock.setAttribute('role', 'toolbar')
@@ -824,6 +826,11 @@ function selectTool(t) {
   toolbar()
   draw()
 }
+function applyTextStyle(o, bg) {
+  // Paper contrast supplies the default until the user explicitly picks a color.
+  if (darkPaper(bg)) o.fill = '#ffffff'
+  Object.assign(o, textStyle)
+}
 function editor(o) {
   edit = { id: o.id, o }
   const el = document.createElement('textarea')
@@ -969,7 +976,7 @@ surface.onpointerdown = (e) => {
     const page = sheet()
     if (!page.infinite && (p.x < 0 || p.y < 0 || p.x > page.w || p.y > page.h)) return
     const o = make(tool, p.x, p.y, 0.01, 0.01)
-    if (tool === 'text' && darkPaper(page.bg)) o.fill = '#ffffff'
+    if (tool === 'text') applyTextStyle(o, page.bg)
     if (isCurve(tool) && darkPaper(page.bg)) o.stroke = '#80c3ff'
     const shape = meta(tool)
     if (shape) Object.assign(o, shapeStyles.get(shape.category))
@@ -1602,7 +1609,7 @@ document.addEventListener('paste', (e) => {
   else if (text) {
     const r = workArea()
     const o = make('text', r.x + r.w * 0.1, r.y + r.h * 0.1, r.w * 0.8, 56, { text: text.slice(0, 1000000) })
-    if (darkPaper(sheet().bg)) o.fill = '#ffffff'
+    applyTextStyle(o, sheet().bg)
     b.objects.push(o)
     choose([o])
     tool = 'select'
@@ -1694,7 +1701,11 @@ function reorder(direction) {
     b.objects = (up ? u : u.reverse()).flat()
   }
 }
-function rememberShapeStyle(o, key) {
+function rememberStyle(o, key) {
+  if (o.type === 'text') {
+    if (textStyleKeys.has(key)) textStyle[key] = o[key]
+    return
+  }
   if (key !== 'fill' && key !== 'stroke' && key !== 'sw') return
   const category = meta(o.type)?.category
   if (!category) return
@@ -1749,7 +1760,7 @@ function setProp(key, value, live = false) {
       }
       if (o.type === 'pen' && ['stroke', 'sw', 'opacity'].includes(key)) penStyle[key] = next
       o[key] = next
-      if (!live) rememberShapeStyle(o, key)
+      if (!live) rememberStyle(o, key)
     }
   if (live) {
     invalidateTiles()

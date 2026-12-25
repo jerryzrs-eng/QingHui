@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import sys
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from browser import launch, legacy_project
 
@@ -85,9 +85,15 @@ def test():
   page.locator('#tabs button').last.click()
   press('t')
   page.mouse.click(276,220)
+  # Undo restored the title but the two explicitly chosen properties survive.
+  editor=page.locator('#editor')
+  assert editor.evaluate("el => [el.style.fontSize, el.style.fontStyle]")==['165px','italic']
   page.locator('#editor').fill('欢迎\nHello world!')
   press('Control+Enter')
+  page.locator('#panel [data-prop="font"]').select_option("Arial")
+  act('toggle:italic')
   field('size',32);field('leading',1.7);field('spacing',2)
+  field('opacity',60)
   act('toggle:bold');act('toggle:underline');act('justify:center');act('paint:fill:#ff5959')
   o=objects()[0]
 
@@ -121,7 +127,12 @@ def test():
     window.testClipboard.setData('text/plain', '剪贴板测试')
   }""", native_clipboard)
   clipboard(page,'paste');page.wait_for_timeout(180)
-  assert objects()[-1]['text']=='剪贴板测试'
+  pasted=objects()[-1]
+  assert pasted['text']=='剪贴板测试' and pasted['opacity']==100
+  style=dict(font='Arial',size=32,leading=1.7,spacing=2,align='center',bold=True,
+             italic=False,underline=True,fill='#ff5959')
+  assert all(pasted[k]==v for k,v in style.items()),pasted
+  print('PASS text settings across undo, inspector edits and plain text paste')
   page.evaluate('''async native=>{
     const canvas=document.createElement("canvas")
     canvas.width=256;canvas.height=128
@@ -132,6 +143,36 @@ def test():
   }''', native_clipboard)
   clipboard(page,'paste');page.locator('[data-act="replace"]').wait_for()
   assert objects()[-1]['type']=='image'
+
+  # Drag a fresh box in a new project. Check the typing preview before committing.
+  act('file');act('new')
+  page.locator('dialog .primary').click()
+  press('F11')
+  expect(page.locator('#dock')).to_be_visible()
+  press('t')
+  page.mouse.move(200,160);page.mouse.down();page.mouse.move(480,270,steps=4);page.mouse.up()
+  expect(editor).to_have_value('')
+  assert editor.evaluate("""e=>[e.style.fontSize,e.style.fontWeight,e.style.color,
+                              e.style.textDecorationLine,e.style.textAlign]""")==[
+      '32px','700','rgb(255, 89, 89)','underline','center']
+  editor.fill('跨工程沿用')
+  press('Control+Enter')
+  def board_texts():
+   with page.expect_download() as event:press('Control+s')
+   return json.loads(event.value.path().read_bytes())['boards'][0]['objects']
+  text,=board_texts()
+  assert all(text[k]==v for k,v in style.items()) and (text['w'],text['h'])==(280,110)
+  expect(page.locator('#saved')).to_contain_text('已自动保存')
+  page.reload()
+  expect(page.locator('#dock')).to_be_visible()
+  press('t');page.mouse.click(660,350)
+  editor.fill('默认样式');press('Control+Enter')
+  restored,fresh=board_texts()
+  assert restored==text
+  assert (fresh['font'],fresh['size'],fresh['fill'],fresh['leading'],fresh['spacing'],fresh['align'])==(
+      '微软雅黑',40,'#ffffff',1.35,0,'left')
+  assert not any(fresh.get(k) for k in ('bold','italic','underline'))
+  print('PASS drag preview, layout and project switch, restart and draft text styles')
   assert not errors,errors
   print('Text and clipboard checks passed', '(system)' if native_clipboard else '(DOM events)')
 if __name__=='__main__':test()
