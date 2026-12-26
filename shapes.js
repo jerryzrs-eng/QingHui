@@ -4,6 +4,7 @@ import { drawAxes, hitAxes } from './curveAxes.js'
 import { drawMarkers } from './curveMarkers.js'
 import { graphCurve, graphLocalFrame } from './plot.js'
 import { applyCuts, erasedAt } from './cuts.js'
+import { drawForce, hitForce } from './force.js'
 
 // Dimensions and corner radii are canvas pixels. Ratios are percentages of
 // the enclosing box, so editing the shape size preserves its proportions.
@@ -399,6 +400,7 @@ export function hitGraphCurve(ctx, o, x, y, radius, preferred = -1) {
 export function hitShape(ctx, o, x, y, radius = ctx.lineWidth / 2) {
   if (o.plot?.curves?.length && hitGraphCurve(ctx, o, x, y, radius) >= 0) return true
   if (erasedAt(ctx, o, x, y)) return false
+  if (o.force != null && hitForce(ctx, o, x, y)) return true
   if (isAxesOnly(o.type)) return hitAxes(ctx, o, x, y)
   if (isCurve(o.type) && hitAxes(ctx, o, x, y)) return true
   const { path, head, lines } = geometry(o)
@@ -442,6 +444,7 @@ export function drawShape(ctx, o, offset) {
     ctx.lineWidth = sw
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
+    if (o.force != null) drawForce(ctx, o)
     ctx.setLineDash(dashPattern(o))
     ctx.stroke(path)
     if (lines) ctx.stroke(lines)

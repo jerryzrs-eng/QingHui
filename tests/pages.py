@@ -174,7 +174,7 @@ def exercise(page):
     check([clone, b, c], clone)
     # The notice should follow the dock when it wraps to two rows mid-countdown.
     original_size = page.viewport_size
-    page.set_viewport_size({"width": 800, "height": 600})
+    page.set_viewport_size({"width": 720, "height": 600})
     check_notice_position()
     restore()
     page.set_viewport_size(original_size)

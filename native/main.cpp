@@ -425,10 +425,12 @@ static LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (isFullscreen(hwnd)) {
             if (!IsIconic(hwnd) && !coverMonitor(MonitorFromRect(box, MONITOR_DEFAULTTONEAREST)))
                 reportFullscreen(false);
-            return 0;
+        } else {
+            SetWindowPos(hwnd, nullptr, box->left, box->top, box->right - box->left,
+                         box->bottom - box->top, SWP_NOZORDER | SWP_NOACTIVATE);
         }
-        SetWindowPos(hwnd, nullptr, box->left, box->top, box->right - box->left,
-                     box->bottom - box->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        // Two monitors may have the same logical viewport at different DPIs.
+        if (browser) browser->PostWebMessageAsString(L"scale-changed");
         return 0;
     }
     case WM_DISPLAYCHANGE:

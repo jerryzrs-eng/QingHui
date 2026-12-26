@@ -98,6 +98,11 @@ function readObject(o, assets) {
     obj.plot = readPlot(catalog.get(o.type), o.plot)
   } else {
     check(catalog.has(o.type), '项目包含不支持的形状')
+    if (o.type === 'arrow' && o.force !== undefined) {
+      obj.force = string(o.force, 12)
+      if (o.components !== undefined) obj.components = bool(o.components)
+      check(o.heads === undefined || o.heads === 1, '力矢量只能有一个箭头')
+    }
     for (const { key, min, max } of catalog.get(o.type).params) {
       if (o[key] !== undefined) obj[key] = number(o[key], min, max)
     }
@@ -110,7 +115,7 @@ function readObject(o, assets) {
     const link = o[key]
     if (link === undefined) continue
     check(lineType(o.type) && record(link), '连接符格式有误')
-    obj[key] = { id: id(link.id), site: choice(link.site, ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw']) }
+    obj[key] = { id: id(link.id), site: choice(link.site, ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw', 'center']) }
   }
   return obj
 }

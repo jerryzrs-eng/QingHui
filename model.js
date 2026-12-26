@@ -3,6 +3,7 @@ import { catalog, drawShape, hitShape, lineType } from './shapes.js'
 import { curveBounds, markerPoint, isCurve, isPlot } from './curves.js'
 import { defaultPlot, graphCurve, graphWorldFrame, graphLocalFrame, plotOrigin } from './plot.js'
 import { applyCuts, erasedAt } from './cuts.js'
+import { forceBounds } from './force.js'
 export { capsule, inkPadding } from './cuts.js'
 export { lineType }
 export const uid = () => crypto.randomUUID()
@@ -246,6 +247,7 @@ export function bounds(o) {
   return { x: o.x + (o.w - w) / 2, y: o.y + (o.h - h) / 2, w, h }
 }
 export function inkBounds(o, tightCurve = false) {
+  if (o.force != null) return forceBounds(o)
   if (o.plot?.curves?.length) {
     // An untransformed curve is already inside the axes. Expand only for
     // actual line segments, never the empty parts of a moved sampling frame.

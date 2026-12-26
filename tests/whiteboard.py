@@ -68,7 +68,7 @@ def touch_controls(page):
     page.locator("#tabs button").last.tap()
     tap("whiteboard", "header")
     expect(page.locator("#dock")).to_be_visible()
-    tap("tool:shapes")
+    tap("more")
     tap("tool:rect", "#menu")
     page.touchscreen.tap(190, 230)
     tap("more")
@@ -241,7 +241,7 @@ def exercise(page):
     print("PASS fullscreen new page, unchanged existing pages, page list and simplified properties")
 
     # Stack a pen stroke, a rectangle, an image and text in separate horizontal bands.
-    click("tool:shapes")
+    click("more")
     click("tool:rect", "#menu")
     drag((360, 180), (1080, 320))
     click("more")

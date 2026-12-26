@@ -1,3 +1,5 @@
+import { forceClipMargin } from './force.js'
+
 // A brush segment is a capsule, including the round ends of a single tap.
 export function capsule(ax, ay, bx, by, radius) {
   const path = new Path2D()
@@ -37,7 +39,7 @@ function cutClips(o, cut) {
     tx = o.w * (x0 - xMin) / (xMax - xMin)
     ty = o.h * (yMax - y0) / (yMax - yMin)
   }
-  const pad = 2 + inkPadding(o)
+  const pad = 2 + inkPadding(o) + (o.force != null ? forceClipMargin(o) : 0)
   const cached = cutCache.get(cut)
   if (cached && cached.width === width && cached.height === height && cached.pad === pad &&
       cached.sx === sx && cached.sy === sy && cached.tx === tx && cached.ty === ty) return cached.clips

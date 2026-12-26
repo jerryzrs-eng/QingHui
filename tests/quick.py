@@ -53,13 +53,13 @@ def exercise(page):
         expect(menu).to_be_hidden()
 
     def place(kind, x, y):
-        tap("tool:shapes")
+        tap("more")
         tap("tool:" + kind, picker)
         page.touchscreen.tap(x, y)
         expect(bar).to_be_visible()
 
     # Picking a tool is not an insertion. The first gallery has no recent items.
-    tap("tool:shapes")
+    tap("more")
     assert not actions(picker, "recent")
     check_targets(picker.locator(".shapegrid").first)
     tap("tool:ellipse", picker)
@@ -88,15 +88,14 @@ def exercise(page):
     # The direct shortcut lands on the curves within the complete gallery.
     tap("more")
     more = menu.locator(".wb-more button")
-    expect(more).to_have_text(["属性", "文本", "图片", "直线", "箭头", "函数曲线"])
-    check_targets(menu)
+    expect(more).to_have_text(["文本", "图片", "坐标系", "受力分析", "属性"])
+    check_targets(menu.locator(".wb-more"))
     assert more.evaluate_all("""buttons => {
         const pos = buttons.map(el => el.getBoundingClientRect())
-        return pos.every((r, i) => r.width === pos[0].width && r.height === pos[0].height &&
-            r.x === pos[i % 3].x && r.y === pos[i < 3 ? 0 : 3].y) &&
-            pos[0].right <= pos[1].left && pos[1].right <= pos[2].left && pos[0].bottom <= pos[3].top
+        return pos.every((r, i) => Math.abs(r.width - pos[0].width) < 1 && r.height === pos[0].height &&
+            r.y === pos[0].y && (!i || r.left >= pos[i-1].right))
     }""")
-    more.last.tap()
+    tap("tool:shapes:curves")
     expect(picker.locator('.shape-categories [aria-pressed=true]')).to_have_text("函数曲线")
     expect(picker.get_by_role("heading", name="函数曲线")).to_be_in_viewport(ratio=1)
     plots = picker.locator(".shapegrid.curves button")
@@ -108,7 +107,7 @@ def exercise(page):
     tap("tool:fnQuadratic", picker)
     page.touchscreen.tap(260, 210)
     expect(bar).to_be_visible()
-    print("PASS equal 3 by 2 More menu, direct curve category and touch insertion")
+    print("PASS equal shortcuts below the gallery, direct curve category and touch insertion")
     assert actions(bar, "quick") == ["stroke", "sw", "dash"]
     open_style("stroke")
     expect(menu.locator('[data-act="none:stroke"]')).to_have_count(0)
@@ -170,7 +169,7 @@ def exercise(page):
     assert not last["bold"] and last["italic"] and last["size"] == 56
     print("PASS curve, text and common multi-selection styles")
 
-    tap("tool:shapes")
+    tap("more")
     expect(picker.locator(".shape-results h4").first).to_have_text("最近")
     assert actions(picker, "recent") == ["fnQuadratic", "rect"]
     tap("recent:rect", picker)
@@ -201,7 +200,7 @@ def exercise(page):
         page.locator("#surface").click(position={"x": 200, "y": 230})
     page.reload()
     expect(dock).to_be_visible()
-    tap("tool:shapes")
+    tap("more")
     assert actions(picker, "recent") == kinds[::-1][:12]
     print("PASS insert-only, deduplicated recent shapes across layouts and reload")
 
@@ -233,19 +232,22 @@ def exercise(page):
     # Keep the same set of buttons under the pointer throughout a series of
     # jumps. The first wheel input should recenter even within the same group.
     groups.evaluate("""async el => {
-        el.scrollTop = 100
+        // Leave the first category in this sequence at the top, so every
+        // subsequent tap fits above the new fixed tool row.
+        el.scrollTop = el.children[3].offsetTop - el.children[0].offsetTop
         await new Promise(requestAnimationFrame)
         el.positions = []
     }""")
+    initial_top = groups.evaluate("el => el.scrollTop")
     for name in ["函数曲线", "星与旗帜", "最近", "星与旗帜", "箭头"]:
         rail.get_by_text(name, exact=True).tap()
         expect(active).to_have_text([name])
         expect(picker.locator(".shape-results.jumping")).to_have_count(0)
-        expect(groups).to_have_js_property("scrollTop", 100)
+        expect(groups).to_have_js_property("scrollTop", initial_top)
     assert not groups.evaluate("el => el.positions")
     results.hover()
     page.mouse.wheel(0, 48)
-    page.wait_for_function("el => el.scrollTop < 99", arg=groups.element_handle())
+    page.wait_for_function("el => el.positions.length > 0", arg=groups.element_handle())
     expect(rail.locator(".shape-highlight")).to_have_count(0)
     expect(active).to_have_text(["箭头"])
     box, viewport = active.bounding_box(), groups.bounding_box()
@@ -289,7 +291,7 @@ def exercise(page):
     expect(groups).to_have_js_property("scrollTop", manual_top)
     assert last.bounding_box() == last_box
     key("Escape")
-    tap("tool:shapes")
+    tap("more")
     expect(groups).to_have_js_property("scrollTop", manual_top)
     recent.tap()
     page.touchscreen.tap(last_box["x"] + last_box["width"] / 2, last_box["y"] + last_box["height"] / 2)
@@ -311,7 +313,10 @@ def check_group_styles(page):
         find(f'{scope} [data-act="{action}"]').tap()
 
     def place(kind, x, y, entry="tool"):
-        press("#dock" if find("#dock").is_visible() else "nav", "tool:shapes")
+        if find("#dock").is_visible():
+            press("#dock", "more")
+        else:
+            press("nav", "tool:shapes")
         press("#shapeLibrary", f"{entry}:{kind}")
         find("#surface").tap(position={"x": x, "y": y})
 
@@ -405,8 +410,7 @@ def check_group_styles(page):
     find("dialog .primary").click()
     key("F11")
     expect(find("#dock")).to_be_visible()
-    press("#dock", "more")
-    press("#menu", "tool:arrow")
+    press("#dock", "tool:arrow")
     page.touchscreen.tap(260, 150)
     place("elbowConnector", 600, 210)
     place("blockArrow", 850, 170)

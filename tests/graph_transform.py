@@ -54,8 +54,7 @@ def exercise(page):
 
     # 60 px per unit, origin (360, 300). The second curve, y=x², is
     # outside the visible range at the grab point on the first, y=x.
-    act("more", "#dock")
-    act("tool:shapes:curves", "#menu")
+    act("tool:shapes:curves", "#dock")
     act("tool:fnAxes", "#shapeLibrary")
     drag(120, 120, 480, 360)
     act("graph:add")

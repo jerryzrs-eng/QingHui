@@ -324,7 +324,17 @@ const toggle = (k, n, i, v, action = 'switch') =>
 export const inkToggle = (enabled) => '<div class="ink-option">' +
   toggle('smart', '智能书写', 'WandSparkles', enabled, 'inkOption') +
   '<div class="ink-example">' + icon('line', 16) + icon('ellipse', 16) + icon('rect', 16) +
-  '<span>停笔约半秒，自动规整</span></div></div>'
+  '<span>停笔规整，蓝点出现后拖动调整</span></div></div>'
+
+const forceSymbols = [['F', '外力'], ['G', '重力'], ['N', '支持力'], ['f', '摩擦力'], ['T', '拉力']]
+export function forceControls(o) {
+  const presets = forceSymbols.map(([label, name]) =>
+    btn('paint:force:' + label, '', name + '  ' + label, o.force === label ? 'active' : '', label))
+  return '<div class="force-controls"><div class="force-presets">' + presets.join('') + '</div>' +
+    '<label class="field"><span>标注</span><input data-prop="force" type="text" maxlength="12" ' +
+    'aria-label="力的标注" placeholder="留空隐藏" value="' + esc(o.force) + '"></label>' +
+    toggle('components', '正交分解', 'phyComponents', !!o.components, 'toggle') + '</div>'
+}
 
 export function graphPicker() {
   return '<div class="graph-picker"><h3>添加曲线</h3><div>' +
@@ -453,7 +463,7 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
     same = list.every((o) => o.type === a.type)
   const group = n === 1 && a.groups.length
   const head = single
-    ? toolName(a.type)
+    ? (a.force != null ? '力矢量' : toolName(a.type))
     : group
       ? '组合 · ' + list.length + ' 个对象'
       : '已选择 ' + n + ' 项'
@@ -524,11 +534,13 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
     )
   }
   if (single && isPlot(a.type)) s += plotControls(a, curveIndex)
+  if (single && a.force != null) s += section('受力分析', forceControls(a))
   if (same && meta(a.type)?.params.length)
     s += section(
       '形状参数',
       meta(a.type)
-        .params.map((p) => row(field(p.key, p.label, a[p.key] ?? p.default, p.min, p.max, p.step)))
+        .params.filter((p) => p.key !== 'heads' || !list.some((o) => o.force != null))
+        .map((p) => row(field(p.key, p.label, a[p.key] ?? p.default, p.min, p.max, p.step)))
         .join(''),
     )
   const filled = list.find((o) => meta(o.type) && !strokeOnly(o.type))

@@ -7,7 +7,7 @@ export function handleLink(o, handle) {
   return handle.includes('e') === !!o.flipX ? 'startLink' : 'endLink'
 }
 
-function ends(o) {
+export function lineEnds(o) {
   const c = center(o)
   const x = o.flipX ? o.w : 0
   const y = !!o.flipX !== !!o.flipY ? o.h : 0
@@ -70,14 +70,19 @@ export function syncConnections(board, changed = board.objects) {
   const shifted = (p, site) => site && Math.hypot(p.x - site.x, p.y - site.y) > 0.008
   board.objects.forEach((o, i) => {
     if (!lines.has(o)) return
-    const [a, b] = ends(o)
+    const [a, b] = lineEnds(o)
     const start = resolve(o.startLink), end = resolve(o.endLink)
     const moved = shifted(a, start) || shifted(b, end)
     if (!moved && (!o.startLink || start) && (!o.endLink || end)) return
     const line = { ...o }
     if (!start) delete line.startLink
     if (!end) delete line.endLink
-    if (moved) setEnds(line, start || a, end || b)
+    // A single attached force translates with its point of application.
+    // Preserve its magnitude and direction unless both ends are constrained.
+    if (moved && line.force != null && start && !end) {
+      line.x += start.x - a.x
+      line.y += start.y - a.y
+    } else if (moved) setEnds(line, start || a, end || b)
     board.objects[i] = line
   })
 }

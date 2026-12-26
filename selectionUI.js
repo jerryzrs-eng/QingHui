@@ -57,8 +57,9 @@ function populateBar(bar, list, curveIndex) {
   const extra = list.some((o) => unit(o) !== first) ? 'group'
     : list[0].groups.length ? 'ungroup' : list[0].type === 'text' ? 'edit' : ''
   const keys = quickTools(list)
+  const force = list.length === 1 && list[0].force != null
   const text = keys.includes('format'), line = list.some((o) => strokeOnly(o.type))
-  const layout = [extra, line, ...keys, graph, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
+  const layout = [extra, line, ...keys, force, graph, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
   if (bar.dataset.layout !== layout) {
     bar.dataset.layout = layout
     const graphButtons = graph ? btn('graph:add', 'ChartSpline', '添加曲线', 'graph-add', icon('Plus', 12)) +
@@ -66,6 +67,8 @@ function populateBar(bar, list, curveIndex) {
         curve ? String(curveIndex + 1) : '', 16) : '') : ''
     bar.innerHTML = btn('copy', 'Copy', curve ? '复制这条曲线' : graph ? '复制整个坐标系' : '复制') +
       graphButtons +
+      (force ? btn('quick:force', 'phyForce', '标注力与分解') +
+        btn('toggle:components', 'phyComponents', '正交分解') : '') +
       (curve?.transform ? btn('graph:reset', 'RefreshCw', '还原曲线位置和缩放') : '') +
       (extra ? btn(extra, ...extraButtons[extra]) : '') + '<i></i>' +
       keys.map((key) => styleButton(key, text, line)).join('') +
@@ -73,6 +76,7 @@ function populateBar(bar, list, curveIndex) {
         : btn('delete', 'Trash2', graph ? '删除整个坐标系' : '删除'))
   }
   // Preserve the active menu's anchor and keyboard focus during redraws.
+  if (force) bar.querySelector('[data-act="toggle:components"]').setAttribute('aria-pressed', !!list[0].components)
   for (const key of ['fill', 'stroke']) {
     if (!keys.includes(key)) continue
     const sample = bar.querySelector('[data-act="quick:' + key + '"] .quick-sample')

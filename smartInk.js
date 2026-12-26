@@ -1,5 +1,52 @@
 import { snapPoint } from './angles.js'
 
+function lineFrom(base, start, end) {
+  const w = Math.max(0.01, Math.abs(end.x - start.x))
+  const h = Math.max(0.01, Math.abs(end.y - start.y))
+  const flipX = end.x < start.x
+  return { ...base, type: 'line', w, h,
+    x: (start.x + end.x - w) / 2, y: (start.y + end.y - h) / 2,
+    flipX, flipY: flipX !== (end.y < start.y) }
+}
+
+// Always measure from the original paused stroke. Repeated pointer moves
+// must not accumulate rounding or snap offsets from the previous frame.
+export function refineInk(shape, dx, dy, zoom, snap, shift, pen) {
+  const [u, v] = pen.points.at(-1)
+  const x = pen.x + u * pen.w, y = pen.y + v * pen.h
+  const end = { x: x + dx / zoom, y: y + dy / zoom }
+  if (shape.type === 'line') {
+    const [a, b] = pen.points[0]
+    const start = { x: pen.x + a * pen.w, y: pen.y + b * pen.h }
+    return lineFrom(shape, start, snapPoint(start, end, zoom, snap, shift))
+  }
+
+  const cx = shape.x + shape.w / 2, cy = shape.y + shape.h / 2
+  const min = 12 / zoom
+  let w, h
+  if (shift || (shape.type === 'ellipse' && shape.w === shape.h)) {
+    const radius = Math.hypot(x - cx, y - cy)
+    if (radius * zoom < 1) return shape
+    const scale = Math.max(min / Math.min(shape.w, shape.h), Math.hypot(end.x - cx, end.y - cy) / radius)
+    w = shape.w * scale
+    h = shape.h * scale
+  } else {
+    // Scale along local axes. Near an edge midpoint, lock the tangential
+    // axis so a few pixels of jitter cannot stretch the other dimension.
+    const angle = shape.angle * Math.PI / 180
+    const c = Math.cos(angle), s = Math.sin(angle)
+    function stretch(size, ax, ay) {
+      const initial = (x - cx) * ax + (y - cy) * ay
+      if (Math.abs(initial) < 0.2 * size) return size
+      const current = (end.x - cx) * ax + (end.y - cy) * ay
+      return Math.max(min, size * Math.abs(current / initial))
+    }
+    w = stretch(shape.w, c, s)
+    h = stretch(shape.h, -s, c)
+  }
+  return { ...shape, w, h, x: cx - w / 2, y: cy - h / 2 }
+}
+
 // Work in screen pixels so a change of zoom doesn't change what counts
 // as handwriting. The preview must leave the live pen samples intact.
 export function recognizeInk(o, zoom, snap = true) {
@@ -27,12 +74,7 @@ export function recognizeInk(o, zoom, snap = true) {
     if (error > points.length * (0.62 * tolerance) ** 2) return null
     const start = { x: o.x + first[0] * o.w, y: o.y + first[1] * o.h }
     const end = snapPoint(start, { x: start.x + dx / zoom, y: start.y + dy / zoom }, zoom, snap)
-    const width = Math.max(0.01, Math.abs(end.x - start.x))
-    const height = Math.max(0.01, Math.abs(end.y - start.y))
-    const flipX = end.x < start.x
-    return { ...base, type: 'line', w: width, h: height,
-      x: (start.x + end.x - width) / 2, y: (start.y + end.y - height) / 2,
-      flipX, flipY: flipX !== (end.y < start.y) }
+    return lineFrom(base, start, end)
   }
 
   const short = Math.min(w, h)

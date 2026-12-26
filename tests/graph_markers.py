@@ -45,8 +45,7 @@ def exercise(page):
         page.mouse.up()
 
     def create(kind, x, y, w, h):
-        act("more", "#dock")
-        act("tool:shapes:curves", "#menu")
+        act("tool:shapes:curves", "#dock")
         act("tool:" + kind, "#shapeLibrary")
         drag(x, y, x + w, y + h)
 

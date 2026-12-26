@@ -1,5 +1,5 @@
 import logo from './logo.svg'
-import { esc, icon, btn, shell, inspector, tools, toolName, graphPicker, inkToggle } from './ui'
+import { esc, icon, btn, shell, inspector, tools, toolName, graphPicker, inkToggle, forceControls } from './ui'
 import {
   uid,
   clamp,
@@ -25,11 +25,12 @@ import {
   font,
 } from './model'
 import { snapMove, resize, rotateItems, align } from './geometry'
+import { smartPoint, drawSmartGuide } from './smartSnap'
 import { snapAngle, snapPoint, lineOffset } from './angles'
 import { placeQuickBar, showAngle, quickMenu, positionQuickMenu, offsetResizeHandle, drawOriginHandle } from './selectionUI'
 import { visibleObjects, invalidateTiles, contentBounds, limitedScale } from './infinite'
 import { findConnection } from './connectionSites'
-import { handleLink, setEnds, syncConnections, relatedLines, detachStandalone } from './connections'
+import { handleLink, lineEnds, setEnds, syncConnections, relatedLines, detachStandalone } from './connections'
 import { shapeLibrary, rememberShape } from './library'
 import { strokeOnly, hitGraphCurve } from './shapes'
 import { isAxesOnly, isCurve, isPlot, curveVisible } from './curves'
@@ -43,11 +44,11 @@ import { exportImage, validateSize } from './export'
 import { validate } from './validate'
 import { createEraser } from './eraser'
 import { beginInk } from './ink'
-import { recognizeInk } from './smartInk'
+import { recognizeInk, refineInk } from './smartInk'
 import { drawLasso, lassoUnits } from './lasso'
 import { boardTouch } from './boardTouch'
 import {
-  boardSize, boardColors, boardMenu, dockMarkup, updateDock, selectionTools, pageMenu, closePageSlide,
+  boardSize, boardColors, boardMenu, dockMarkup, updateDock, fitDock, selectionTools, pageMenu, closePageSlide,
   penMenu, eraserMenu, selectionMenu, insertMenu, darkPaper, slate, stylePresets,
 } from './whiteboard'
 
@@ -224,9 +225,11 @@ function setWhiteboard(active) {
     sel = []
     tool = 'pen'
     dock.innerHTML = dockMarkup(!!web)
+    delete dock.dataset.fit
     document.body.append(dock)
   } else {
     dock.remove()
+    document.body.style.removeProperty('--dock-base')
     rubber.hidden = true
     layers = editorState.layers
     tool = editorState.tool
@@ -478,13 +481,14 @@ async function init() {
 function toolbar() {
   if (whiteboard) updateDock(dock, tool, d, b, penColor(), eraseMode, past.length, future.length)
   if (tool !== 'eraser') rubber.hidden = true
-  const t = meta(tool) && tool !== 'line' && tool !== 'arrow' ? 'shapes' : tool
+  const t = tool === 'force' || (meta(tool) && tool !== 'line' && tool !== 'arrow') ? 'shapes' : tool
   document
     .querySelectorAll('nav .tool')
     .forEach((e) => e.classList.toggle('active', e.dataset.act === 'tool:' + t))
   $('#hint').textContent = ['select', 'hand'].includes(tool)
     ? ''
     : tool === 'lasso' ? '套索 · 圈住要选择的内容，Shift 加选'
+    : tool === 'force' ? '受力分析 · 从作用点拖出力，选中后可标注和分解'
     : toolName(tool) + ' · ' + (tool === 'pen' ? '再点画笔可设置智能书写，Esc 退出' : '单击插入或拖动绘制，Esc 取消')
   $('[data-act=undo]').disabled = !past.length
   $('[data-act=redo]').disabled = !future.length
@@ -558,7 +562,8 @@ function sidebar() {
       .map((list) => {
         const a = list[0],
           id = unit(a)
-        const label = list.length > 1 ? '组合 · ' + list.length : a.name || a.text || toolName(a.type)
+        const label = list.length > 1 ? '组合 · ' + list.length : a.name || a.text ||
+          (a.force != null ? '力矢量 ' + a.force : toolName(a.type))
         return (
           '<div data-layer="' +
           id +
@@ -602,6 +607,7 @@ function tabs() {
 function refresh() {
   previewId = adaptBlank(b) ? b.id : null
   connectionHint = null
+  guides = []
   toolbar()
   tabs()
   sidebar()
@@ -613,6 +619,7 @@ function saveView() {
 }
 function zoom(v, x = W / 2, y = H / 2, home = false) {
   connectionHint = null
+  guides = []
   const camera = view()
   const r = !v && !home && b.infinite && contentBounds(b.objects)
   if (r) {
@@ -737,6 +744,17 @@ function draw() {
   quickBounds = placeQuickBar(quickBar, !drag && tool === 'select' ? list : [], handles, nearby,
     { W, H, ox, oy, z, whiteboard, copying: !!copySource, curveFrame, curveIndex: list.length === 1 ? curveIndex(list[0]) : -1 })
   if (drag?.mode === 'lasso') drawLasso(ctx, drag.points, z)
+  if (drag?.inkLock) {
+    const shape = drag.inkPreview
+    if (shape.type === 'line') {
+      for (const point of lineEnds(shape)) drawSite(point, false)
+    } else {
+      const c = center(shape)
+      const inset = shape.type === 'ellipse' ? Math.SQRT1_2 : 1
+      for (const x of [-1, 1]) for (const y of [-1, 1])
+        drawSite(rotate({ x: c.x + x * inset * shape.w / 2, y: c.y + y * inset * shape.h / 2 }, c, shape.angle), false)
+    }
+  }
   if (drag?.mode === 'marquee') {
     const r = drag.r
     ctx.fillStyle = '#3167ee17'
@@ -746,6 +764,10 @@ function draw() {
     ctx.strokeRect(r.x, r.y, r.w, r.h)
   }
   for (const g of guides) {
+    if (g.kind) {
+      drawSmartGuide(ctx, g, z)
+      continue
+    }
     ctx.beginPath()
     ctx.strokeStyle = '#f51694'
     ctx.lineWidth = 1.1 / z
@@ -796,7 +818,11 @@ function outline(o, full, parent = null) {
   ctx.strokeStyle = full ? '#2064fa' : '#216dffb5'
   ctx.lineWidth = (full ? 1.5 : 1) / z
   ctx.fillStyle = '#fff'
-  ctx.strokeRect(0, 0, w, h)
+  // A decomposed force already has a projection on each side of the frame.
+  if (o.force != null && o.components) {
+    const gap = 6 / z
+    ctx.strokeRect(-gap, -gap, w + 2 * gap, h + 2 * gap)
+  } else ctx.strokeRect(0, 0, w, h)
   if (full && drag?.mode === 'origin') {
     drawOriginHandle(ctx, o, plotOrigin(o), z, whiteboard, drag)
   } else if (full) {
@@ -977,6 +1003,7 @@ function selectTool(t) {
   tool = t
   hover = null
   connectionHint = null
+  guides = []
   toolbar()
   draw()
 }
@@ -1052,17 +1079,28 @@ function rectangle(a, p) {
 function targetList(related) {
   const omit = new Set(related)
   return [
-    ...(b.infinite ? [] : [{ x: 0, y: 0, w: b.w, h: b.h }]),
+    ...(b.infinite ? [] : [{ x: 0, y: 0, w: b.w, h: b.h, board: true }]),
     ...units(nearby.filter((o) => !o.hidden && !sel.includes(unit(o)) && !omit.has(o))).map(box),
   ]
 }
-function previewConnection(e, p, other) {
-  connectionHint = d.snap && !e.altKey ? findConnection(nearby, p, z) : null
-  if (!connectionHint?.point) return
-  const id = connectionHint.target.id, site = connectionHint.point.site
-  // Do not collapse the line by snapping both ends to the very same site.
-  if (id === other?.id && site === other.site) connectionHint.point = null
-  else return { id, site }
+function lineTarget(e, p, o, start, other, forceOrigin = false) {
+  const snap = d.snap && !e.altKey
+  guides = []
+  connectionHint = snap ? findConnection(nearby, p, z) : null
+  if (connectionHint?.point) {
+    const id = connectionHint.target.id, { site } = connectionHint.point
+    if (id !== other?.id || site !== other.site)
+      return { point: connectionHint.point, link: { id, site } }
+    // Do not collapse the line by snapping both ends to the very same site.
+    connectionHint.point = null
+  }
+  const { point, lines, anchor } = smartPoint(nearby, p, z, {
+    start, exclude: o?.id, snap, guides: d.guides && !e.altKey, shift: e.shiftKey, forceOrigin,
+  })
+  guides = lines
+  if (forceOrigin && anchor?.site === 'center')
+    return { point, link: { id: anchor.id, site: 'center' } }
+  return { point }
 }
 function showRubber(p) {
   rubber.hidden = false
@@ -1248,6 +1286,11 @@ function sampleInk(e, end = false) {
   const rest = gesture.rest
   const steady = rest && Math.hypot(e.clientX - rest.x, e.clientY - rest.y) <
       (gesture.kind === 'touch' ? 9 : 5)
+  if (gesture.inkLock) {
+    gesture.inkPreview = steady ? gesture.inkLock : refineInk(gesture.inkLock,
+      e.clientX - rest.x, e.clientY - rest.y, z, d.snap && !e.altKey, e.shiftKey, gesture.o)
+    return true
+  }
   if (gesture.inkPreview && steady) return false
   const changed = gesture.ink(e)
   if (!smartInk || end || !changed || steady) {
@@ -1263,7 +1306,14 @@ function sampleInk(e, end = false) {
     gesture.hold = setTimeout(() => {
       if (drag !== gesture) return
       gesture.inkPreview = recognizeInk(shape, z, snap)
-      if (gesture.inkPreview) draw()
+      if (!gesture.inkPreview) return
+      draw()
+      // Give the user a chance to resume writing before locking the geometry.
+      gesture.hold = setTimeout(() => {
+        if (drag !== gesture) return
+        gesture.inkLock = gesture.inkPreview
+        draw()
+      }, 400)
     }, 520)
   }
   return changed
@@ -1290,6 +1340,7 @@ surface.onpointerdown = (e) => {
   const p = pos(e), handle = knob(p), k = handle?.k
   const state = { p, sx: e.clientX, sy: e.clientY, id: e.pointerId, kind: e.pointerType, moved: false }
   connectionHint = null
+  guides = []
   surface.setPointerCapture(e.pointerId)
   if (tool === 'hand' || space || e.button === 1) {
     drag = { ...state, mode: 'pan', x: view().ox, y: view().oy }
@@ -1303,7 +1354,11 @@ surface.onpointerdown = (e) => {
   } else if (tool !== 'select') {
     const page = sheet()
     if (!page.infinite && (p.x < 0 || p.y < 0 || p.x > page.w || p.y > page.h)) return
-    const o = make(tool, p.x, p.y, 0.01, 0.01)
+    const o = make(tool === 'force' ? 'arrow' : tool, p.x, p.y, 0.01, 0.01)
+    if (tool === 'force') {
+      Object.assign(o, { force: 'F', heads: 1, stroke: darkPaper(page.bg) ? '#ffcf45' : '#d73c39', sw: 4 },
+        shapeStyles.get('force'))
+    }
     if (tool === 'text') applyTextStyle(o, page.bg)
     if (isPlot(tool) && darkPaper(page.bg)) o.stroke = '#80c3ff'
     const shape = meta(tool)
@@ -1326,9 +1381,10 @@ surface.onpointerdown = (e) => {
     if (tool !== 'pen' || !whiteboard) choose([o])
     layers = false
     panel.scrollTop = 0
-    if (lineType(tool)) {
-      drag.startLink = previewConnection(e, p)
-      if (drag.startLink) drag.p = connectionHint.point
+    if (lineType(o.type)) {
+      const start = lineTarget(e, p, o, null, null, o.force != null)
+      drag.startLink = start.link
+      drag.p = start.point
     }
   } else if (k && k !== 'origin') {
     copySource = null
@@ -1421,12 +1477,15 @@ function movePointer(e) {
   let p = pos(e)
   if (tool === 'eraser' && !space && (!drag || drag.id === e.pointerId)) showRubber(p)
   if (!drag) {
-    const old = hover, previous = connectionHint
+    const old = hover, previous = connectionHint, hadGuides = guides.length
     hover = tool === 'select' ? at(p) : null
-    if (lineType(tool) && !space) previewConnection(e, p)
-    else connectionHint = null
+    if ((lineType(tool) || tool === 'force') && !space) lineTarget(e, p)
+    else {
+      connectionHint = null
+      guides = []
+    }
     if (
-      old !== hover ||
+      old !== hover || hadGuides || guides.length ||
       previous?.target !== connectionHint?.target ||
       previous?.point?.site !== connectionHint?.point?.site
     ) draw()
@@ -1463,12 +1522,12 @@ function movePointer(e) {
     b.objects = drag.erase(p)
   } else if (mode === 'create') {
     const snap = d.snap && !e.altKey
-    if (lineType(tool)) {
+    if (lineType(o.type)) {
       if (drag.startLink) o.startLink = drag.startLink
-      const link = previewConnection(e, p, o.startLink)
+      const { link, point } = lineTarget(e, p, o, start, o.startLink)
       if (link) o.endLink = link
       else delete o.endLink
-      setEnds(o, start, connectionHint?.point || snapPoint(start, p, z, snap, e.shiftKey))
+      setEnds(o, start, point)
     } else {
       p = snapPoint(start, p, z, snap && tool !== 'text', e.shiftKey, true)
       Object.assign(o, rectangle(start, p))
@@ -1510,16 +1569,18 @@ function movePointer(e) {
   } else if (mode === 'resize') {
     // Displaced resize squares still pull the original corner, without a jump.
     if (drag.anchor) p = { x: drag.anchor.x + dx / z, y: drag.anchor.y + dy / z }
-    const next = resize(list, k, p, e.shiftKey || (ratio && list.length === 1))
     if (list.length === 1 && lineType(list[0].type)) {
-      const side = handleLink(list[0], k)
-      const other = side === 'startLink' ? list[0].endLink : list[0].startLink
-      const link = previewConnection(e, p, other)
-      if (link) next[0][side] = link
-      else delete next[0][side]
-      replace(next)
-      syncConnections(b, next)
-    } else transformSelection(next)
+      const line = { ...list[0] }
+      const side = handleLink(line, k)
+      const first = side === 'startLink'
+      const other = first ? line.endLink : line.startLink
+      const fixed = lineEnds(line)[first ? 1 : 0]
+      const { point, link } = lineTarget(e, p, line, fixed, other, first && line.force != null)
+      if (link) line[side] = link
+      else delete line[side]
+      setEnds(line, first ? point : fixed, first ? fixed : point)
+      replace([line])
+    } else transformSelection(resize(list, k, p, e.shiftKey || (ratio && list.length === 1)))
   } else if (mode === 'rotate') {
     const delta = ((Math.atan2(p.y - c.y, p.x - c.x) - drag.angle) * 180) / Math.PI
     const base = drag.originalFrame.angle + lineOffset(drag.originalFrame)
@@ -1561,6 +1622,7 @@ surface.onpointerleave = () => {
   hover = null
   if (!drag) {
     connectionHint = null
+    guides = []
     draw()
   }
 }
@@ -1624,7 +1686,10 @@ surface.onpointerup = (e) => {
     if (drag.mode === 'origin') updateOrigin(e)
     else updateCurveDrag(e)
   }
-  const { mode, moved, o, single, clickSelection } = drag
+  if ((drag.mode === 'create' && lineType(drag.o.type)) ||
+      (drag.mode === 'resize' && drag.list.length === 1 && lineType(drag.list[0].type)))
+    movePointer(e)
+  const { mode, moved, o, single, clickSelection, p: dragStartPoint, startLink: dragStartLink } = drag
   const joined = drag.join?.preview && finishJoin(drag)
   if (mode === 'erase') {
     b.objects = drag.erase(pos(e))
@@ -1638,7 +1703,10 @@ surface.onpointerup = (e) => {
     checkCurve(joined)
   } else if (mode === 'erase') commit()
   else if (mode === 'create') {
-    if (!moved && tool !== 'pen') {
+    if (!moved && tool === 'force') {
+      if (dragStartLink) o.startLink = dragStartLink
+      setEnds(o, dragStartPoint, { x: dragStartPoint.x + 140, y: dragStartPoint.y - 105 })
+    } else if (!moved && tool !== 'pen') {
       const dims = defaultSize(tool)
       const page = sheet()
       o.w = page.infinite ? dims[0] : Math.min(dims[0], page.w)
@@ -1703,9 +1771,9 @@ function rewindDrag(keepPan) {
 }
 function abort() {
   if (touches.active) return touches.reset()
-  const copying = drag?.originalObjects || ['curveMove', 'curveResize', 'marker'].includes(drag?.mode)
+  const keepTool = drag?.ink || drag?.originalObjects || ['curveMove', 'curveResize', 'marker'].includes(drag?.mode)
   rewindDrag(false)
-  if (copying) return refresh()
+  if (keepTool) return refresh()
   sel = []
   selectTool('select')
   sidebar()
@@ -1736,7 +1804,20 @@ surface.onwheel = (e) => {
     saveView()
   }
 }
-new ResizeObserver(draw).observe(stage)
+function fitViewport() {
+  if (whiteboard) fitDock(dock)
+  draw()
+}
+new ResizeObserver(fitViewport).observe(stage)
+// Windows can move the WebView to another monitor without changing its
+// CSS dimensions. Refresh the canvas backing store and the dock together.
+function watchScale() {
+  matchMedia('(resolution: ' + devicePixelRatio + 'dppx)').addEventListener('change', () => {
+    watchScale()
+    fitViewport()
+  }, { once: true })
+}
+watchScale()
 // Project files, imports and dialogs
 function download(blob, name) {
   const a = document.createElement('a')
@@ -1789,6 +1870,7 @@ function confirmExit() {
 }
 web?.addEventListener('message', ({ data }) => {
   if (data === 'fullscreen-on' || data === 'fullscreen-off') setWhiteboard(data === 'fullscreen-on')
+  else if (data === 'scale-changed') requestAnimationFrame(fitViewport)
   else if (data === 'fullscreen-error') toast('全屏切换失败，请重试')
   else if (data === 'confirm-exit') confirmExit()
   else if (data.startsWith('saved:')) {
@@ -2149,7 +2231,7 @@ function rememberStyle(o, key) {
     return
   }
   if (key !== 'fill' && key !== 'stroke' && key !== 'sw') return
-  const category = meta(o.type)?.category
+  const category = o.force != null ? 'force' : meta(o.type)?.category
   if (!category) return
   const style = shapeStyles.get(category) ?? {}
   style[key] = o[key]
@@ -2340,7 +2422,7 @@ panel.onchange = (e) => {
     }
     value = '#' + value
   }
-  setProp(key, value)
+  setProp(key, key === 'force' ? value.trim().slice(0, 12) : value)
 }
 panel.onkeydown = (e) => {
   if (e.key === 'Enter' && !e.isComposing && e.target.tagName === 'INPUT') e.target.blur()
@@ -2349,8 +2431,19 @@ panel.onkeydown = (e) => {
     setTimeout(() => (preserveInspector = false), 0)
   }
 }
+menu.onchange = (e) => {
+  if (e.target.dataset.prop === 'force' && selected()[0]?.force != null)
+    setProp('force', e.target.value.trim().slice(0, 12))
+}
+menu.onkeydown = (e) => {
+  if (e.target.dataset.prop === 'force' && e.key === 'Enter' && !e.isComposing) {
+    e.target.blur()
+    hideMenu()
+  }
+}
 function hideMenu() {
   if (menu.hidden) return
+  menu.querySelector('input[data-prop=force]:focus')?.blur()
   menu.firstElementChild?.dispose?.()
   menuAnchor?.removeAttribute('aria-expanded')
   menuAnchor = null
@@ -2541,7 +2634,8 @@ window.onblur = () => {
     rewindDrag(false)
     refresh()
   }
-  if (connectionHint && !drag) {
+  if ((connectionHint || guides.length) && !drag) {
+    guides = []
     connectionHint = null
     draw()
   }
@@ -2590,15 +2684,13 @@ function act(action, el) {
       popup(boardMenu(d, $('#saved').textContent, z), el)
       return
     case 'quick': {
+      if (arg === 'force' && a?.force != null) return popup(forceControls(a), el)
       const curve = list.length === 1 && focusedCurve(a)
       popup(quickMenu(arg, curve ? [curve] : list), el)
       return
     }
     case 'dash':
       setProp('dash', arg)
-      return
-    case 'more':
-      popup(insertMenu(), el)
       return
     case 'boardSetup':
       sel = []
@@ -2791,6 +2883,8 @@ function act(action, el) {
       button.innerHTML = icon(hidden ? 'PanelRightOpen' : 'PanelRightClose')
       return
     }
+    case 'more':
+    case 'shortcut':
     case 'recent':
     case 'flow':
     case 'tool':
@@ -2799,12 +2893,12 @@ function act(action, el) {
       if (whiteboard && arg === tool && el && arg === 'eraser') return popup(eraserMenu(eraseMode, eraseSize), el)
       if (whiteboard && arg === 'select' && dock.contains(el) && ['select', 'lasso'].includes(tool))
         return popup(selectionMenu(tool), el)
-      if (arg === 'shapes') {
+      if (cmd === 'more' || arg === 'shapes') {
         const curves = val === 'curves'
-        const anchor = whiteboard ? dock.querySelector(curves ? '[data-act=more]' : '[data-act="tool:shapes"]') : el
         const gallery = shapeLibrary()
         if (curves) gallery.classList.add('curve-shortcut')
-        popup(gallery, anchor)
+        else if (whiteboard) gallery.insertAdjacentHTML('beforeend', insertMenu())
+        popup(gallery, el)
         if (curves) gallery.goToCategory('函数曲线')
         else gallery.restorePosition()
         if (!whiteboard) $('#shapeSearch').focus({ preventScroll: true })

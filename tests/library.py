@@ -79,7 +79,8 @@ def picker(page):
     check_title(results, "矩形")
     expect(menu.locator(".shape-categories button").first).to_have_text("最近")
     expect(menu.get_by_role("button", name="全部", exact=True)).to_have_count(0)
-    expect(menu.locator(".library-head")).to_have_text("形状库")
+    expect(menu.locator(".library-head b")).to_have_text("形状库")
+    expect(menu.locator('.library-head [data-act="shortcut:force"]')).to_be_visible()
     expect(results.locator("h4").first).to_have_text("矩形")
     curves = results.get_by_role("heading", name="函数曲线")
     curves.evaluate("h => h.scrollIntoView({block: 'start'})")
@@ -159,7 +160,7 @@ def picker(page):
     check_title(results, "函数曲线")
     search.fill("齿轮")
     check_title(results, "符号与图示")
-    expect(menu.locator(".library-head")).to_have_text("形状库")
+    expect(menu.locator(".library-head b")).to_have_text("形状库")
     jump("最近")
     expect(search).to_have_value("")
     search.fill("圆角矩形")
@@ -186,7 +187,7 @@ def remember_position(page):
     page.route(URL, lambda route: route.fulfill(path=INDEX, content_type="text/html"))
     page.goto(URL)
     find, key = page.locator, page.keyboard.press
-    open_board = find('#dock [data-act="tool:shapes"]').tap
+    open_board = find('#dock [data-act="more"]').tap
     open_editor = find('nav [data-act="tool:shapes"]').click
     rail, results = find(".shape-categories"), find(".shape-results")
     active = rail.locator('[aria-pressed="true"]')
@@ -243,8 +244,7 @@ def remember_position(page):
     print("PASS returning from Recent restores the same row after a recent shape is inserted")
     find("#shapeSearch").fill("圆角矩形")
     key("Escape")
-    find('#dock [data-act="more"]').tap()
-    find('#menu [data-act="tool:shapes:curves"]').tap()
+    find('#dock [data-act="tool:shapes:curves"]').tap()
     check_title(results, "函数曲线")
     key("Escape")
     open_board()

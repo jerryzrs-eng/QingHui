@@ -252,8 +252,7 @@ def exercise(page):
     print("PASS touch dot and pen release at a new position")
 
     key("Control+t")
-    dock.locator('[data-act="more"]').tap()
-    find('#menu [data-act="tool:shapes:curves"]').tap()
+    dock.locator('[data-act="tool:shapes:curves"]').tap()
     find('#shapeLibrary [data-act="tool:fnAxes"]').tap()
     page.touchscreen.tap(520, 350)
     axes, = active()["objects"]
@@ -275,8 +274,7 @@ def exercise(page):
     print("PASS touch origin snap and two-finger pan rollback with frame and selection preserved")
 
     key("Control+t")
-    dock.locator('[data-act="more"]').tap()
-    find('#menu [data-act="tool:shapes:curves"]').tap()
+    dock.locator('[data-act="tool:shapes:curves"]').tap()
     find('#shapeLibrary [data-act="tool:fnQuadratic"]').tap()
     page.touchscreen.tap(520, 350)
     key("Tab")

@@ -30,7 +30,47 @@ function nearest(rect, targets, axis, size, threshold) {
       }
     }
   }
-  return { delta, matches }
+  return { delta, matches, distance }
+}
+
+// Find a run of three objects in the same row/column. Only the two
+// immediate neighbours on either side can form a visible pair of gaps.
+function equalGaps(rect, targets, axis, size, cross, length, threshold, best) {
+  if (targets.length < 2) return
+  const begin = rect[axis], end = begin + rect[size]
+  const low = rect[cross], high = low + rect[length]
+  let left, before, right, after
+  const far = (t) => t[axis] + t[size]
+  for (const t of targets) {
+    if (t.board || t[cross] + t[length] < low || t[cross] > high) continue
+    if (far(t) <= begin) {
+      if (!left || far(t) > far(left)) {
+        before = left
+        left = t
+      } else if (!before || far(t) > far(before)) before = t
+    } else if (t[axis] >= end) {
+      if (!right || t[axis] < right[axis]) {
+        after = right
+        right = t
+      } else if (!after || t[axis] < after[axis]) after = t
+    }
+  }
+  function check(a, b, c, delta) {
+    if (Math.abs(delta) > threshold || Math.abs(delta) >= best.distance - epsilon) return
+    const lo = Math.max(low, a[cross], b[cross], c[cross])
+    const hi = Math.min(high, a[cross] + a[length], b[cross] + b[length], c[cross] + c[length])
+    if (lo > hi) return
+    const pos = (t) => t[axis] + (t === rect ? delta : 0)
+    const gap = pos(b) - pos(a) - a[size]
+    if (gap < threshold) return
+    best.delta = delta
+    best.distance = Math.abs(delta)
+    best.matches = []
+    best.spacing = { kind: 'gap', axis, pos: (lo + hi) / 2, gap, ends: [pos(b), pos(c)] }
+  }
+  if (left && right) check(left, rect, right, ((right[axis] - end) - (begin - far(left))) / 2)
+  if (left && before) check(before, left, rect, left[axis] - far(before) - (begin - far(left)))
+  if (right && after) check(rect, right, after, right[axis] - end - (after[axis] - far(right)))
 }
 
 export function snapMove(rect, targets, z, guides = true, snap = true) {
@@ -39,6 +79,8 @@ export function snapMove(rect, targets, z, guides = true, snap = true) {
   const threshold = 6 / (z > 0 ? z : 1)
   const x = nearest(rect, targets, 'x', 'w', threshold)
   const y = nearest(rect, targets, 'y', 'h', threshold)
+  equalGaps(rect, targets, 'x', 'w', 'y', 'h', threshold, x)
+  equalGaps(rect, targets, 'y', 'h', 'x', 'w', threshold, y)
   const dx = snap ? x.delta : 0,
     dy = snap ? y.delta : 0
   function append(matches, axis, cross, length, offset) {
@@ -58,6 +100,8 @@ export function snapMove(rect, targets, z, guides = true, snap = true) {
   if (guides) {
     append(x.matches, 'x', 'y', 'h', dy)
     append(y.matches, 'y', 'x', 'w', dx)
+    if (x.spacing) lines.push(x.spacing)
+    if (y.spacing) lines.push(y.spacing)
   }
   return { dx, dy, lines }
 }

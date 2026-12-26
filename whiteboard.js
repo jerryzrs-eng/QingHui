@@ -1,4 +1,5 @@
 import { btn, icon, esc, toolName, inkToggle } from './ui.js'
+import { isPlot } from './curves.js'
 import { clamp } from './model.js'
 export { pageMenu, closePageSlide } from './pageList.js'
 
@@ -28,9 +29,12 @@ export function dockMarkup(native) {
       tile('tool:eraser', 'Eraser', '擦除', '擦除  E · 再点切换橡皮') +
       tile('tool:select', 'MousePointerSquareDashed', '选择', '选择  V · 再点切换套索') + '<i></i>' +
       tile('undo', 'Undo2', '撤销', '撤销  Ctrl+Z') + tile('redo', 'Redo2', '恢复', '恢复  Ctrl+Y')) +
-    group('形状与工具',
-      tile('tool:shapes', 'Shapes', '形状') + tile('tool:hand', 'Hand', '抓手', '抓手  H') +
-      tile('more', 'Ellipsis', '更多')) +
+    group('绘图与工具',
+      tile('tool:line', 'Slash', '直线', '直线  L') +
+      tile('tool:arrow', 'MoveUpRight', '箭头', '箭头  A') +
+      tile('tool:shapes:curves', 'ChartSpline', '函数', '函数曲线与坐标系') + '<i></i>' +
+      tile('tool:hand', 'Hand', '抓手', '抓手  H') +
+      tile('more', 'Shapes', '更多', '更多工具与形状库')) +
     '</div>' +
     group('画布',
       btn('prev', 'ChevronLeft', '上一页  Page Up') +
@@ -58,7 +62,7 @@ export function updateDock(dock, tool, doc, board, ink, eraseMode, undo, redo) {
   const eraser = control('tool:eraser'), mode = eraseMode === 'pixel' ? '像素擦' : '对象擦'
   eraser.title = mode + ' · 再点切换'
   eraser.querySelector('span').textContent = tool === 'eraser' ? mode : '擦除'
-  const direct = ['tool:pen', 'tool:eraser', 'tool:select', 'tool:hand']
+  const direct = ['tool:pen', 'tool:eraser', 'tool:select', 'tool:hand', 'tool:line', 'tool:arrow']
   const choice = control('tool:select')
   const lasso = tool === 'lasso'
   if (choice.hasAttribute('data-lasso') !== lasso) {
@@ -69,17 +73,64 @@ export function updateDock(dock, tool, doc, board, ink, eraseMode, undo, redo) {
     choice.querySelector('span').textContent = lasso ? '套索' : '选择'
   }
   const current = lasso ? 'tool:select' : direct.includes('tool:' + tool) ? 'tool:' + tool
-    : ['text', 'image'].includes(tool) ? 'more' : 'tool:shapes'
-  const shape = control('tool:shapes')
-  const drawing = current === 'tool:shapes'
-  shape.querySelector('svg').outerHTML = icon(drawing ? tool : 'Shapes', 21)
-  shape.title = drawing ? '形状 · ' + toolName(tool) : '形状'
+    : isPlot(tool) ? 'tool:shapes:curves' : 'more'
+  const more = control('more')
+  const name = tool === 'force' ? '受力分析' : toolName(tool)
+  const glyph = current !== 'more' ? 'Shapes' : tool === 'force' ? 'phyForce' : tool === 'text' ? 'Type' : tool
+  if (more.dataset.glyph !== glyph) {
+    more.dataset.glyph = glyph
+    more.querySelector('svg').outerHTML = icon(glyph, 21)
+    more.title = current === 'more' ? '更多 · ' + name : '更多工具与形状库'
+    more.setAttribute('aria-label', more.title)
+  }
   dock.style.setProperty('--ink-color', ink)
-  for (const action of [...direct, 'tool:shapes', 'more']) {
+  for (const action of [...direct, 'tool:shapes:curves', 'more']) {
     const active = action === current
     control(action).classList.toggle('active', active)
     control(action).setAttribute('aria-pressed', active)
   }
+  fitDock(dock)
+}
+
+// WebView2 has already converted the monitor's DPI into CSS pixels. Use
+// actual group widths, including the native minimize button and page count.
+export function fitDock(dock) {
+  if (!dock.isConnected) return
+  const [left, middle, right] = dock.children
+  const digits = right.querySelector('.wb-pages').textContent.length
+  const key = [innerWidth, innerHeight, devicePixelRatio, digits, left.childElementCount].join('/')
+  if (dock.dataset.fit === key) return
+  dock.dataset.fit = key
+  // Use a compact single row on short displays (1080p at 150% = 1280×720).
+  // At higher DPI a narrower target still covers at least 55 physical pixels.
+  const min = clamp(Math.ceil(55 / devicePixelRatio), 38, 44)
+  const max = clamp(Math.round(innerHeight * 0.075), 54, 64)
+  const size = (width) => dock.style.setProperty('--tile', Math.max(min, Math.min(max, Math.floor(width))) + 'px')
+  const width = (el) => el.getBoundingClientRect().width
+  const count = (el) => el.querySelectorAll('.wb-tile').length
+  dock.dataset.rows = 1
+  size(max)
+  const gap = parseFloat(getComputedStyle(dock).columnGap)
+  const room = width(dock) - 2 // Subpixel rounding at fractional DPI.
+  const centerCount = count(middle), sideCount = count(left)
+  const midTrim = width(middle) - centerCount * max
+  const sideTrim = width(left) - sideCount * max
+  const free = room - midTrim - 2 * gap
+  // Keep both central groups centered. At the minimum button size Grid
+  // may borrow slack from the narrower side before wrapping.
+  size(Math.min((free - 2 * sideTrim) / (centerCount + 2 * sideCount),
+    (free - 2 * width(right)) / centerCount))
+  if (width(middle) + width(left) + width(right) + 2 * gap > room) {
+    const rows = centerCount * min + midTrim <= room ? 2 : 3
+    dock.dataset.rows = rows
+    const span = rows === 2 ? middle : middle.lastElementChild
+    const n = count(span), trim = width(span) - n * min
+    const sideLimit = (room - gap - sideTrim - width(right)) / sideCount
+    size(Math.min((room - trim) / n, sideLimit))
+    if (width(left) + width(right) + gap > room) dock.dataset.rows = 4
+  }
+  // Reserve the rendered height for page notices, menus and the selection bar.
+  document.body.style.setProperty('--dock-base', Math.ceil(dock.getBoundingClientRect().height) + 16 + 'px')
 }
 
 export function boardMenu(d, status, zoom) {
@@ -96,11 +147,12 @@ export function boardMenu(d, status, zoom) {
 }
 
 export function insertMenu() {
-  return '<div class="wb-more">' + grid([
-    ['boardProps', 'SlidersHorizontal', '属性', '属性  Tab'],
+  // Keep the shortcuts next to the dock while the gallery scrolls independently.
+  return '<div class="wb-more" role="group" aria-label="常用工具">' + grid([
     ['tool:text', 'Type', '文本'], ['tool:image', 'Image', '图片'],
-    ['tool:line', 'Slash', '直线'], ['tool:arrow', 'MoveUpRight', '箭头'],
-    ['tool:shapes:curves', 'ChartSpline', '函数曲线'],
+    ['shortcut:fnAxes', 'fnAxes', '坐标系', '直角坐标系'],
+    ['tool:force', 'phyForce', '受力分析'],
+    ['boardProps', 'SlidersHorizontal', '属性', '属性  Tab'],
   ]) + '</div>'
 }
 

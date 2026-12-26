@@ -131,7 +131,7 @@ def exercise(page):
     print("PASS quick release, resuming a stroke, short marks, touch takeover and local opt-out")
 
     key("Control+t")
-    act("tool:shapes")
+    act("more")
     find(".shape-categories").get_by_text("物理", exact=True).tap()
     expect(find(".physics button")).to_have_count(60)
     assert find(".physics h5").all_text_contents() == ["力学", "受力分析", "电学", "电磁学", "光学", "波动"]
@@ -147,7 +147,7 @@ def exercise(page):
     key("Tab")
     assert objects()[0]["coils"] == 12
 
-    act("tool:shapes")
+    act("more")
     find("#shapeSearch").fill("滑动变阻器")
     act("tool:phyRheostat", "#shapeLibrary")
     mouse.click(520, 415)

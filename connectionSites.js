@@ -87,7 +87,8 @@ function worldSites(o, sites) {
 }
 
 export function connectionSites(o) {
-  return o.type === 'pen' || lineType(o.type) ? [] : worldSites(o, geometry(o).sites)
+  if (o.type === 'pen' || lineType(o.type)) return []
+  return [...worldSites(o, geometry(o).sites), { ...center(o), site: 'center' }]
 }
 
 export function findConnection(objects, p, z) {

@@ -32,7 +32,7 @@ def exercise(page):
         field.press("Enter")
 
     def insert(kind, board=False):
-        act("tool:shapes", "#dock" if board else "nav")
+        act("more" if board else "tool:shapes", "#dock" if board else "nav")
         page.locator("#shapeLibrary").get_by_role("button", name="函数曲线", exact=True).click()
         act("tool:" + kind, "#shapeLibrary")
         paper = page.locator("#paper").bounding_box()
@@ -394,8 +394,7 @@ def exercise(page):
     print("PASS whiteboard curve insertion, axis preset, stroke color and width")
 
     act("add", "#dock")
-    act("more", "#dock")
-    act("tool:shapes:curves", "#menu")
+    act("tool:shapes:curves", "#dock")
     act("tool:fnAxes", "#shapeLibrary")
     page.mouse.click(520, 350)
     obj, = save()["boards"][-1]["objects"]

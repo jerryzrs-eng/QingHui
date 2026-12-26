@@ -194,8 +194,7 @@ def exercise(page):
 
     act("whiteboard", "header")
     act("add", "#dock")
-    act("more", "#dock")
-    act("tool:shapes:curves", "#menu")
+    act("tool:shapes:curves", "#dock")
     act("tool:fnAxes", "#shapeLibrary")
     page.mouse.click(520, 350)
     act("graph:add", "#quickBar")

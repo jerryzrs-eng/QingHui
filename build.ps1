@@ -102,7 +102,7 @@ try {
     Write-Host '[4/4] Checking executable'
     Invoke-Tool $python.Source @pythonArgs native\verify.py "$stage\QingHui.exe" dist\index.html
     if ($Test) {
-        foreach ($suite in 'text','shapes','files','library','interface','connections','whiteboard','curves','gestures','quick','infinite','multitouch','pages','page_order','thumbnails','graph','graph_transform','graph_eraser','graph_markers','teaching') {
+        foreach ($suite in 'text','shapes','files','library','interface','connections','whiteboard','curves','gestures','quick','infinite','multitouch','pages','page_order','thumbnails','graph','graph_transform','graph_eraser','graph_markers','teaching','vectors','ink_refine','dock') {
             Invoke-Tool $python.Source @pythonArgs "tests\$suite.py"
         }
     }
