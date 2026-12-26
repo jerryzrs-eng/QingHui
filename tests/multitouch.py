@@ -92,6 +92,11 @@ def exercise(page):
     touch("Start", (190, 340), (670, 340))
     touch("Move", (280, 300), (520, 300))
     expect(badge).to_contain_text("100%")
+    # A pinch keeps its original anchor even if the midpoint drifts.
+    touch("End")
+    camera(active(), 1, 30, 40)
+    touch("Start", (280, 300), (520, 300))
+    touch("Move", (250, 260), (490, 260))
     touch("End")
     camera(active(), 1, 0, 0)
     ink(380, 240)
@@ -294,6 +299,27 @@ def exercise(page):
     assert active()["objects"] == [dict(curve, plot=dict(curve["plot"], start=1))]
     print("PASS touch curve translation, rollback and separate origin and trim gestures")
 
+    key("Control+t")
+    touch("Start", (300, 400), (700, 400))
+    for d in [3, -5, 4, -2, 5]:
+        touch("Move", (300 - d, 400 + d // 2), (700 + d, 400 - d // 2))
+    expect(badge).to_be_hidden()
+    touch("Move", (262, 399), (738, 401))
+    expect(badge).to_have_text("120%")
+    for d in [9, 11, 8, 12]:
+        # Fluctuate around the 125% rounding boundary.
+        touch("Move", (260 - d, 402), (740 + d, 400))
+        page.evaluate("() => new Promise(requestAnimationFrame)")
+        expect(badge).to_have_text("120%")
+    touch("Move", (240, 400), (760, 400))
+    expect(badge).to_have_text("130%")
+    touch("Move", (300, 460), (875, 460))
+    expect(badge).to_be_hidden()
+    touch("Move", (330, 480), (990, 480))
+    touch("End")
+    camera(active(), 1.3, 190, 80)
+    print("PASS jitter rejection, coarse pinch steps, hysteresis and zoom lock while panning")
+
     # Start on the margin of a fixed sheet. Its initial fit reserves dock
     # space and therefore has a different origin than an explicit zoom.
     enter_editor(page)
@@ -308,15 +334,21 @@ def exercise(page):
     origin = find("#paper").bounding_box()
     assert origin["x"] > 9
     touch("Start", (9, 300), (409, 300))
+    # Both fingers travel right at different speeds. Changing their
+    # spacing while panning must not change the scale, even by 50%.
     touch("Move", (60, 340), (660, 340))
+    page.evaluate("() => new Promise(requestAnimationFrame)")
+    expect(badge).to_be_hidden()
+    assert abs(find("#paper").bounding_box()["width"] - origin["width"]) < 1
+    touch("Move", (210, 340), (510, 340))
     expect(badge).to_be_visible()
-    expect(badge).to_contain_text(str(round(150 * origin["width"] / fixed["w"])) + "%")
+    expect(badge).to_contain_text(str(round(50 * origin["width"] / fixed["w"])) + "%")
     touch("End")
     expect(badge).to_be_hidden()
     final = find("#paper").bounding_box()
-    assert abs(final["width"] - 1.5 * origin["width"]) < 1
-    assert abs(final["x"] - (360 - 1.5 * (209 - origin["x"]))) < 1
-    assert abs(final["y"] - (340 - 1.5 * (300 - origin["y"]))) < 1
+    assert abs(final["width"] - 0.5 * origin["width"]) < 1
+    assert abs(final["x"] - (360 - 0.5 * (209 - origin["x"]))) < 1
+    assert abs(final["y"] - (340 - 0.5 * (300 - origin["y"]))) < 1
     assert active() == fixed
     enter_editor(page)
     assert find("#paper").bounding_box() == editor_view

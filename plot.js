@@ -3,6 +3,7 @@ import { readCuts, record } from './validateValues.js'
 
 const limit = 100000
 const maxCurves = 128
+const maxMarkers = 256
 const ends = [['start', 'xMin', 'cutStart'], ['end', 'xMax', 'cutEnd']]
 const inWindow = (p, x) => Math.max(p.xMin, Math.min(p.xMax, x))
 const identity = { x: 0, y: 0, sx: 1, sy: 1 }
@@ -107,7 +108,24 @@ export function graphRange(source) {
   return { xMin, xMax, yMin, yMax }
 }
 
-// Store only the coefficients and trim. The window belongs to the axes.
+// Keep the formula's horizontal argument, including when a trim or range
+// change puts a marker off-screen. Its height always follows the formula.
+function readMarkers(type, markers) {
+  if (!Array.isArray(markers)) throw Error('无效的曲线标记')
+  if (markers.length > maxMarkers) throw Error('每条曲线最多添加 ' + maxMarkers + ' 个标记')
+  return Array.from(markers, (item) => {
+    if (!record(item) || Object.keys(item).some((key) => !['x', 'branch', 'guides'].includes(key)) ||
+        (item.branch !== undefined && (type !== 'fnHyperbola' || item.branch !== -1)) ||
+        (item.guides !== undefined && typeof item.guides !== 'boolean'))
+      throw Error('无效的曲线标记')
+    const marker = { x: coordinate(item.x) }
+    if (item.branch === -1) marker.branch = -1
+    if (item.guides === false) marker.guides = false
+    return marker
+  })
+}
+
+// Store coefficients, trim and markers. The window belongs to the axes.
 function readCurve(spec, source, frame) {
   const { xMin, xMax } = frame
   const start = coordinate(source.start), end = coordinate(source.end)
@@ -125,6 +143,7 @@ function readCurve(spec, source, frame) {
   if (start < xMin || end > xMax || start > end || (start === end && !outside) || reversed)
     throw Error('截断起点应小于终点，两者都要在横轴范围内')
   for (const { key } of spec.coeffs) plot[key] = source[key]
+  if (source.markers !== undefined) plot.markers = readMarkers(spec.type, source.markers)
   const problem = curveParamError(spec.type, { xMin, xMax, ...plot })
   if (problem) throw Error(problem)
   return plot
@@ -189,6 +208,7 @@ export function readPlot(spec, source, previous) {
     if ('curves' in source) throw Error('函数曲线不能嵌套')
     return { ...plot, ...readCurve(spec, source, plot) }
   }
+  if ('markers' in source) throw Error('请将标记添加到函数曲线上')
   if (!plot.axes || typeof source.labels !== 'boolean' || !['O', '0', 'none'].includes(source.origin))
     throw Error('无效的直角坐标系设置')
   plot.labels = source.labels
@@ -322,6 +342,7 @@ export function editGraphCurve(parent, index, changes) {
   if (!curve?.plot) throw Error('找不到该曲线')
   const { stroke = curve.stroke, sw = curve.sw, dash = curve.dash, ...params } = changes
   const plot = { ...curve.plot, ...params }
+  if (plot.markers === undefined) delete plot.markers
   if ('start' in changes) delete plot.cutStart
   if ('end' in changes) delete plot.cutEnd
   const curves = parent.curves.slice()

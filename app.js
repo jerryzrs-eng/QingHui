@@ -36,6 +36,8 @@ import { isAxesOnly, isCurve, isPlot, curveVisible } from './curves'
 import { changePlot, trimPlot, plotOrigin, moveOrigin, plotNumber,
   graphCurve, addGraphCurve, editGraphCurve, trimGraphCurve, graphTransform, setGraphTransform } from './plot'
 import { curveBox, moveCurve, resizeCurve, copyCurve, appendCurve } from './graphEdit'
+import { joinCurve, joinTarget, drawJoinTarget } from './graphJoin'
+import { editMarker, markerAt, pickMarker } from './markerEdit'
 import { hitOrigin } from './curveAxes'
 import { exportImage, validateSize } from './export'
 import { validate } from './validate'
@@ -682,7 +684,12 @@ function draw() {
     nearby = page.infinite ? visibleObjects(b, viewport(), transforming) : b.objects
   }
   refreshImages(nearby)
-  render(ctx, { objects: nearby }, edit?.id)
+  const join = drag?.join
+  if (join?.preview) {
+    const objects = nearby.map((o) => o.id === join.preview.id ? join.preview : o)
+    render(ctx, { objects }, drag.list[0].id)
+    drawJoinTarget(ctx, join.preview, z)
+  } else render(ctx, { objects: nearby }, edit?.id)
   ctx.restore()
   handles = []
   moveFrame = null
@@ -700,7 +707,7 @@ function draw() {
     positionEditor()
     return
   }
-  const list = drag?.mode === 'create' ? [] : selected()
+  const list = drag?.mode === 'create' || drag?.mode === 'marker' || join?.preview ? [] : selected()
   if (curveFocus && !drag && (list.length !== 1 || curveIndex(list[0]) < 0 || list[0].groups.length))
     curveFocus = null
   if (hover && !drag && tool === 'select' && !list.includes(hover) && b.objects.includes(hover))
@@ -907,6 +914,7 @@ function trimHandles(o, c, origin) {
   ctx.restore()
 }
 function cursor(handle, inFrame = false) {
+  if (drag?.mode === 'marker') return 'grabbing'
   if (drag?.mode === 'trim' || handle === 'start' || handle === 'end') return 'ew-resize'
   if (drag?.mode === 'pan' || drag?.mode === 'origin') return 'grabbing'
   if (space || tool === 'hand') return 'grab'
@@ -1093,6 +1101,97 @@ function curveAt(o, p) {
   return hitGraphCurve(ctx, o, local.x - o.x, local.y - o.y, 5 / z, curveIndex(o))
 }
 
+// Preview only. Leaving the frame, pressing Esc or starting a pinch must
+// leave the standalone object and the original axes intact.
+function previewJoin(e, p) {
+  const source = drag.list[0]
+  const axes = d.snap && !e.altKey && joinTarget(nearby, source, p,
+    (drag.kind === 'touch' ? 24 : 15) / z, drag.join?.id)
+  if (!axes) {
+    drag.join = null
+    return false
+  }
+  if (axes.id !== drag.join?.id) {
+    drag.join = { id: axes.id }
+    try {
+      drag.join.preview = { ...axes, plot: joinCurve(axes, source) }
+    } catch (error) {
+      drag.join.error = error.message
+    }
+  }
+  if (!drag.join.preview) return false
+  guides = []
+  return true
+}
+
+function finishJoin({ join, list }) {
+  const target = join.preview
+  const id = list[0].id
+  b.objects = b.objects.filter((o) => o.id !== id)
+  replace([target])
+  // Connectors follow the new frame. commit() updates their endpoints.
+  for (const o of b.objects)
+    for (const key of ['startLink', 'endLink'])
+      if (o[key]?.id === id) o[key] = { ...o[key], id: target.id }
+  choose([target])
+  curveFocus = { id: target.id, index: target.plot.curves.length - 1 }
+  copySource = hover = null
+  panel.scrollTop = 0
+  return target
+}
+
+let lastHold
+function setMarker(value) {
+  const { list, mark } = drag
+  try {
+    replace([editMarker(list[0], mark.index, mark.curve, mark.slot, value)])
+    drag.moved = true
+  } catch (error) {
+    toast(error.message)
+  }
+}
+
+// Keep long-press and movement mutually exclusive. Infrared touch panels
+// need a larger slop radius than a mouse, including after the timer fires.
+function armMarker(e, p) {
+  const gesture = drag
+  if (gesture?.list?.length !== 1 || !['move', 'curveMove', 'origin'].includes(gesture.mode) ||
+      e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || copySource) return
+  const owner = gesture.list[0], index = curveIndex(owner)
+  const curve = focusedCurve(owner) || owner
+  if (!isCurve(curve.type) || owner.groups.length) return
+  const touch = e.pointerType === 'touch'
+  const existing = pickMarker(ctx, curve, p, (touch ? 15 : 9) / z)
+  const markers = curve.plot.markers || []
+  const mark = gesture.mark = {
+    curve, index, slot: existing >= 0 ? existing : markers.length, slop: touch ? 9 : 4,
+  }
+  if (existing >= 0 && gesture.mode !== 'origin') {
+    gesture.mode = 'marker'
+    gesture.joinable = false
+  }
+  gesture.hold = setTimeout(() => {
+    if (gesture !== drag || gesture.moved) return
+    const value = existing < 0 && markerAt(ctx, curve, p, (touch ? 12 : 7) / z)
+    if (existing < 0 && !value) return
+    gesture.mode = 'marker'
+    gesture.joinable = false
+    mark.removed = existing >= 0
+    lastHold = { x: e.clientX, y: e.clientY, time: performance.now() }
+    setMarker(value)
+    draw()
+  }, 480)
+}
+
+function moveMarker(p) {
+  const { curve, slot, removed } = drag.mark
+  if (removed) return
+  const value = markerAt(ctx, curve, p)
+  if (!value) return
+  if (curve.plot.markers?.[slot]?.guides === false) value.guides = false
+  setMarker(value)
+}
+
 // Keep the parent in drag.list for rollback. Copy-drag creates a second
 // entry once, after the drag threshold, never a second set of axes.
 function updateCurveDrag(e) {
@@ -1223,6 +1322,7 @@ surface.onpointerdown = (e) => {
           const related = relatedLines(b.objects, list)
           drag = {
             ...state, mode: 'move', list, related, r: box(list),
+            joinable: !!parent && isCurve(parent.type) && !parent.groups.length,
             targets: targetList(related), single: add || copying ? null : id,
             clickSelection, duplicate: ctrl || copying,
           }
@@ -1232,6 +1332,7 @@ surface.onpointerdown = (e) => {
       if (!add) sel = []
       drag = { ...state, mode: 'marquee', r: rectangle(p, p), sel: [...sel] }
     }
+    armMarker(e, p)
     sidebar()
   }
   draw()
@@ -1243,6 +1344,9 @@ surface.onpointermove = (e) => {
     if (drag.id === e.pointerId && drag.ink(e)) draw()
     return
   }
+  movePointer(e)
+}
+function movePointer(e) {
   let p = pos(e)
   if (tool === 'eraser' && !space && (!drag || drag.id === e.pointerId)) showRubber(p)
   if (!drag) {
@@ -1262,6 +1366,11 @@ surface.onpointermove = (e) => {
   if (drag.id !== e.pointerId) return
   let dx = e.clientX - drag.sx,
     dy = e.clientY - drag.sy
+  if (drag.hold) {
+    if (Math.hypot(dx, dy) < drag.mark.slop) return
+    clearTimeout(drag.hold)
+    drag.hold = null
+  }
   if (!drag.moved && Math.hypot(dx, dy) < 2) return
   if (!drag.moved && drag.mode === 'move' && (drag.duplicate || e.ctrlKey || e.metaKey)) {
     // Keep the original array for exact rollback. Only the new objects move.
@@ -1295,7 +1404,10 @@ surface.onpointermove = (e) => {
       o.w = Math.max(o.w, 0.01)
       o.h = Math.max(o.h, 0.01)
     }
+  } else if (mode === 'marker') {
+    moveMarker(p)
   } else if (mode === 'move') {
+    if (drag.joinable && previewJoin(e, p)) return draw()
     dx /= z
     dy /= z
     const r = drag.r
@@ -1395,14 +1507,36 @@ surface.onpointerup = (e) => {
   if (whiteboard && touches.end(e)) return
   if (!drag || drag.id !== e.pointerId) return
   drag.ink?.(e)
+  clearTimeout(drag.hold)
+  const travel = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy)
+  if (drag.mode === 'marker') {
+    const { curve, slot } = drag.mark
+    if (lastHold && drag.moved && drag.hold) lastHold.time = performance.now()
+    if (!drag.hold || travel >= drag.mark.slop) moveMarker(pos(e))
+    else if (!drag.moved && drag.list[0].plot.axes) {
+      const prior = curve.plot.markers?.[slot]
+      if (prior) setMarker({ ...prior, guides: prior.guides === false })
+    }
+  }
+  if (drag.joinable && (drag.moved || travel >= (drag.mark?.slop || 6))) {
+    // Honor the last pen sample and changes to Alt even without a pointermove.
+    movePointer(e)
+    if (drag.join?.error) {
+      const message = drag.join.error
+      rewindDrag(false)
+      refresh()
+      return toast(message)
+    }
+  }
   // A pen can report its final position only on release.
   if (['origin', 'curveMove', 'curveResize'].includes(drag.mode) &&
-      (drag.moved || Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) >= 2)) {
+      (drag.moved || travel >= (drag.mark?.slop || 2))) {
     drag.moved = true
     if (drag.mode === 'origin') updateOrigin(e)
     else updateCurveDrag(e)
   }
   const { mode, moved, o, single, clickSelection } = drag
+  const joined = drag.join?.preview && finishJoin(drag)
   if (mode === 'erase') {
     b.objects = drag.erase(pos(e))
     rubber.hidden = e.pointerType !== 'mouse'
@@ -1410,7 +1544,10 @@ surface.onpointerup = (e) => {
   drag = null
   connectionHint = null
   guides = []
-  if (mode === 'erase') commit()
+  if (joined) {
+    commit()
+    checkCurve(joined)
+  } else if (mode === 'erase') commit()
   else if (mode === 'create') {
     if (!moved && tool !== 'pen') {
       const dims = defaultSize(tool)
@@ -1453,6 +1590,7 @@ surface.onpointerup = (e) => {
   }
 }
 function rewindDrag(keepPan) {
+  clearTimeout(drag?.hold)
   invalidateTiles()
   if (drag?.originalObjects) {
     b.objects = drag.originalObjects
@@ -1476,7 +1614,7 @@ function rewindDrag(keepPan) {
 }
 function abort() {
   if (touches.active) return touches.reset()
-  const copying = drag?.originalObjects || drag?.mode === 'curveMove' || drag?.mode === 'curveResize'
+  const copying = drag?.originalObjects || ['curveMove', 'curveResize', 'marker'].includes(drag?.mode)
   rewindDrag(false)
   if (copying) return refresh()
   sel = []
@@ -2208,6 +2346,9 @@ function tabMenu(id, x, y) {
 }
 function contextMenu(e) {
   e.preventDefault()
+  if (e.target === surface && lastHold && performance.now() - lastHold.time < 1000 &&
+      Math.hypot(e.clientX - lastHold.x, e.clientY - lastHold.y) < 18 &&
+      (e.pointerType !== 'mouse' || e.sourceCapabilities?.firesTouchEvents)) return
   // Windows may send a long-press context menu *after* pointerup.
   if (e.target === surface && tool === 'pen') return
   let o
@@ -2305,7 +2446,7 @@ document.addEventListener(
 window.onblur = () => {
   space = false
   touches.reset()
-  if (drag?.ink || ['origin', 'curveMove', 'curveResize'].includes(drag?.mode) || (whiteboard && drag?.kind === 'pen')) {
+  if (drag?.ink || drag?.mark || drag?.joinable || ['origin', 'curveMove', 'curveResize'].includes(drag?.mode) || (whiteboard && drag?.kind === 'pen')) {
     rewindDrag(false)
     refresh()
   }
@@ -2335,6 +2476,7 @@ function act(action, el) {
       if (list.length === 1) graphAction(a, arg, val, el)
       return
     case 'plot':
+      if (arg === 'clearMarkers') return updatePlot(a, { markers: undefined })
       if (arg === 'full') return updatePlot(a, { start: a.plot.xMin, end: a.plot.xMax })
       return updatePlot(a, { [arg]: !a.plot[arg] })
     case 'origin':

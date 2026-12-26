@@ -1,3 +1,11 @@
+// Quantize relative to the start of this pinch. Leave room on both sides
+// of a step so noisy readings cannot toggle two adjacent levels.
+function coarseScale(raw, previous) {
+  const step = raw >= 0.5 ? 0.1 : raw >= 0.2 ? 0.05 : raw >= 0.05 ? 0.01 : 0.005
+  if (Math.abs(raw - previous) < step * 0.76) return previous
+  return Math.max(0.005, Math.round(Math.round(raw / step) * step * 1000) / 1000)
+}
+
 // A touch starts as the active tool. Once a second finger arrives, the
 // contact sequence belongs to the view until the last finger leaves.
 export function boardTouch(surface, { busy, remember, rewind, begin, move, hide, finish }) {
@@ -16,7 +24,7 @@ export function boardTouch(surface, { busy, remember, rewind, begin, move, hide,
 
   function rebase() {
     const at = metrics()
-    pair = { at, origin: begin(at) }
+    pair = { start: at, last: at, origin: begin(at), mode: '', factor: 1 }
   }
 
   function flush() {
@@ -24,7 +32,37 @@ export function boardTouch(surface, { busy, remember, rewind, begin, move, hide,
     cancelAnimationFrame(frame)
     frame = null
     const at = metrics()
-    move(pair.origin, at, at.distance / pair.at.distance)
+    const { last } = pair
+    const travel = Math.hypot(at.x - last.x, at.y - last.y)
+    const spread = Math.abs(at.distance - last.distance)
+    // Drift between fingers during a pan must never change the zoom.
+    // Leave a neutral band for one sensor reporting ahead of the other.
+    if (travel >= (pair.mode === 'pinch' ? 12 : 5) && spread < 1.8 * travel) {
+      if (pair.mode === 'pinch') {
+        hide()
+        pair.origin = begin(last)
+      }
+      pair.mode = 'pan'
+      pair.last = at
+      move(pair.origin, at, 1)
+      return
+    }
+    // Only clear opposing motion starts a pinch. Keep the midpoint still
+    // until the fingers move together again.
+    if (spread < Math.max(14, 2.15 * travel)) return
+    if (pair.mode === 'pan') {
+      pair.start = last
+      pair.origin = begin(last)
+      pair.mode = ''
+      pair.factor = 1
+    }
+    const range = Math.max(24, pair.start.distance)
+    const factor = coarseScale(1 + (at.distance - pair.start.distance) / range, pair.factor)
+    if (factor === pair.factor) return
+    pair.mode = 'pinch'
+    pair.factor = factor
+    pair.last = at
+    move(pair.origin, pair.start, factor)
   }
 
   function reset() {

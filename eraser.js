@@ -47,6 +47,8 @@ function touches({ source, index }, a, b, r, ordered) {
 }
 
 function candidate(source, radius, index) {
+  // Projection dashes are an annotation, never a second eraser target.
+  if (source.plot?.markers?.length) source = { ...source, eraseProbe: true }
   const { x, y, w, h } = inkBounds(source, index !== undefined)
   const pad = radius + inkPadding(source)
   return { source, index, left: x - pad, top: y - pad, right: x + w + pad, bottom: y + h + pad }

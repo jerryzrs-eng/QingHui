@@ -395,6 +395,9 @@ function plotControls(o, index = -1) {
     '<div class="plot-caption">' + icon('Scissors', 15) + '截断<span class="grow"></span>' +
       btn('plot:full', 'RefreshCw', '恢复完整曲线', '', '还原', 13) + '</div>' +
     row(number('start', '起点'), number('end', '终点')) +
+    '<div class="plot-caption" title="拖动点调整位置，轻点切换虚线，长按点删除">' +
+      icon('Focus', 15) + (p.markers?.length ? '点与游标<span class="grow"></span>' +
+        btn('plot:clearMarkers', 'Trash2', '清除这条曲线的全部标点', '', '清除', 13) : '长按曲线添加点与游标') + '</div>' +
     (shared ? '' : toggle('axes', '显示坐标轴', 'ChartSpline', p.axes, 'plot') +
       (p.axes ? '<div class="plot-axes">' + names() + row(marks()) + '</div>' : ''))
   const heading = shared ? graphList(o, index) +

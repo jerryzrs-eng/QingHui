@@ -1,7 +1,7 @@
 import poster from './poster.webp'
 import { catalog, drawShape, hitShape, lineType } from './shapes.js'
-import { curveBounds, isCurve, isPlot } from './curves.js'
-import { defaultPlot, graphCurve, graphWorldFrame } from './plot.js'
+import { curveBounds, markerPoint, isCurve, isPlot } from './curves.js'
+import { defaultPlot, graphCurve, graphWorldFrame, graphLocalFrame, plotOrigin } from './plot.js'
 import { applyCuts, erasedAt } from './cuts.js'
 export { capsule, inkPadding } from './cuts.js'
 export { lineType }
@@ -254,6 +254,18 @@ export function inkBounds(o, tightCurve = false) {
       const curve = graphCurve(o, i)
       const rect = curveBounds(curve)
       if (rect) frames.push(graphWorldFrame(curve, rect))
+      // On a rotated graph a projected endpoint can be outside both
+      // world-aligned bounds even when the curve itself is visible.
+      if (o.angle && item.plot.markers?.length) {
+        const f = graphLocalFrame(o, i), origin = plotOrigin(o)
+        for (const marker of item.plot.markers) {
+          if (marker.guides === false) continue
+          const p = markerPoint(curve, marker)
+          if (!p) continue
+          frames.push(graphWorldFrame(o, { x: f.x + p.x, y: origin.y, w: 0, h: 0 }),
+            graphWorldFrame(o, { x: origin.x, y: f.y + p.y, w: 0, h: 0 }))
+        }
+      }
     })
     if (frames.length > 1) return box(frames)
   }

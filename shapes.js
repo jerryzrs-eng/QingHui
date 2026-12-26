@@ -1,6 +1,7 @@
 import { categories, presets, presetIcon, presetPaths } from './shapePresets.js'
 import { axesPreset, curvePresets, curvePath, isAxesOnly, isCurve, isPlot } from './curves.js'
 import { drawAxes, hitAxes } from './curveAxes.js'
+import { drawMarkers } from './curveMarkers.js'
 import { graphCurve, graphLocalFrame } from './plot.js'
 import { applyCuts, erasedAt } from './cuts.js'
 
@@ -423,6 +424,7 @@ export function drawShape(ctx, o, offset) {
     drawAxes(ctx, o, dashPattern(o))
     ctx.restore()
     o.plot.curves?.forEach((_, i) => drawShape(ctx, graphCurve(o, i), graphLocalFrame(o, i)))
+    drawMarkers(ctx, o)
     return
   }
   const { path, head, lines } = geometry(o)
@@ -449,6 +451,7 @@ export function drawShape(ctx, o, offset) {
     }
   }
   ctx.restore()
+  if (!offset && !o.eraseProbe && o.plot?.markers?.length) drawMarkers(ctx, o)
 }
 
 // Hand-fitted 24 × 24 outlines remain legible in the shape picker at 16 px.

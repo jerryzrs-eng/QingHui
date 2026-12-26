@@ -11,7 +11,9 @@ export function capsule(ax, ay, bx, by, radius) {
 // A shared graph can have a much wider curve than its axes. Include its
 // round caps at the ends of the frame in eraser clips and export bounds.
 export function inkPadding(o, pad = o.sw + (o.arrowSize ?? 16)) {
-  if (o.plot?.curves) for (const curve of o.plot.curves) pad = Math.max(pad, curve.sw / 2)
+  if (o.plot?.markers?.length) pad = Math.max(pad, o.sw / 2 + 6)
+  if (o.plot?.curves) for (const curve of o.plot.curves)
+    pad = Math.max(pad, curve.sw / 2 + (curve.plot.markers?.length ? 6 : 0))
   return pad
 }
 

@@ -102,7 +102,7 @@ function branches(type, p, trace) {
         }
         // Traverse into the vertex and back out so dashed strokes remain continuous.
         trace(left, right, (x) => k + offset(x), side > 0)
-        trace(left, right, (x) => k - offset(x), side < 0)
+        trace(left, right, (x) => k - offset(x), side < 0, -1)
       }
       return
     case 'fnExp':
@@ -131,8 +131,8 @@ function branches(type, p, trace) {
 
 const cache = new WeakMap()
 
-function build(type, p, width, height) {
-  const path = new Path2D()
+function build(type, p, width, height, segment) {
+  const path = segment ? null : new Path2D()
   let xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity
   const result = () => ({
     type, width, height, path,
@@ -144,7 +144,7 @@ function build(type, p, width, height) {
   const pixelY = (y) => (yMax - y) / (yMax - yMin) * height
   const tolerance = Math.max(0.05, Math.max(width, height) / 65536)
   let penX, penY
-  branches(type, p, (left, right, fn, reverse) => {
+  branches(type, p, (left, right, fn, reverse, branch) => {
     left = Math.max(left, start, xMin)
     right = Math.min(right, end, xMax)
     if (!(left < right)) return
@@ -183,7 +183,7 @@ function build(type, p, width, height) {
     xmax = Math.max(xmax, x0, x1)
     ymin = Math.min(ymin, y0, y1)
     ymax = Math.max(ymax, y0, y1)
-    if (penX !== left || penY !== lo) path.moveTo(x0, y0)
+    if (penX !== left || penY !== lo) path?.moveTo(x0, y0)
     penX = right
     penY = hi
 
@@ -201,7 +201,8 @@ function build(type, p, width, height) {
           return
         }
       }
-      path.lineTo(pixelX(x1), y1)
+      if (segment) segment(x0, y0, x1, y1, fn, branch)
+      else path.lineTo(pixelX(x1), y1)
     }
     sample(left, y0, right, y1, 0)
   })
@@ -231,4 +232,59 @@ export function curveBounds(o) {
 export function curveVisible(type, plot) {
   const item = cache.get(plot)
   return !!(item?.type === type ? item : build(type, plot, 1, 1)).bounds
+}
+
+// Store the mathematical abscissa, never a screen position. Resolve its
+// height again after a parameter change. The lower hyperbola branch is
+// the only case where two ordinates share one abscissa.
+export function markerPoint(o, marker) {
+  const p = o.plot, { x } = marker
+  if (!(p.start < p.end && x >= p.start && x <= p.end)) return null
+  let point = null
+  branches(o.type, p, (left, right, fn, reverse, branch) => {
+    if (point || marker.branch !== branch || x < left || x > right) return
+    const y = fn(x)
+    if (!(y >= p.yMin && y <= p.yMax)) return
+    point = { x: (x - p.xMin) / (p.xMax - p.xMin) * o.w, y: (p.yMax - y) / (p.yMax - p.yMin) * o.h }
+  })
+  return point
+}
+
+// Inspect the very same clipped segments we draw. A vertical lookup alone
+// cannot distinguish the two branches or handle a nearly vertical tangent.
+export function nearestMarker(o, x, y) {
+  const p = o.plot, sx = o.w / (p.xMax - p.xMin), sy = o.h / (p.yMax - p.yMin)
+  let best, distance = Infinity
+  build(o.type, p, o.w, o.h, (a, ay, b, by, fn, branch) => {
+    const ax = (a - p.xMin) * sx, dx = (b - a) * sx, dy = by - ay
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)))
+    const d = Math.hypot(x - ax - dx * t, y - ay - dy * t)
+    if (d < distance) {
+      distance = d
+      best = { a, b, fn, branch, guess: a + (b - a) * t }
+    }
+  })
+  if (!best) return null
+  const { a, b, fn, branch, guess } = best
+  let result = null
+  function measure(u) {
+    const v = fn(u)
+    if (!(v >= p.yMin && v <= p.yMax)) return Infinity
+    const px = (u - p.xMin) * sx, py = (p.yMax - v) * sy
+    const d = Math.hypot(px - x, py - y)
+    if (!result || d < result.distance)
+      result = { marker: branch ? { x: u, branch } : { x: u }, x: px, y: py, distance: d }
+    return d
+  }
+  // Refine on this short, continuous piece only. Never span a pole.
+  measure(guess)
+  measure(a)
+  measure(b)
+  let lo = Math.min(a, b), hi = Math.max(a, b)
+  for (let i = 0; i < 36 && result?.distance !== 0; i++) {
+    const delta = (hi - lo) / 3
+    if (measure(lo + delta) < measure(hi - delta)) hi -= delta
+    else lo += delta
+  }
+  return result
 }
