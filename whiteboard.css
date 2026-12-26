@@ -132,7 +132,57 @@ body.whiteboard {
 .wb-file .wb-grid { grid-template-columns: repeat(4, 76px) }
 .wb-title { padding: 0 6px 7px 10px; margin-bottom: 6px; border-bottom: 1px solid var(--border) }
 .wb-title strong { font-size: 14px; white-space: nowrap; max-width: 150px; text-overflow: ellipsis; overflow: hidden }
-#menu .wb-title small { font-size: 12px; padding: 0 }
+.save-labels, .clear-scope {
+  display: flex; justify-content: space-between;
+  color: var(--sub); font-size: 13px; padding: 4px 9px 8px;
+}
+.save-labels .changed { color: #ffcd7e }
+.whiteboard #menu .wb-wide, .whiteboard #menu .wb-manage button, .whiteboard dialog button {
+  min-height: 46px; gap: 10px; font-size: 15px;
+}
+.whiteboard #menu .wb-wide { width: 100%; justify-content: flex-start; padding-left: 14px }
+.whiteboard .danger-link { color: #ff9f9f }
+.whiteboard dialog .primary.destructive { background: #c4333b; color: white }
+.draft-details { overflow-wrap: anywhere; background: var(--soft); border-radius: 9px; padding: 14px }
+.draft-details strong { color: var(--ink); font-size: 16px }
+#saveWarning:not([hidden]) {
+  display: flex; align-items: center; gap: 12px; position: fixed; z-index: 4;
+  left: 50%; top: 8px; transform: translateX(-50%); width: max-content; max-width: 95vw;
+  padding: 4px 5px 4px 14px; border-radius: 10px; background: #65341c; color: #fff5e7;
+  font-size: 14px; box-shadow: 0 3px 18px #0003;
+}
+#saveWarning button { background: #ffda9c; color: #472b08; height: 44px; gap: 6px; flex-shrink: 0 }
+body:not(.whiteboard) #saveWarning { top: 54px }
+#lockPicker {
+  position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none;
+  margin: 0; padding: 0; background: transparent; overflow: hidden;
+}
+.whiteboard #lockPicker::backdrop { background: #06132955 }
+#lockPicker .lock-target {
+  position: absolute; padding: 0; border: 2px solid #ffc355; background: #ffca5514;
+  border-radius: 7px; align-items: start; justify-content: start;
+}
+#lockPicker .lock-target:hover { background: #ffca5530 }
+.lock-target span {
+  display: flex; align-items: center; gap: 3px; background: #ffd27d; color: #402903;
+  height: 30px; font-size: 14px; font-weight: 600; padding: 0 5px; border-radius: 4px 0 6px;
+}
+.lock-tools, .lock-list {
+  position: absolute; background: var(--dock); padding: 6px; border-radius: 12px;
+  box-shadow: 0 5px 18px #0005; border: 1px solid var(--border);
+}
+.lock-tools {
+  display: flex; gap: 6px; align-items: center; bottom: var(--dock-base); left: 50%;
+  transform: translateX(-50%); white-space: nowrap; padding-left: 15px;
+}
+.lock-tools strong { font-weight: 500; font-size: 15px; margin-right: 8px }
+.lock-list {
+  bottom: calc(var(--dock-base) + 68px); left: 50%; transform: translateX(-50%);
+  width: min(330px, 96vw); overflow-y: auto; max-height: min(360px, 52dvh);
+}
+.lock-list button { width: 100%; justify-content: space-between }
+.lock-list span { overflow: hidden; text-overflow: ellipsis }
+.lock-list svg { color: #ffcb70 }
 .wb-row { gap: 4px; justify-content: space-between }
 .wb-row button { flex: 1 }
 .wb-page-menu {

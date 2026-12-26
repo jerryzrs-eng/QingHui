@@ -197,6 +197,7 @@ def exercise(page):
     key("Control+z")
     load(doc)
     submit.click()
+    expect(submit).to_be_hidden()
     drag(120, 480, 360, 420)
     assert save()["boards"][0]["objects"] == [trimmed]
     print("PASS curve origin snapping, fixed scale, undo and manual cuts across reload")

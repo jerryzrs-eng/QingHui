@@ -42,8 +42,11 @@ import { editMarker, markerAt, pickMarker } from './markerEdit'
 import { hitOrigin } from './curveAxes'
 import { exportImage, validateSize } from './export'
 import { validate } from './validate'
+import { openDrafts, readDraft, writeDraft, forgetPrevious } from './drafts'
+import { cleanupPlan, lockPicker } from './boardProtection'
 import { createEraser } from './eraser'
 import { beginInk } from './ink'
+import { checkpoint, recordView, sameCheckpoint, restoreCheckpoint, appendStroke, replayStroke, trimHistory } from './boardHistory'
 import { recognizeInk, refineInk } from './smartInk'
 import { drawLasso, lassoUnits } from './lasso'
 import { boardTouch } from './boardTouch'
@@ -94,7 +97,7 @@ let z = 1,
   revision = 0
 let past = [],
   future = [],
-  current = '',
+  current,
   manualRevision
 let preserveInspector = false
 // This is a property target within a selected object, never a canvas layer.
@@ -123,6 +126,12 @@ zoomBadge.id = 'zoomBadge'
 zoomBadge.setAttribute('aria-label', '缩放比例')
 zoomBadge.hidden = true
 stage.append(rubber, zoomBadge)
+const saveWarning = document.createElement('div')
+saveWarning.id = 'saveWarning'
+saveWarning.setAttribute('role', 'alert')
+saveWarning.hidden = true
+saveWarning.innerHTML = '<span></span>' + btn('save', 'Save', '另存工程文件', '', '保存工程')
+document.body.append(saveWarning)
 const aside = $('aside')
 const boardViews = new Map()
 const customized = new Set()
@@ -265,7 +274,7 @@ const cacheAssets = () => {
   // A short-lived recovery may outlast the bounded undo stack.
   if (removedPage) for (const o of removedPage.board.objects) if (o.src) keep.add(o.src)
   for (const item of [...past, current, ...future]) {
-    for (const m of item.matchAll(/"src":"([0-9a-f-]+|poster)"/gi)) keep.add(m[1])
+    if (item.assets) for (const src of item.assets) keep.add(src)
   }
   for (const id of Object.keys(d.assets))
     if (!keep.has(id)) {
@@ -289,14 +298,32 @@ function toast(t) {
 }
 function status(s, ic = 'CheckCheck') {
   $('#saved').innerHTML = icon(ic, 16) + esc(s)
+  updateSaveLabels()
 }
-let dirty = false
+let dirty = false, fileSaved = false, switching = false, protectDraft = false
+let saveSequence = 0, saveDeadline = 0
+function updateSaveLabels() {
+  const labels = menu.querySelector('.save-labels')
+  if (!labels) return
+  const state = $('#saved').textContent
+  labels.firstElementChild.textContent = saveWarning.hidden ?
+    (state === '已自动保存' ? '草稿已保存到本机' : '草稿' + state) : '本机草稿未保存'
+  labels.lastElementChild.textContent = dirty ? '工程有未保存的更改' : fileSaved ? '工程文件已保存' : '未另存工程文件'
+  labels.lastElementChild.classList.toggle('changed', dirty)
+}
+function draftError(message = '草稿保存失败，请手动保存') {
+  saveWarning.querySelector('span').textContent = message
+  saveWarning.hidden = false
+  status('自动保存失败', 'Save')
+}
+function draftSaved() {
+  saveWarning.hidden = true
+  status('已自动保存')
+}
 function setDirty(v) {
   dirty = v
+  updateSaveLabels()
   web?.postMessage(v ? 'dirty' : 'clean')
-}
-function snapshot() {
-  return JSON.stringify({ ...d, assets: undefined })
 }
 function project() {
   const assets = {}
@@ -304,27 +331,26 @@ function project() {
     for (const o of board.objects) if (o.type === 'image') assets[o.src] = d.assets[o.src]
   return { ...d, assets }
 }
-function saveLocal() {
+function localProject() {
+  const doc = project()
+  if (whiteboard && !b.infinite) doc.boardView = { ...view() }
+  return doc
+}
+async function saveLocal() {
+  clearTimeout(saveTimer)
+  if (switching || protectDraft) return
   if (drag) {
-    saveTimer = setTimeout(saveLocal, 500)
+    saveTimer = setTimeout(saveLocal, 250)
     return
   }
-  if (!db) {
-    status('请手动保存', 'Save')
-    return
-  }
-  const rev = revision
+  saveDeadline = 0
+  if (!db) return draftError()
+  const seq = ++saveSequence
   try {
-    const tx = db.transaction('draft', 'readwrite')
-    const doc = project()
-    if (whiteboard && !b.infinite) doc.boardView = { ...view() }
-    tx.objectStore('draft').put(doc, 'doc')
-    tx.oncomplete = () => {
-      if (rev === revision) status('已自动保存')
-    }
-    tx.onabort = () => status('自动保存失败', 'Save')
+    await writeDraft(db, localProject(), dirty)
+    if (seq === saveSequence) draftSaved()
   } catch {
-    status('请手动保存', 'Save')
+    if (seq === saveSequence) draftError()
   }
 }
 function persist(changed = true) {
@@ -332,45 +358,68 @@ function persist(changed = true) {
     revision++
     setDirty(true)
   }
+  if (protectDraft || switching) return
+  saveSequence++
   status('保存中…', 'HardDrive')
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(saveLocal, 350)
+  // Continuous handwriting may never leave a 350 ms idle gap. Bound how
+  // long completed changes can wait, without saving half of a gesture.
+  const now = performance.now()
+  saveDeadline ||= now + 5000
+  saveTimer = setTimeout(saveLocal, clamp(saveDeadline - now, 0, 350))
 }
 function history(state, stayOnPage = false) {
   const list = state === 'undo' ? past : future,
     other = list === past ? future : past
   if (!list.length) return
-  other.push(snapshot())
-  const old = JSON.parse(list.pop())
-  if (stayOnPage) old.active = b.id
-  if (removedPage && old.boards.some((v) => v.id === removedPage.board.id)) dismissRecovery()
-  const cameras = new Map(d.boards.filter((v) => v.infinite).map(({ id, zoom, ox, oy }) => [id, { zoom, ox, oy }]))
-  for (const board of old.boards) if (board.infinite) Object.assign(board, cameras.get(board.id))
-  d = { ...old, assets: d.assets }
+  const step = list.pop()
+  if (step.ink) {
+    replayStroke(current, d, step, state === 'undo')
+    other.push(step)
+  } else {
+    const old = restoreCheckpoint(step, d.assets)
+    if (stayOnPage) old.active = b.id
+    if (removedPage && old.boards.some((v) => v.id === removedPage.board.id)) dismissRecovery()
+    const cameras = new Map(d.boards.filter((v) => v.infinite).map(({ id, zoom, ox, oy }) => [id, { zoom, ox, oy }]))
+    for (const board of old.boards) if (board.infinite) Object.assign(board, cameras.get(board.id))
+    other.push(current)
+    d = old
+    current = step
+  }
+  recordView(current, d)
+  invalidateTiles()
   b = d.boards.find((v) => v.id === d.active)
   if (!stayOnPage) choose([])
-  current = snapshot()
   persist()
   refresh()
 }
-function commit({ orderOnly = false } = {}) {
+function commit({ orderOnly = false, stroke, incremental = false } = {}) {
   invalidateTiles()
+  // The first mark on an adapted finite page also changes the page itself.
+  if (stroke && stroke.type === 'pen' && b.id !== previewId && b.objects.at(-1) === stroke &&
+      current.rows.get(b.id)?.length === b.objects.length - 1) {
+    past.push(appendStroke(current, b, stroke))
+    const evicted = trimHistory(past)
+    const discarded = future.length
+    future = []
+    if ((discarded || evicted) && current.assets.size < Object.keys(d.assets).length) cacheAssets()
+    persist()
+    if (!incremental) return refresh()
+    paintStroke(ctx, stroke)
+    if (b.infinite) nearby.push(stroke)
+    dock.querySelector('[data-act=undo]').disabled = false
+    dock.querySelector('[data-act=redo]').disabled = true
+    return
+  }
   if (b.objects.length) applyPageSize()
   syncConnections(b)
-  const next = snapshot()
-  if (next !== current) {
+  const next = checkpoint(d)
+  if (!sameCheckpoint(next, current)) {
     past.push(current)
     future = []
-    let bytes = 0
-    for (let i = past.length - 1; i >= 0; i--) {
-      bytes += past[i].length
-      if (past.length - i > 80 || (bytes > 12000000 && i < past.length - 1)) {
-        past.splice(0, i + 1)
-        break
-      }
-    }
+    trimHistory(past)
     current = next
-    if (Object.keys(d.assets).length > Object.keys(project().assets).length) cacheAssets()
+    if (Object.keys(d.assets).length > current.assets.size) cacheAssets()
     persist()
     if (!orderOnly) menu.firstElementChild?.refreshPreview?.(b)
   }
@@ -415,7 +464,7 @@ function refreshImages(objects) {
   for (const src of failed) if (!wanted.has(src)) failed.delete(src)
   loadVisible()
 }
-async function loadDoc(doc, local = false) {
+async function prepareDoc(doc, local = false) {
   for (const board of doc.boards) syncConnections(board)
   // Validate the import before replacing the current document, with a bounded
   // warm cache. Local drafts already passed this check when first imported.
@@ -426,6 +475,9 @@ async function loadDoc(doc, local = false) {
     remaining -= img.naturalWidth * img.naturalHeight
     if (remaining >= 0) decoded.set(k, img)
   }
+  return decoded
+}
+function installDoc(doc, decoded, changed = false, saved = false) {
   invalidateTiles()
   failed.clear()
   dismissRecovery()
@@ -444,39 +496,97 @@ async function loadDoc(doc, local = false) {
   sel = []
   layers = false
   tool = whiteboard ? 'pen' : 'select'
-  current = snapshot()
+  current = checkpoint(d)
   revision++
-  setDirty(false)
+  fileSaved = saved
+  setDirty(changed)
   refresh()
+}
+function resumeView(saved) {
+  if (!b.infinite && saved && [saved.zoom, saved.ox, saved.oy].every(Number.isFinite) &&
+      saved.zoom >= 0 && saved.zoom <= 10 && Math.max(Math.abs(saved.ox), Math.abs(saved.oy)) <= 1e7) {
+    Object.assign(view(), { zoom: saved.zoom, ox: saved.ox, oy: saved.oy })
+    draw()
+  }
+}
+// The old document remains live until all imported bitmaps decode and the
+// previous/current pair has been durably written in one transaction.
+async function switchProject(doc, source, savedView) {
+  const originalStatus = $('#saved').textContent
+  status('正在切换…', 'HardDrive')
+  let decoded
+  try {
+    decoded = await prepareDoc(doc)
+  } catch {
+    status(originalStatus)
+    return toast('图片解码失败，保留当前工程')
+  }
+  const changed = source === 'recover'
+  const previous = d.boards.some((page) => page.objects.length) || d.boards.length > 1 || dirty
+    ? localProject() : null
+  switching = true
+  clearTimeout(saveTimer)
+  saveDeadline = 0
+  saveSequence++
+  try {
+    if (db) {
+      if (previous) validate(previous)
+      await writeDraft(db, savedView ? { ...doc, boardView: savedView } : doc, changed, previous)
+    } else if (dirty) throw Error('No draft storage')
+  } catch {
+    draftError('未能备份，已保留当前工程')
+    return
+  } finally {
+    switching = false
+  }
+  protectDraft = false
+  installDoc(doc, decoded, changed, source === 'file')
+  if (whiteboard) resumeView(savedView)
+  if (db) draftSaved()
+  else draftError()
+  return true
+}
+async function previousDialog() {
+  try {
+    const info = await readDraft(db, 'previousInfo')
+    if (!info) return toast('暂无上一份草稿')
+    if (dialog.open || drag || exitPrompt) return
+    const details = '<p class="draft-details"><strong>' + esc(info.name) + '</strong><br>' +
+      esc(info.pages) + ' 页　' + new Date(info.time).toLocaleString('zh-CN', { hour12: false }) + '</p>'
+    modal('上一份草稿', details + '<p>恢复后，当前非空工程将保留为上一份草稿。请另存重要内容。</p>' +
+      btn('forgetDraft', 'Trash2', '删除上一份草稿', 'danger-link', '删除这份备份'), '恢复', async () => {
+      try {
+        const prior = await readDraft(db, 'previous')
+        return await switchProject(validate(prior), 'recover', prior.boardView)
+      } catch {
+        toast('备份无法打开，保留当前工程')
+      }
+    })
+  } catch {
+    toast('无法读取本机备份')
+  }
 }
 async function init() {
   let draft
   try {
-    db = await new Promise((ok, fail) => {
-      const r = indexedDB.open('qinghui', 1)
-      r.onupgradeneeded = () => r.result.createObjectStore('draft')
-      r.onsuccess = () => ok(r.result)
-      r.onerror = fail
-    })
-    draft = await new Promise((ok, fail) => {
-      const r = db.transaction('draft').objectStore('draft').get('doc')
-      r.onsuccess = () => ok(r.result)
-      r.onerror = fail
-    })
+    db = await openDrafts()
+    const [stored, changed] = await Promise.all([readDraft(db, 'doc'), readDraft(db, 'dirty')])
+    draft = stored
     if (draft) {
-      await loadDoc(validate(draft), true)
-      status('已自动保存')
+      const doc = validate(draft)
+      installDoc(doc, await prepareDoc(doc, true), changed === true)
+      draftSaved()
       // Previous releases and drafts last edited in the desktop layout store
       // their camera directly on the page. Keep zoomed-in work in view.
       return draft.boardView ?? (b.zoom && b.objects.length ? b : null)
     }
   } catch {
-    toast(draft ? '本机草稿无法打开' : '本机自动保存不可用，请手动保存')
+    protectDraft = true
+    draftError(draft ? '本机草稿损坏，已暂停自动保存' : '本机自动保存不可用，请手动保存')
   }
   const t = endless()
-  await loadDoc({ version: 1, name: '未命名工程', active: t.id, boards: [t], assets: {}, snap: true, grid: false, guides: true })
-  if (db && !draft) saveLocal()
-  else status('请手动保存', 'Save')
+  installDoc({ version: 1, name: '未命名工程', active: t.id, boards: [t], assets: {}, snap: true, grid: false, guides: true }, new Map())
+  if (!protectDraft) saveLocal()
 }
 function toolbar() {
   if (whiteboard) updateDock(dock, tool, d, b, penColor(), eraseMode, past.length, future.length)
@@ -614,7 +724,7 @@ function refresh() {
   draw()
 }
 function saveView() {
-  if (view() === b) current = snapshot()
+  if (view() === b) recordView(current, d)
   persist(false)
 }
 function zoom(v, x = W / 2, y = H / 2, home = false) {
@@ -639,8 +749,39 @@ function zoom(v, x = W / 2, y = H / 2, home = false) {
   draw()
   saveView()
 }
+// A single screen-sized, pointer-transparent layer holds the in-flight pen.
+// The underlying canvas remains the cache of all settled objects. Any full
+// redraw (resize, bitmap arrival, shape recognition) exits this fast path.
+const inkLayer = document.createElement('canvas')
+inkLayer.id = 'inkLayer'
+inkLayer.hidden = true
+surface.after(inkLayer)
+const live = inkLayer.getContext('2d')
+function paintStroke(target, o) {
+  target.save()
+  target.setTransform(ctx.getTransform())
+  if (!b.infinite) {
+    target.beginPath()
+    target.rect(0, 0, b.w, b.h)
+    target.clip()
+  }
+  render(target, { objects: [o] })
+  target.restore()
+}
+function previewStroke() {
+  if (!drag.incremental) return draw()
+  if (inkLayer.width !== surface.width || inkLayer.height !== surface.height) {
+    inkLayer.width = surface.width
+    inkLayer.height = surface.height
+  }
+  inkLayer.hidden = false
+  live.clearRect(0, 0, inkLayer.width, inkLayer.height)
+  paintStroke(live, drag.o)
+}
 function draw() {
   if (!b) return
+  inkLayer.hidden = true
+  if (drag?.incremental) drag.incremental = false
   if (copySource !== sel || edit || tool !== 'select') copySource = null
   showAngle(angleBadge, drag?.degrees, drag?.pointer, whiteboard)
   W = stage.clientWidth
@@ -1376,6 +1517,7 @@ surface.onpointerdown = (e) => {
     if (tool === 'pen') {
       Object.assign(o, whiteboard ? { stroke: penColor(), sw: penSize } : penStyle)
       drag.ink = beginInk(o, state, z)
+      drag.incremental = whiteboard && !sel.length && !previewId && !aside.classList.contains('open')
     }
     b.objects.push(o)
     if (tool !== 'pen' || !whiteboard) choose([o])
@@ -1455,13 +1597,14 @@ surface.onpointerdown = (e) => {
     armMarker(e, p)
     sidebar()
   }
+  if (drag?.ink) return previewStroke()
   draw()
 }
 surface.onpointermove = (e) => {
   if (!b) return
   if (whiteboard && touches.update(e)) return
   if (drag?.ink) {
-    if (drag.id === e.pointerId && sampleInk(e)) draw()
+    if (drag.id === e.pointerId && sampleInk(e)) previewStroke()
     return
   }
   if (drag?.mode === 'lasso') {
@@ -1691,6 +1834,8 @@ surface.onpointerup = (e) => {
     movePointer(e)
   const { mode, moved, o, single, clickSelection, p: dragStartPoint, startLink: dragStartLink } = drag
   const joined = drag.join?.preview && finishJoin(drag)
+  const incremental = drag.incremental
+  inkLayer.hidden = true
   if (mode === 'erase') {
     b.objects = drag.erase(pos(e))
     rubber.hidden = e.pointerType !== 'mouse'
@@ -1732,7 +1877,7 @@ surface.onpointerup = (e) => {
     if (meta(tool)) rememberShape(tool)
     if (tool !== 'pen') tool = 'select'
     else if (whiteboard) sel = []
-    commit()
+    commit({ stroke: o, incremental })
   } else if (mode === 'pan') {
     saveView()
     draw()
@@ -1835,7 +1980,7 @@ function confirmExit() {
   hideMenu()
   touches.reset()
   if (drag) abort()
-  if (b && db) saveLocal()
+  const pendingDraft = b && db && saveLocal()
   const prompt = document.createElement('dialog')
   prompt.id = 'exitPrompt'
   prompt.setAttribute('aria-labelledby', 'exitTitle')
@@ -1854,10 +1999,11 @@ function confirmExit() {
     </div>`
   prompt.querySelector('button').onclick = () => prompt.close()
   prompt.querySelector('.danger').onclick = () => prompt.close('discard')
-  prompt.onclose = () => {
+  prompt.onclose = async () => {
     prompt.remove()
-    exitPrompt = null
     const confirmed = prompt.returnValue === 'discard'
+    if (confirmed) await pendingDraft
+    exitPrompt = null
     if (web) web.postMessage(confirmed ? 'exit-confirmed' : 'exit-cancelled')
     else if (confirmed) {
       window.close()
@@ -1874,10 +2020,15 @@ web?.addEventListener('message', ({ data }) => {
   else if (data === 'fullscreen-error') toast('全屏切换失败，请重试')
   else if (data === 'confirm-exit') confirmExit()
   else if (data.startsWith('saved:')) {
-    if (data.toLowerCase().endsWith('.qinghui') && manualRevision === revision) setDirty(false)
+    if (data.toLowerCase().endsWith('.qinghui') && manualRevision === revision) {
+      fileSaved = true
+      setDirty(false)
+      persist(false)
+    }
     toast('已保存 ' + data.slice(6))
   } else if (data.startsWith('failed:')) toast('保存失败，请检查目标文件夹')
 })
+let deferredLayout = false, deferredSave = false
 function modal(title, body, ok, fn) {
   dialog.innerHTML =
     '<form><h2>' +
@@ -1890,9 +2041,26 @@ function modal(title, body, ok, fn) {
     ok +
     '</button></div></form>'
   dialog.showModal()
-  dialog.querySelector('form').onsubmit = (e) => {
+  dialog.querySelector('form').onsubmit = async (e) => {
     e.preventDefault()
-    if (fn?.() !== false) dialog.close()
+    const result = fn?.()
+    if (result === false) return
+    if (result?.then) {
+      dialog.inert = true
+      dialog.oncancel = (event) => event.preventDefault()
+      let switched
+      try { switched = await result } finally {
+        dialog.inert = false
+        dialog.oncancel = null
+      }
+      if (deferredSave && switched && !exitPrompt) act('save')
+      deferredSave = false
+    }
+    dialog.close()
+    if (deferredLayout) {
+      deferredLayout = false
+      if (!exitPrompt) toggleWhiteboard()
+    }
   }
 }
 function confirmAction(body, ok, fn) {
@@ -2070,16 +2238,9 @@ $('#file').onchange = async (e) => {
   try {
     const doc = validate(JSON.parse(await file.text()))
     confirmAction(
-      '打开「' + esc(doc.name) + '」将替换本机当前草稿。请先保存需要保留的工程。',
+      '打开「' + esc(doc.name) + '」？当前非空工程会作为上一份草稿，替换之前的备份。',
       '打开',
-      async () => {
-        try {
-          await loadDoc(doc)
-          persist(false)
-        } catch {
-          toast('图片解码失败，保留当前工程')
-        }
-      },
+      () => switchProject(doc, 'file'),
     )
   } catch {
     toast('无法打开文件，请选择有效的 .qinghui 工程')
@@ -2160,7 +2321,7 @@ function switchBoard(board, change = false) {
   panel.scrollTop = 0
   if (change) commit()
   else {
-    current = snapshot()
+    recordView(current, d)
     persist(false)
     refresh()
   }
@@ -2461,6 +2622,7 @@ function positionBoardMenu() {
 }
 function popup(content, anchor, x, y) {
   hideMenu()
+  if (whiteboard) $('#toast').textContent = ''
   if (typeof content === 'string') menu.innerHTML = content
   else menu.replaceChildren(content)
   menu.hidden = false
@@ -2505,6 +2667,7 @@ const fileItems = [
   ['new', 'FilePlus2', '新建工程'],
   ['open', 'FolderOpen', '打开工程', 'Ctrl+O'],
   ['save', 'Save', '保存工程副本', 'Ctrl+S'],
+  ['previousDraft', 'Undo2', '上一份草稿'],
   ['renameDoc', 'FilePenLine', '重命名工程'],
   null,
   ['add', 'Plus', '新建画布', 'Ctrl+T'],
@@ -2642,13 +2805,53 @@ window.onblur = () => {
   hideMenu()
 }
 window.onresize = hideMenu
+function manageLocks() {
+  const page = b
+  closeProps()
+  const opened = lockPicker(page, { ox, oy, z }, (id) => {
+    if (page !== b) return
+    for (const o of b.objects) if (unit(o) === id) delete o.locked
+    sel = []
+    commit()
+    toast('已解锁，可重新选择')
+  })
+  if (!opened) toast('本页没有锁定内容')
+}
+function clearPage(mode) {
+  const page = b
+  const plan = cleanupPlan(b, mode, viewport())
+  if (!plan.count) return toast(mode === 'ink' ? '没有可清除的独立手写笔迹' : '没有可清除的内容')
+  const run = () => {
+    if (page !== b) return
+    b.objects = plan.keep
+    if (!b.infinite && !plan.keep.length) customized.add(b.id)
+    sel = []
+    curveFocus = hover = copySource = null
+    closeProps()
+    commit()
+    toast('已清除 ' + plan.count + ' 项，可点撤销恢复')
+  }
+  const noProtection = mode === 'free' && !plan.keep.length
+  if (mode !== 'all' && !noProtection && !plan.outside && !plan.hidden) return run()
+  const label = mode === 'ink' ? '清除手写' : mode === 'free' ? '清除未锁定内容' : '清空整页'
+  const detail = [
+    noProtection ? '本页没有锁定内容，将全部清除。' :
+      mode === 'all' ? '所有锁定内容也会清除。' : '锁定内容将保留。',
+    plan.outside ? '包含屏幕外的内容。' : '',
+    plan.hidden ? '包含隐藏内容。' : '',
+  ].join('')
+  modal(label + '？', '<p>将清除「' + esc(b.name) + '」中的 ' + plan.count + ' 项。' +
+    detail + '<br>其他页面不受影响，可以一步撤销。</p>', label, run)
+  dialog.querySelector('.primary').classList.add('destructive')
+  dialog.querySelector('[data-act=cancel]').focus()
+}
 function act(action, el) {
   preserveInspector = false
   if (!b || drag) return
   const [cmd, arg, val] = action.split(':'),
     list = selected(),
     a = list[0]
-  if (whiteboard && ['layers', 'lock', 'freeze', 'hide', 'up', 'down', 'front', 'back'].includes(cmd)) return
+  if (whiteboard && ['layers', 'freeze', 'hide', 'up', 'down', 'front', 'back'].includes(cmd)) return
   if (el && menuAnchor === el) return hideMenu()
   if (whiteboard && !el && !menu.hidden) hideMenu()
   const group = ['freeze', 'hide'].includes(cmd) ? b.objects.filter((o) => unit(o) === arg) : []
@@ -2681,7 +2884,29 @@ function act(action, el) {
       web?.postMessage(cmd)
       return
     case 'boardMenu':
-      popup(boardMenu(d, $('#saved').textContent, z), el)
+      popup(boardMenu(d, z), el)
+      updateSaveLabels()
+      positionBoardMenu()
+      return
+    case 'previousDraft':
+      previousDialog()
+      return
+    case 'manageLocks':
+      manageLocks()
+      return
+    case 'clearPage':
+      clearPage(arg)
+      return
+    case 'forgetDraft':
+      dialog.close()
+      confirmAction('永久删除上一份草稿？当前工程和已另存的文件会保留。', '删除备份', async () => {
+        try {
+          await forgetPrevious(db)
+          toast('已删除上一份草稿')
+        } catch {
+          toast('备份删除失败')
+        }
+      })
       return
     case 'quick': {
       if (arg === 'force' && a?.force != null) return popup(forceControls(a), el)
@@ -2762,10 +2987,9 @@ function act(action, el) {
       rename(d)
       return
     case 'new':
-      confirmAction('新建工程将替换当前草稿。请先保存需要保留的工程。', '新建', async () => {
+      confirmAction('新建工程？当前非空工程会作为上一份草稿，替换之前的备份。', '新建', () => {
         const t = endless()
-        await loadDoc({ ...d, name: '未命名工程', active: t.id, boards: [t], assets: {} })
-        persist(false)
+        return switchProject({ ...d, name: '未命名工程', active: t.id, boards: [t], assets: {} }, 'new')
       })
       return
     case 'open':
@@ -3058,9 +3282,11 @@ function act(action, el) {
       reorder(cmd)
       break
     case 'lock':
-      list.forEach((o) => (o.locked = true))
+      if (!list.length) return
+      for (const o of list) o.locked = true
       sel = []
-      toast('已锁定，可在图层面板解锁')
+      curveFocus = hover = null
+      toast(whiteboard ? '已锁定，再点选择可管理锁定内容' : '已锁定，可在图层面板解锁')
       break
     case 'hide':
     case 'freeze': {
@@ -3104,7 +3330,15 @@ $('#tabs').ondblclick = (e) => {
   if (e.target.closest('[data-act^="tab:"]')) rename(b)
 }
 window.addEventListener('keydown', (e) => {
-  if (!b || dialog.open || exitPrompt || e.isComposing) return
+  if (dialog.inert && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && !exitPrompt) {
+    e.preventDefault()
+    deferredSave = true
+  }
+  if (dialog.inert && e.key === 'F11' && !e.repeat && !exitPrompt) {
+    e.preventDefault()
+    deferredLayout = true
+  }
+  if (!b || dialog.open || $('#lockPicker[open]') || exitPrompt || e.isComposing) return
   const k = e.key.toLowerCase(),
     ctrl = e.ctrlKey || e.metaKey
   if (k === 'f11' && !ctrl && !e.altKey) {
@@ -3246,11 +3480,7 @@ document.addEventListener('visibilitychange', () => {
 })
 init().then((saved) => {
   setWhiteboard(true)
-  if (!b.infinite && saved && [saved.zoom, saved.ox, saved.oy].every(Number.isFinite) &&
-      saved.zoom >= 0 && saved.zoom <= 10 && Math.max(Math.abs(saved.ox), Math.abs(saved.oy)) <= 1e7) {
-    Object.assign(view(), { zoom: saved.zoom, ox: saved.ox, oy: saved.oy })
-    draw()
-  }
+  resumeView(saved)
   document.body.style.visibility = ''
   web?.postMessage('fullscreen-on')
 })

@@ -223,7 +223,8 @@ main {
   background-size: var(--pitch) var(--pitch);
   background-position: calc(var(--pitch) / -2) calc(var(--pitch) / -2);
 }
-#surface {
+#inkLayer { pointer-events: none }
+#surface, #inkLayer {
   position: absolute;
   inset: 0;
   width: 100%;

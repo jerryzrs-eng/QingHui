@@ -35,6 +35,7 @@ def exercise(page):
             "name": "graph.qinghui", "mimeType": "application/octet-stream", "buffer": json.dumps(doc).encode(),
         })
         submit.click()
+        expect(submit).to_be_hidden()
 
     def export():
         key("Control+e")

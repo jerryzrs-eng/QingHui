@@ -21,7 +21,11 @@
 
 ### 测试
 
-安装 `playwright Pillow PyMuPDF` 后执行 `.\build.bat -Test`，会先校验 EXE，再运行 `tests/` 中的 23 套测试。测试使用独立的浏览器配置，模拟原生消息。
+安装 `playwright Pillow PyMuPDF` 后执行 `.\build.bat -Test`，会先校验 EXE，再运行 `tests/` 中的 26 套测试。测试使用独立的浏览器配置，模拟原生消息。
+
+- `long_class.py` 覆盖密集、分散和跨页笔迹，检查 5,000 笔后连续撤销和重做 50 次、重启恢复。计时只包含同步事件处理，不包含屏幕显示延迟。测试中记录的内存是垃圾回收后的 JS 堆。
+- `drafts.py` 注入存储空间不足、事务中断和损坏草稿，检查回滚、上一份草稿、未保存提示及连续书写的定时保存。`protection.py` 检查白板锁定、解锁、清理范围、擦除和混合历史。
+- 另行运行 `py -3 -X utf8 tests/class_session.py` 可按实际时间试写 45 分钟，共 5 页、5,400 笔，穿插翻页、平移、撤销和自动保存，最后重载核对全部内容。加 `--fast` 可缩短批次之间的等待。两种方式均使用合成输入。
 
 - `text.py`、`shapes.py`、`files.py`、`library.py`、`interface.py` 和 `connections.py` 覆盖原有编辑、工程读写和导出。形状库测试逐个插入全部预设，保存、重开并导出透明 PNG。
 - `whiteboard.py`、`curves.py` 和 `gestures.py` 覆盖布局切换、退出确认、橡皮擦、函数曲线、特殊角吸附及拖动复制。

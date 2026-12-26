@@ -133,15 +133,19 @@ export function fitDock(dock) {
   document.body.style.setProperty('--dock-base', Math.ceil(dock.getBoundingClientRect().height) + 16 + 'px')
 }
 
-export function boardMenu(d, status, zoom) {
+export function boardMenu(d, zoom) {
   return '<div class="wb-file"><div class="wb-title"><strong>' + esc(d.name) + '</strong>' +
-    btn('renameDoc', 'FilePenLine', '重命名工程') + '<small>' + esc(status) + '</small></div>' +
+    btn('renameDoc', 'FilePenLine', '重命名工程') + '</div>' +
+    '<div class="save-labels"><span></span><span></span></div>' +
     grid([
       ['new', 'FilePlus2', '新建工程'], ['open', 'FolderOpen', '打开工程'],
       ['save', 'Save', '保存工程'], ['export', 'Download', '导出'],
       ['boardSetup', 'Settings2', '画布设置'], ['sample', 'LayoutTemplate', '示例'],
       ['help', 'CircleHelp', '帮助'], ['whiteboard', 'PanelsTopLeft', '编辑布局', '返回编辑布局  F11'],
-    ]) + '<hr><div class="wb-row">' +
+    ]) + '<hr><div class="wb-row wb-manage">' +
+    btn('previousDraft', 'Undo2', '上一份草稿', '', '上一份草稿') +
+    btn('manageLocks', 'LockKeyhole', '管理锁定内容', '', '管理锁定内容') +
+    '</div><hr><div class="wb-row">' +
     btn('minus', 'Minus', '缩小') + btn('zoomMenu', '', '缩放比例', '', Math.round(zoom * 100) + '%') +
     btn('plus', 'Plus', '放大') + btn('fit', 'Maximize', '适应窗口') + '</div></div>'
 }
@@ -202,9 +206,10 @@ function sizes(action, values, current, dots) {
 }
 
 export function selectionMenu(tool) {
-  return '<div class="wb-selection wb-row">' +
+  return '<div><div class="wb-selection wb-row">' +
     btn('tool:select', 'MousePointerSquareDashed', '框选  V', tool === 'select' ? 'active' : '', '框选', 22) +
-    btn('tool:lasso', 'Lasso', '套索  Q', tool === 'lasso' ? 'active' : '', '套索', 22) + '</div>'
+    btn('tool:lasso', 'Lasso', '套索  Q', tool === 'lasso' ? 'active' : '', '套索', 22) + '</div><hr>' +
+    btn('manageLocks', 'LockKeyholeOpen', '管理锁定内容', 'wb-wide', '管理锁定内容') + '</div>'
 }
 export function penMenu(color, width, smart) {
   return '<div class="wb-pen">' + boardColors('ink', color, false) + '<hr>' +
@@ -220,5 +225,9 @@ export function eraserMenu(mode, diameter) {
   return '<div class="wb-rubber"><div class="wb-row">' +
     btn('eraseMode:pixel', 'Eraser', '只擦除笔迹和形状经过的部分', mode === 'pixel' ? 'active' : '', '像素擦') +
     btn('eraseMode:object', 'SquareDashed', '擦除碰到的整个对象', mode === 'object' ? 'active' : '', '对象擦') +
-    '</div><hr>' + sizes('eraseSize', [16, 32, 56], diameter, true) + '</div>'
+    '</div><hr>' + sizes('eraseSize', [16, 32, 56], diameter, true) + '<hr>' +
+    '<div class="clear-scope">清理本页 · 可撤销</div>' +
+    btn('clearPage:ink', 'PenLine', '只清除本页未锁定的独立手写笔迹', 'wb-wide', '只清手写') +
+    btn('clearPage:free', 'LockKeyhole', '清除本页未锁定内容', 'wb-wide', '清除未锁定内容') +
+    btn('clearPage:all', 'Trash2', '清空整页，包含锁定内容', 'wb-wide danger-link', '清空整页…') + '</div>'
 }

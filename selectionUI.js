@@ -49,7 +49,7 @@ const extraButtons = {
   edit: ['FilePenLine', '编辑文字'],
 }
 
-function populateBar(bar, list, curveIndex) {
+function populateBar(bar, list, curveIndex, whiteboard) {
   const first = unit(list[0])
   const graph = list.length === 1 && isAxesOnly(list[0].type) && !list[0].groups.length
   const curves = graph && list[0].plot.curves
@@ -59,7 +59,7 @@ function populateBar(bar, list, curveIndex) {
   const keys = quickTools(list)
   const force = list.length === 1 && list[0].force != null
   const text = keys.includes('format'), line = list.some((o) => strokeOnly(o.type))
-  const layout = [extra, line, ...keys, force, graph, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
+  const layout = [whiteboard, extra, line, ...keys, force, graph, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
   if (bar.dataset.layout !== layout) {
     bar.dataset.layout = layout
     const graphButtons = graph ? btn('graph:add', 'ChartSpline', '添加曲线', 'graph-add', icon('Plus', 12)) +
@@ -70,7 +70,8 @@ function populateBar(bar, list, curveIndex) {
       (force ? btn('quick:force', 'phyForce', '标注力与分解') +
         btn('toggle:components', 'phyComponents', '正交分解') : '') +
       (curve?.transform ? btn('graph:reset', 'RefreshCw', '还原曲线位置和缩放') : '') +
-      (extra ? btn(extra, ...extraButtons[extra]) : '') + '<i></i>' +
+      (extra ? btn(extra, ...extraButtons[extra]) : '') +
+      (whiteboard && !curve ? btn('lock', 'LockKeyhole', '锁定选区') : '') + '<i></i>' +
       keys.map((key) => styleButton(key, text, line)).join('') +
       (keys.length ? '<i></i>' : '') + (curve ? btn('graph:remove', 'Trash2', '删除这条曲线')
         : btn('delete', 'Trash2', graph ? '删除整个坐标系' : '删除'))
@@ -154,7 +155,7 @@ export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, wh
     bar.hidden = true
     return
   }
-  populateBar(bar, list, curveIndex)
+  populateBar(bar, list, curveIndex, whiteboard)
   const copy = bar.firstElementChild
   if (copy.getAttribute('aria-pressed') !== String(copying)) {
     copy.setAttribute('aria-pressed', String(copying))

@@ -77,6 +77,14 @@ export function syncConnections(board, changed = board.objects) {
     const line = { ...o }
     if (!start) delete line.startLink
     if (!end) delete line.endLink
+    // A protected line must not be dragged indirectly by a free target.
+    // Detach only endpoints that actually moved, retaining the geometry.
+    if (moved && line.locked) {
+      if (shifted(a, start)) delete line.startLink
+      if (shifted(b, end)) delete line.endLink
+      board.objects[i] = line
+      return
+    }
     // A single attached force translates with its point of application.
     // Preserve its magnitude and direction unless both ends are constrained.
     if (moved && line.force != null && start && !end) {
