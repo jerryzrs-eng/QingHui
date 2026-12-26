@@ -33,6 +33,8 @@ function contour(path, w, h, [site, x, y]) {
 
 function localSites(o, path) {
   const { type, w, h } = o
+  const ports = meta(type)?.ports
+  if (ports) return ports.map(([site, x, y]) => [site, w * x / 100, h * y / 100])
   const cx = w / 2, cy = h / 2
   const sides = [['n', cx, 0], ['e', w, cy], ['s', cx, h], ['w', 0, cy]]
   if (isPlot(type) || ['rect', 'roundRect', 'image', 'text', 'diamond'].includes(type)) return sides

@@ -235,7 +235,7 @@ export function shapeLibrary() {
     let tile
     if (category !== '最近' && y !== top) {
       const visibleTop = y + heading.offsetHeight
-      tile = Array.from(heading.nextElementSibling.children).find((el) => el.offsetTop + el.offsetHeight > visibleTop)
+      tile = Array.from(heading.nextElementSibling.children).find((el) => el.dataset.act && el.offsetTop + el.offsetHeight > visibleTop)
     }
     return { category, item: tile?.dataset.act, offset: (tile?.offsetTop ?? top) - y }
   }
@@ -274,13 +274,15 @@ export function shapeLibrary() {
   }
   function section(category, matches) {
     const curves = category === '函数曲线'
+    const physics = category === '物理'
     const action = category === '最近' ? 'recent:' : 'tool:'
-    const buttons = matches.map(({ type, name, flowAlias }) => {
-      const label = whiteboard || curves ? '<span>' + esc(name) + '</span>' : ''
-      return btn((flowAlias ? 'flow:' : action) + type, type, name, '', label, whiteboard ? 32 : 25)
+    const buttons = matches.map(({ type, name, flowAlias, topic }, i) => {
+      const heading = physics && matches[i - 1]?.topic !== topic ? '<h5>' + esc(topic) + '</h5>' : ''
+      const label = whiteboard || curves || physics ? '<span>' + esc(name) + '</span>' : ''
+      return heading + btn((flowAlias ? 'flow:' : action) + type, type, name, '', label, whiteboard ? 32 : 25)
     })
     return '<div class="shape-section"><h4>' + esc(category) + '</h4><div class="shapegrid' +
-      (curves ? ' curves' : '') + '">' + buttons.join('') + '</div></div>'
+      (curves ? ' curves' : physics ? ' physics' : '') + '">' + buttons.join('') + '</div></div>'
   }
   function renderResults() {
     const query = search.value.trim().toLowerCase()
@@ -292,8 +294,8 @@ export function shapeLibrary() {
     for (const [category, list] of groups) {
       let matches = list
       if (query) {
-        matches = list.filter(({ name, type, keywords = '' }) =>
-          [category, name, type, keywords, flowNames[type] || ''].some((v) => v.toLowerCase().includes(query)),
+        matches = list.filter(({ name, type, keywords = '', topic = '' }) =>
+          [category, name, type, topic, keywords, flowNames[type] || ''].some((v) => v.toLowerCase().includes(query)),
         )
       }
       if (!matches.length) continue

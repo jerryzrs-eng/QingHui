@@ -191,7 +191,7 @@ nav hr {
   fill: var(--blue);
   stroke: var(--blue);
 }
-.tool[data-act='tool:shapes']:after {
+.tool:is([data-act='tool:shapes'],[data-act='tool:pen']):after {
   content: '';
   position: absolute;
   right: 5px;
@@ -576,6 +576,18 @@ h3 small {
 .switch[aria-checked='true'] b:after {
   margin-left: auto;
 }
+.ink-option { min-width: 214px }
+.ink-option .switch { padding: 0 8px; font-size: 14px }
+.ink-example {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--sub);
+  font-size: 12px;
+  margin: 0 8px 6px;
+}
+.ink-example span { margin-left: 6px }
+.ink-example svg { color: var(--blue) }
 .foot {
   margin: 10px 12px;
   color: var(--sub);
@@ -874,6 +886,22 @@ dialog {
   flex-direction: column;
 }
 .curves button svg { color: var(--blue) }
+#shapeLibrary .shapegrid.physics { grid-template-columns: repeat(5,minmax(0,1fr)); gap: 4px }
+.physics h5 {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--blue);
+  margin: 12px 6px 4px;
+}
+.physics h5:first-child { margin-top: 2px }
+#shapeLibrary .physics button {
+  height: 66px;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+}
+.physics button span { white-space: normal; line-height: 1.2 }
 .plot-formula {
   font: italic 18px/1.35 'Cambria Math', Cambria, serif;
   text-align: center;

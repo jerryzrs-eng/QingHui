@@ -1,5 +1,5 @@
 import logo from './logo.svg'
-import { esc, icon, btn, shell, inspector, tools, toolName, graphPicker } from './ui'
+import { esc, icon, btn, shell, inspector, tools, toolName, graphPicker, inkToggle } from './ui'
 import {
   uid,
   clamp,
@@ -43,10 +43,12 @@ import { exportImage, validateSize } from './export'
 import { validate } from './validate'
 import { createEraser } from './eraser'
 import { beginInk } from './ink'
+import { recognizeInk } from './smartInk'
+import { drawLasso, lassoUnits } from './lasso'
 import { boardTouch } from './boardTouch'
 import {
   boardSize, boardColors, boardMenu, dockMarkup, updateDock, selectionTools, pageMenu, closePageSlide,
-  penMenu, eraserMenu, insertMenu, darkPaper, slate, stylePresets,
+  penMenu, eraserMenu, selectionMenu, insertMenu, darkPaper, slate, stylePresets,
 } from './whiteboard'
 
 const $ = (s) => document.querySelector(s)
@@ -125,6 +127,12 @@ const boardViews = new Map()
 const customized = new Set()
 let whiteboard = false, editorState, previewId, menuAnchor
 let eraseMode = 'pixel', eraseSize = 32, penSize = 4, ink
+let smartInk = true
+try {
+  smartInk = localStorage.getItem('qinghui.smartInk') !== 'off'
+} catch {
+  // Keep the toggle available in a storage-disabled browser.
+}
 let nearby = [], quickBounds
 
 function endless(name) {
@@ -476,7 +484,8 @@ function toolbar() {
     .forEach((e) => e.classList.toggle('active', e.dataset.act === 'tool:' + t))
   $('#hint').textContent = ['select', 'hand'].includes(tool)
     ? ''
-    : toolName(tool) + ' · ' + (tool === 'pen' ? '拖动画线，Esc 退出' : '单击插入或拖动绘制，Esc 取消')
+    : tool === 'lasso' ? '套索 · 圈住要选择的内容，Shift 加选'
+    : toolName(tool) + ' · ' + (tool === 'pen' ? '再点画笔可设置智能书写，Esc 退出' : '单击插入或拖动绘制，Esc 取消')
   $('[data-act=undo]').disabled = !past.length
   $('[data-act=redo]').disabled = !future.length
 }
@@ -680,7 +689,7 @@ function draw() {
   // stable through its pointer moves, including when the pen crosses a tile.
   if (page.infinite && drag?.mode === 'create') nearby = drag.base.concat(drag.o)
   else {
-    const transforming = !!edit || (drag && !['pan', 'pinch', 'marquee'].includes(drag.mode))
+    const transforming = !!edit || (drag && !['pan', 'pinch', 'marquee', 'lasso'].includes(drag.mode))
     nearby = page.infinite ? visibleObjects(b, viewport(), transforming) : b.objects
   }
   refreshImages(nearby)
@@ -689,6 +698,9 @@ function draw() {
     const objects = nearby.map((o) => o.id === join.preview.id ? join.preview : o)
     render(ctx, { objects }, drag.list[0].id)
     drawJoinTarget(ctx, join.preview, z)
+  } else if (drag?.inkPreview) {
+    render(ctx, { objects: nearby }, drag.o.id)
+    render(ctx, { objects: [drag.inkPreview] })
   } else render(ctx, { objects: nearby }, edit?.id)
   ctx.restore()
   handles = []
@@ -707,7 +719,7 @@ function draw() {
     positionEditor()
     return
   }
-  const list = drag?.mode === 'create' || drag?.mode === 'marker' || join?.preview ? [] : selected()
+  const list = ['create', 'marker', 'lasso'].includes(drag?.mode) || join?.preview ? [] : selected()
   if (curveFocus && !drag && (list.length !== 1 || curveIndex(list[0]) < 0 || list[0].groups.length))
     curveFocus = null
   if (hover && !drag && tool === 'select' && !list.includes(hover) && b.objects.includes(hover))
@@ -724,6 +736,7 @@ function draw() {
   }
   quickBounds = placeQuickBar(quickBar, !drag && tool === 'select' ? list : [], handles, nearby,
     { W, H, ox, oy, z, whiteboard, copying: !!copySource, curveFrame, curveIndex: list.length === 1 ? curveIndex(list[0]) : -1 })
+  if (drag?.mode === 'lasso') drawLasso(ctx, drag.points, z)
   if (drag?.mode === 'marquee') {
     const r = drag.r
     ctx.fillStyle = '#3167ee17'
@@ -1228,6 +1241,46 @@ function updateCurveDrag(e) {
     toast(error.message)
   }
 }
+// Keep the original samples until release. A short rest previews the
+// geometry; moving again continues the same uninterrupted pen stroke.
+function sampleInk(e, end = false) {
+  const gesture = drag
+  const rest = gesture.rest
+  const steady = rest && Math.hypot(e.clientX - rest.x, e.clientY - rest.y) <
+      (gesture.kind === 'touch' ? 9 : 5)
+  if (gesture.inkPreview && steady) return false
+  const changed = gesture.ink(e)
+  if (!smartInk || end || !changed || steady) {
+    if (end) gesture.inkPreview = null
+    return changed
+  }
+  gesture.inkPreview = null
+  clearTimeout(gesture.hold)
+  const shape = gesture.o
+  if (Math.max(shape.w, shape.h) * z >= 32) {
+    gesture.rest = { x: e.clientX, y: e.clientY }
+    const snap = d.snap && !e.altKey
+    gesture.hold = setTimeout(() => {
+      if (drag !== gesture) return
+      gesture.inkPreview = recognizeInk(shape, z, snap)
+      if (gesture.inkPreview) draw()
+    }, 520)
+  }
+  return changed
+}
+
+function sampleLasso(e) {
+  const rect = surface.getBoundingClientRect()
+  function add(point) {
+    const x = (point.clientX - rect.left - ox) / z, y = (point.clientY - rect.top - oy) / z
+    const last = drag.points.at(-1)
+    if (Math.hypot(x - last.x, y - last.y) * z < 2) return
+    if (drag.points.length >= 2048) drag.points = drag.points.filter((_, i) => i % 2 === 0)
+    drag.points.push({ x, y })
+  }
+  for (const point of e.getCoalescedEvents?.() || []) add(point)
+  add(e)
+}
 surface.onpointerdown = (e) => {
   if (!b || e.button === 2) return
   if (edit) $('#editor').blur()
@@ -1240,6 +1293,8 @@ surface.onpointerdown = (e) => {
   surface.setPointerCapture(e.pointerId)
   if (tool === 'hand' || space || e.button === 1) {
     drag = { ...state, mode: 'pan', x: view().ox, y: view().oy }
+  } else if (tool === 'lasso') {
+    drag = { ...state, mode: 'lasso', points: [p], append: e.shiftKey || e.ctrlKey || e.metaKey }
   } else if (tool === 'eraser') {
     const erase = createEraser(b.objects, eraseMode, eraseSize / (2 * z), nearby)
     drag = { ...state, mode: 'erase', original: b.objects, erase }
@@ -1253,6 +1308,15 @@ surface.onpointerdown = (e) => {
     if (isPlot(tool) && darkPaper(page.bg)) o.stroke = '#80c3ff'
     const shape = meta(tool)
     if (shape) Object.assign(o, shapeStyles.get(shape.category))
+    if (shape?.category === '物理') {
+      const stroke = darkPaper(page.bg) ? '#ecf4ff' : '#203452'
+      if (!shapeStyles.get(shape.category)?.stroke) o.stroke = stroke
+      if (strokeOnly(tool)) o.fill = 'none'
+      if (o.fill === 'none' && (o.stroke === 'none' || !o.sw)) {
+        o.stroke = stroke
+        o.sw ||= 3
+      }
+    }
     drag = { ...state, mode: 'create', o, base: nearby }
     if (tool === 'pen') {
       Object.assign(o, whiteboard ? { stroke: penColor(), sw: penSize } : penStyle)
@@ -1341,7 +1405,14 @@ surface.onpointermove = (e) => {
   if (!b) return
   if (whiteboard && touches.update(e)) return
   if (drag?.ink) {
-    if (drag.id === e.pointerId && drag.ink(e)) draw()
+    if (drag.id === e.pointerId && sampleInk(e)) draw()
+    return
+  }
+  if (drag?.mode === 'lasso') {
+    if (drag.id === e.pointerId) {
+      sampleLasso(e)
+      draw()
+    }
     return
   }
   movePointer(e)
@@ -1506,8 +1577,26 @@ function defaultSize(type) {
 surface.onpointerup = (e) => {
   if (whiteboard && touches.end(e)) return
   if (!drag || drag.id !== e.pointerId) return
-  drag.ink?.(e)
   clearTimeout(drag.hold)
+  if (drag.ink) {
+    sampleInk(e, true)
+    if (drag.inkPreview) replace([drag.inkPreview])
+  }
+  if (drag.mode === 'lasso') {
+    sampleLasso(e)
+    const { points, append } = drag
+    const tapped = points.length === 1 && at(points[0])
+    const ids = tapped ? [unit(tapped)] : lassoUnits(b.objects, points, z)
+    drag = null
+    sel = append ? [...new Set([...sel, ...ids])] : ids
+    curveFocus = null
+    const list = selected()
+    ratio = list.length === 1 && list[0].type === 'image'
+    layers = false
+    if (ids.length) tool = 'select'
+    refresh()
+    return
+  }
   const travel = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy)
   if (drag.mode === 'marker') {
     const { curve, slot } = drag.mark
@@ -1750,6 +1839,8 @@ function help() {
         ['矩形 / 椭圆 / 文本', 'R / O / T'],
         ['图片 / 画笔 / 直线 / 箭头', 'I / P / L / A'],
         ['多选', 'Shift + 单击 或 框选'],
+        ['套索选择', 'Q · 拖动圈选'],
+        ['智能书写', '画完停笔约半秒'],
         ['保持比例 / 限制方向', 'Shift + 拖动'],
         ['拖动复制', 'Ctrl + 拖动 或 复制后拖动'],
         ['连接形状', '拖动端点至蓝点变绿'],
@@ -2350,7 +2441,7 @@ function contextMenu(e) {
       Math.hypot(e.clientX - lastHold.x, e.clientY - lastHold.y) < 18 &&
       (e.pointerType !== 'mouse' || e.sourceCapabilities?.firesTouchEvents)) return
   // Windows may send a long-press context menu *after* pointerup.
-  if (e.target === surface && tool === 'pen') return
+  if (e.target === surface && ['pen', 'lasso'].includes(tool)) return
   let o
   if (e.target === surface) {
     if (drag) return
@@ -2446,7 +2537,7 @@ document.addEventListener(
 window.onblur = () => {
   space = false
   touches.reset()
-  if (drag?.ink || drag?.mark || drag?.joinable || ['origin', 'curveMove', 'curveResize'].includes(drag?.mode) || (whiteboard && drag?.kind === 'pen')) {
+  if (drag?.ink || drag?.mark || drag?.joinable || ['origin', 'curveMove', 'curveResize', 'lasso'].includes(drag?.mode) || (whiteboard && drag?.kind === 'pen')) {
     rewindDrag(false)
     refresh()
   }
@@ -2546,6 +2637,14 @@ function act(action, el) {
       return
     case 'penSize':
       penSize = Number(arg)
+      return
+    case 'inkOption':
+      smartInk = !smartInk
+      try {
+        localStorage.setItem('qinghui.smartInk', smartInk ? 'on' : 'off')
+      } catch {
+        // This session can still use the new preference.
+      }
       return
     case 'lineSize':
     case 'typeSize':
@@ -2695,10 +2794,11 @@ function act(action, el) {
     case 'recent':
     case 'flow':
     case 'tool':
-      if (whiteboard && arg === tool && el && ['pen', 'eraser'].includes(arg)) {
-        popup(arg === 'pen' ? penMenu(penColor(), penSize) : eraserMenu(eraseMode, eraseSize), el)
-        return
-      }
+      if (el && arg === tool && arg === 'pen')
+        return popup(whiteboard ? penMenu(penColor(), penSize, smartInk) : inkToggle(smartInk), el)
+      if (whiteboard && arg === tool && el && arg === 'eraser') return popup(eraserMenu(eraseMode, eraseSize), el)
+      if (whiteboard && arg === 'select' && dock.contains(el) && ['select', 'lasso'].includes(tool))
+        return popup(selectionMenu(tool), el)
       if (arg === 'shapes') {
         const curves = val === 'curves'
         const anchor = whiteboard ? dock.querySelector(curves ? '[data-act=more]' : '[data-act="tool:shapes"]') : el
@@ -2716,7 +2816,7 @@ function act(action, el) {
         $('#picture').click()
         return
       }
-      if (arg !== 'select' && arg !== 'hand') {
+      if (!['select', 'hand', 'lasso'].includes(arg)) {
         sel = []
         sidebar()
         ratio = false

@@ -86,7 +86,7 @@ export const shapes = categories.flatMap((name) => all.filter((s) => s.category 
 
 export const catalog = new Map(shapes.map((s) => [s.type, s]))
 export const lineType = (type) => catalog.get(type)?.category === '线条与连接符'
-export const strokeOnly = (type) => type === 'pen' || lineType(type) || isPlot(type)
+export const strokeOnly = (type) => type === 'pen' || lineType(type) || isPlot(type) || !!catalog.get(type)?.strokeOnly
 const tau = Math.PI * 2
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n))
 

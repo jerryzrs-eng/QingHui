@@ -3,6 +3,8 @@ import {
   ChartSpline,
   Fullscreen, Minimize, Menu, Eraser, CirclePlus, ChevronLeft, ChevronRight, PenLine,
   MousePointerSquareDashed,
+  Lasso,
+  WandSparkles,
   MousePointer2,
   Hand,
   Shapes,
@@ -109,6 +111,8 @@ const icons = {
   ChartSpline,
   Fullscreen, Minimize, Menu, Eraser, CirclePlus, ChevronLeft, ChevronRight, PenLine,
   MousePointerSquareDashed,
+  Lasso,
+  WandSparkles,
   MousePointer2,
   Hand,
   Shapes,
@@ -249,6 +253,7 @@ export const btn = (act, name, title, cls = '', label = '', size = 18, disabled 
   '</button>'
 export const tools = [
   ['select', 'MousePointer2', '选择', 'V'],
+  ['lasso', 'Lasso', '套索', 'Q'],
   ['hand', 'Hand', '抓手', 'H'],
   null,
   ['shapes', 'Shapes', '形状', 'R'],
@@ -316,6 +321,10 @@ const colorPresets = (k) =>
   '</div>'
 const toggle = (k, n, i, v, action = 'switch') =>
   `<button role="switch" aria-checked="${v}" data-act="${action}:${k}" class="switch">${icon(i, 17)}${n}<span class="grow"></span><b></b></button>`
+export const inkToggle = (enabled) => '<div class="ink-option">' +
+  toggle('smart', '智能书写', 'WandSparkles', enabled, 'inkOption') +
+  '<div class="ink-example">' + icon('line', 16) + icon('ellipse', 16) + icon('rect', 16) +
+  '<span>停笔约半秒，自动规整</span></div></div>'
 
 export function graphPicker() {
   return '<div class="graph-picker"><h3>添加曲线</h3><div>' +

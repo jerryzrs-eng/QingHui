@@ -1,4 +1,4 @@
-import { btn, icon, esc, toolName } from './ui.js'
+import { btn, icon, esc, toolName, inkToggle } from './ui.js'
 import { clamp } from './model.js'
 export { pageMenu, closePageSlide } from './pageList.js'
 
@@ -26,7 +26,7 @@ export function dockMarkup(native) {
     group('书写与编辑',
       tile('tool:pen', 'PenLine', '书写', '书写  P · 再点调笔') +
       tile('tool:eraser', 'Eraser', '擦除', '擦除  E · 再点切换橡皮') +
-      tile('tool:select', 'MousePointerSquareDashed', '选择', '选择  V') + '<i></i>' +
+      tile('tool:select', 'MousePointerSquareDashed', '选择', '选择  V · 再点切换套索') + '<i></i>' +
       tile('undo', 'Undo2', '撤销', '撤销  Ctrl+Z') + tile('redo', 'Redo2', '恢复', '恢复  Ctrl+Y')) +
     group('形状与工具',
       tile('tool:shapes', 'Shapes', '形状') + tile('tool:hand', 'Hand', '抓手', '抓手  H') +
@@ -59,7 +59,16 @@ export function updateDock(dock, tool, doc, board, ink, eraseMode, undo, redo) {
   eraser.title = mode + ' · 再点切换'
   eraser.querySelector('span').textContent = tool === 'eraser' ? mode : '擦除'
   const direct = ['tool:pen', 'tool:eraser', 'tool:select', 'tool:hand']
-  const current = direct.includes('tool:' + tool) ? 'tool:' + tool
+  const choice = control('tool:select')
+  const lasso = tool === 'lasso'
+  if (choice.hasAttribute('data-lasso') !== lasso) {
+    choice.toggleAttribute('data-lasso', lasso)
+    choice.title = lasso ? '套索  Q · 再点切换框选' : '选择  V · 再点切换套索'
+    choice.setAttribute('aria-label', choice.title)
+    choice.querySelector('svg').outerHTML = icon(lasso ? 'Lasso' : 'MousePointerSquareDashed', 21)
+    choice.querySelector('span').textContent = lasso ? '套索' : '选择'
+  }
+  const current = lasso ? 'tool:select' : direct.includes('tool:' + tool) ? 'tool:' + tool
     : ['text', 'image'].includes(tool) ? 'more' : 'tool:shapes'
   const shape = control('tool:shapes')
   const drawing = current === 'tool:shapes'
@@ -140,9 +149,14 @@ function sizes(action, values, current, dots) {
   ).join('') + '</div>'
 }
 
-export function penMenu(color, width) {
+export function selectionMenu(tool) {
+  return '<div class="wb-selection wb-row">' +
+    btn('tool:select', 'MousePointerSquareDashed', '框选  V', tool === 'select' ? 'active' : '', '框选', 22) +
+    btn('tool:lasso', 'Lasso', '套索  Q', tool === 'lasso' ? 'active' : '', '套索', 22) + '</div>'
+}
+export function penMenu(color, width, smart) {
   return '<div class="wb-pen">' + boardColors('ink', color, false) + '<hr>' +
-    sizes('penSize', [2, 4, 7, 11, 16], width, false) + '</div>'
+    sizes('penSize', [2, 4, 7, 11, 16], width, false) + '<hr>' + inkToggle(smart) + '</div>'
 }
 export function stylePresets(key, current) {
   if (key === 'sw') return sizes('lineSize', [1, 2, 4, 7, 11], current, false)

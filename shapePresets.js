@@ -1,11 +1,12 @@
 import { addArrows } from './shapeArrows.js'
 import { addDiagrams } from './shapeDiagrams.js'
 import { addDecorations } from './shapeDecorations.js'
+import { addPhysics } from './shapePhysics.js'
 
 // Presets share a 100 × 100 viewBox. The same outlines drive Canvas rendering,
 // hit testing, and SVG previews. Detail lines are stroked but never filled.
 export const categories = [
-  '矩形', '基本形状', '线条与连接符', '函数曲线', '箭头', '公式', '流程图', '星与旗帜', '标注', '动作按钮', '符号与图示',
+  '矩形', '基本形状', '线条与连接符', '函数曲线', '物理', '箭头', '公式', '流程图', '星与旗帜', '标注', '动作按钮', '符号与图示',
 ]
 export const presets = []
 let category
@@ -28,7 +29,11 @@ export function presetPaths(spec, values, w, h, o) {
     item = { values, outline: new Path2D(body), lines: detail && new Path2D(detail) }
     cache.set(spec, item)
   }
-  const transform = new DOMMatrix().scaleSelf(w / 100, h / 100)
+  // Keep angle annotations geometrically accurate in a stretched frame.
+  const side = Math.min(w, h)
+  const transform = spec.equalScale
+    ? new DOMMatrix().translateSelf(0, h - side).scaleSelf(side / 100)
+    : new DOMMatrix().scaleSelf(w / 100, h / 100)
   if (spec.route) {
     if (o.flipY) transform.translateSelf(0, 100).scaleSelf(1, -1)
     if (o.flipX) transform.translateSelf(100, 100).scaleSelf(-1, -1)
@@ -69,12 +74,12 @@ function connectorHeads(spec, values, w, h, o) {
 }
 export function presetIcon(spec) {
   const values = Object.fromEntries(spec.params.map((s) => [s.key, s.default]))
-  const { body, detail } = paths(spec, values)
+  const { body, detail } = paths(spec, { ...values, ...spec.iconParams })
   const a = spec.iconAspect || Math.min(1.5, Math.max(2 / 3, spec.aspect))
   const w = 20 * Math.min(1, a), h = 20 * Math.min(1, 1 / a)
   const rotate = spec.turn ? ` rotate(${spec.turn} 50 50)` : ''
   const transform = `translate(${12 - w / 2} ${12 - h / 2}) scale(${w / 100} ${h / 100})${rotate}`
-  return `<path d="${body}${detail || ''}${spec.ends || ''}" transform="${transform}" stroke-width="7" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`
+  return `<path d="${body}${detail || ''}${spec.ends || ''}" transform="${transform}" stroke-width="${spec.iconStroke ?? 7}" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`
 }
 
 const ringPath = (x, y, r, sweep = 1) =>
@@ -191,3 +196,4 @@ addArrows((type, name, body, options) => {
 }, param)
 addDiagrams(add, param, radial, ringPath)
 addDecorations(add, param, radial, ringPath)
+addPhysics(add, param, ringPath)

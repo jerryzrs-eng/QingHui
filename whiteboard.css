@@ -68,8 +68,8 @@ body.whiteboard {
   color: #e2ebf5;
 }
 .wb-tile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis }
-#dock .wb-tile:is([data-act="tool:pen"],[data-act="tool:eraser"],[data-act="tool:shapes"]) { position: relative }
-#dock .wb-tile:is([data-act="tool:pen"],[data-act="tool:eraser"],[data-act="tool:shapes"])::after {
+#dock .wb-tile:is([data-act="tool:pen"],[data-act="tool:eraser"],[data-act="tool:select"],[data-act="tool:shapes"]) { position: relative }
+#dock .wb-tile:is([data-act="tool:pen"],[data-act="tool:eraser"],[data-act="tool:select"],[data-act="tool:shapes"])::after {
   content: ""; position: absolute; top: 8px; right: 7px; width: 5px; height: 5px;
   border-top: 1.5px solid var(--sub); border-right: 1.5px solid var(--sub); transform: rotate(-45deg);
 }
@@ -226,6 +226,11 @@ body.whiteboard {
   .wb-list.reordering .wb-page:not(.moving) { transition: none }
 }
 .wb-pen { width: 304px; padding: 4px }
+.wb-selection { width: 232px; padding: 3px; gap: 6px }
+.whiteboard #menu .wb-selection.wb-row button { height: 52px; gap: 9px; font-size: 15px }
+.whiteboard .ink-option .switch { height: 44px; font-size: 15px }
+.whiteboard .ink-option .switch b { background: #536478 }
+.whiteboard .ink-option .switch[aria-checked=true] b { background: #3382ec }
 .wb-rubber { width: 248px; padding: 4px }
 .wb-colors .wb-row { gap: 0 }
 .wb-colors .wb-row button { min-width: 30px; height: 40px; padding: 0 }
@@ -278,10 +283,11 @@ body.whiteboard {
 .whiteboard .library-head label { height: 44px; font-size: 15px }
 .whiteboard .shape-results { --title-height: 47px }
 .whiteboard .shape-results h4 { font-size: 15px; padding-inline: 6px }
-.whiteboard #shapeLibrary .shapegrid {
+.whiteboard #shapeLibrary .shapegrid, .whiteboard #shapeLibrary .shapegrid.physics {
   grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
   gap: 5px;
 }
+.whiteboard .physics h5 { font-size: 14px; color: #9dc9fa }
 .whiteboard #shapeLibrary .shapegrid button {
   height: 78px;
   flex-direction: column;
