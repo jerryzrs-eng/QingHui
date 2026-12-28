@@ -209,6 +209,7 @@ def exercise(page):
     first, second = frame(save())["plot"]["curves"]
     assert first == curve and first["stroke"] != second["stroke"]
     key("Tab")
+    key("v")
     page.touchscreen.tap(630, 392)
     act("graph:manage", "#quickBar")
     expect(page.locator('#panel [data-act="graph:pick:0"]')).to_have_attribute("aria-pressed", "true")

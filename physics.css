@@ -1,0 +1,56 @@
+#quickBar button.model-open, #quickBar button.model-snap {
+  width: auto;
+  padding: 0 10px;
+  font-size: 14px;
+  gap: 5px;
+  font-weight: 600;
+}
+.model-open { color: var(--blue) }
+.whiteboard #quickBar .model-open, .whiteboard #quickBar .model-snap { font-size: 15px }
+.model-panel { width: min(352px, 100vw - 42px); font-size: 14px; padding: 0 4px 3px }
+.model-panel button { touch-action: manipulation; height: 38px }
+.model-title, .model-range > div, .model-tabs, .model-modes, .model-value {
+  display: flex; align-items: center; gap: 6px;
+}
+.model-title { padding: 0 0 4px 5px; gap: 9px; color: var(--sub) }
+.model-title strong { flex: 1; font-size: 16px; color: var(--ink) }
+.model-title button { width: 38px }
+.model-tabs { background: var(--soft); border-radius: 9px; padding: 3px; margin-bottom: 6px }
+.model-tabs button, .model-modes button { flex: 1; padding: 0 5px; height: 35px }
+.model-modes { border-bottom: 1px solid var(--border); padding: 4px 0 8px; gap: 4px }
+.model-modes button { font-size: 14px; background: var(--soft); color: var(--sub) }
+.model-tabs button[aria-pressed=true], .model-modes button[aria-pressed=true] {
+  background: #2663d8; color: white; font-weight: 600;
+}
+.model-list {
+  max-height: min(536px, calc(100dvh - var(--dock-base, 32px) - 132px)); overflow-y: auto;
+  scrollbar-width: thin; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 4px; align-content: start; padding: 0 2px;
+}
+.model-list > :not(.model-check) { grid-column: span 2 }
+.model-range { padding: 1px 3px 4px; border-bottom: 1px solid var(--border) }
+.model-range > div { gap: 10px }
+.model-range > div:first-child { min-height: 34px; gap: 4px }
+.model-range [data-lock], .model-range [data-number] { height: 32px; color: var(--sub); padding: 0 6px }
+.model-range [data-lock][aria-pressed=true] { color: var(--blue); background: var(--light) }
+.model-range [data-number], .model-range input[type=number] { margin-left:auto; color: var(--blue); font-weight:600 }
+.model-range input[type=number] { width: 94px; height: 30px; outline: 1px solid var(--blue); border-radius: 5px; text-align: right }
+.model-range [data-number]:disabled { color: var(--sub) }
+.model-range [data-step] { width: 40px; font-size: 20px; background: var(--soft) }
+.model-range [data-step]:not(:disabled):hover { color: var(--blue); background: var(--light) }
+.model-range input[type=range] {
+  flex: 1; accent-color: var(--blue); height: 38px; touch-action: none; margin: 0 3px; cursor: pointer;
+}
+.model-check { justify-content: flex-start; background: var(--soft); color: var(--sub); white-space: normal; line-height: 1.2 }
+.model-check svg { opacity: .14; flex-shrink: 0 }
+.model-check[aria-pressed=true] { color: var(--blue); background: var(--light); font-weight: 600 }
+.model-check[aria-pressed=true] svg { opacity: 1 }
+.model-value { min-height: 44px; justify-content: space-between; padding: 0 4px }
+.model-value input, .model-value select {background: var(--soft); width: 52%; padding: 5px 10px; border-radius: 7px; height: 38px }
+.model-value input[type=color] { padding: 3px; cursor: pointer }
+.model-value input:focus { outline: 1px solid var(--blue) }
+.model-value:nth-child(3n) { border-bottom: 1px solid var(--border); padding-bottom: 6px }
+.whiteboard .model-panel { font-size: 15px }
+.whiteboard .model-panel :is(.model-check, [data-step], .model-modes button) { height: 42px }
+.model-panel button:disabled { opacity: .55 }
+#angleBadge { white-space: nowrap }

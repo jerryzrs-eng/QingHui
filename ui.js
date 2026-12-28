@@ -1,6 +1,6 @@
 import {
   Ellipsis,
-  ChartSpline,
+  ChartSpline, ChartLine, DraftingCompass,
   Fullscreen, Minimize, Menu, Eraser, CirclePlus, ChevronLeft, ChevronRight, PenLine,
   MousePointerSquareDashed,
   Lasso,
@@ -103,12 +103,15 @@ import {
 } from 'lucide'
 import { meta, round, units } from './model'
 import { iconPath, strokeOnly } from './shapes'
+import { featureLabel, hasAsymptotes } from './curveGuides'
 import { curvePresets, isAxesOnly, isPlot } from './curves'
 import { graphCurve, graphTransform, plotNumber } from './plot'
 import { lineOffset, snapAngle } from './angles'
 const icons = {
+  fnPolyline: ChartLine,
+  cover: RectangleHorizontal,
   Ellipsis,
-  ChartSpline,
+  ChartSpline, ChartLine, DraftingCompass,
   Fullscreen, Minimize, Menu, Eraser, CirclePlus, ChevronLeft, ChevronRight, PenLine,
   MousePointerSquareDashed,
   Lasso,
@@ -264,7 +267,7 @@ export const tools = [
   ['arrow', 'MoveUpRight', '箭头', 'A'],
   ['pen', 'Pencil', '画笔', 'P'],
 ]
-export const toolName = (t) => tools.find((s) => s?.[0] === t)?.[2] || meta(t)?.name
+export const toolName = (t) => t === 'cover' ? '遮挡板' : tools.find((s) => s?.[0] === t)?.[2] || meta(t)?.name
 export function shell(logo) {
   return `<header>
  <div id="brand">${logo}轻绘</div><i></i>
@@ -326,18 +329,25 @@ export const inkToggle = (enabled) => '<div class="ink-option">' +
   '<div class="ink-example">' + icon('line', 16) + icon('ellipse', 16) + icon('rect', 16) +
   '<span>停笔规整，蓝点出现后拖动调整</span></div></div>'
 
-const forceSymbols = [['F', '外力'], ['G', '重力'], ['N', '支持力'], ['f', '摩擦力'], ['T', '拉力']]
-export function forceControls(o) {
-  const presets = forceSymbols.map(([label, name]) =>
-    btn('paint:force:' + label, '', name + '  ' + label, o.force === label ? 'active' : '', label))
-  return '<div class="force-controls"><div class="force-presets">' + presets.join('') + '</div>' +
+const forceSymbols = [['F', '力'], ['G', '重力'], ['F_N', '支持力'], ['F_f', '摩擦力'],
+  ['F_T', '拉力'], ['mg', '重力'], ['qE', '电场力']]
+export function forceButtons(current) {
+  return forceSymbols.map(([label, name]) => {
+    const text = label.replace(/_(.)/, '<sub>$1</sub>')
+    return btn('paint:force:' + label, '', name + '  ' + label.replace('_','') + ' · 再点隐藏',
+      'force-symbol' + (current === label ? ' active' : ''), '<span>' + text + '</span>')
+  }).join('')
+}
+function forceControls(o) {
+  return '<div class="force-controls"><div class="force-presets">' + forceButtons(o.force) + '</div>' +
     '<label class="field"><span>标注</span><input data-prop="force" type="text" maxlength="12" ' +
     'aria-label="力的标注" placeholder="留空隐藏" value="' + esc(o.force) + '"></label>' +
-    toggle('components', '正交分解', 'phyComponents', !!o.components, 'toggle') + '</div>'
+    toggle('components', '正交分解', 'phyComponents', !!(o.components || o.analysis?.resolve), 'toggle') + '</div>'
 }
 
 export function graphPicker() {
-  return '<div class="graph-picker"><h3>添加曲线</h3><div>' +
+  return '<div class="graph-picker"><h3>添加曲线' +
+    btn('graph:points', 'ChartLine', '逐点折线', 'graph-start', '逐点折线') + '</h3><div>' +
     curvePresets.map(({ type, name }) =>
       btn('graph:new:' + type, type, name, '', '<span>' + name + '</span>', 26)
     ).join('') + '</div></div>'
@@ -350,9 +360,9 @@ function graphList(o, index) {
         aria-label="${esc(label)}" title="${esc(label)}">${content}</button>`
   const rows = curves.map(({ type, stroke, sw, dash, plot }, i) => {
     const { name, coeffs } = meta(type)
-    const values = coeffs.map(({ key, label }) =>
+    const values = plot.nodes ? plot.nodes.length + ' 个节点' : coeffs.map(({ key, label }) =>
       label.split(' ').at(-1) + '=' + plotNumber(plot, key)).join('  ')
-    const sample = `<span class="graph-line" style="border-color:${stroke};border-width:${Math.min(5, Math.max(2, sw))}px;border-top-style:${{ solid: 'solid', dash: 'dashed', dot: 'dotted' }[dash]}"></span>`
+    const sample = `<span class="graph-line" style="border-color:${stroke};border-width:${Math.min(5, Math.max(2, sw))}px;border-top-style:${{ solid: 'solid', dash: 'dashed', dot: 'dotted', dashdot: 'dashed' }[dash]}"></span>`
     return pick(i, '曲线 ' + (i + 1) + ' · ' + name + '  ' + values,
       sample + '<b>' + (i + 1) + '</b>' + name + '<small>' + esc(values) + '</small>')
   }).join('')
@@ -404,12 +414,22 @@ function plotControls(o, index = -1) {
       '</div></section>'
   }
   const { formula, coeffs, name: curveName } = meta(curve.type)
+  const heading = shared ? graphList(o, index) +
+    '<h3 class="graph-current">曲线 ' + (index + 1) + ' · ' + curveName + '<span class="grow"></span>' +
+    btn('duplicate', 'CopyPlus', '创建曲线副本', '', '', 16) +
+    btn('graph:remove', 'Trash2', '删除这条曲线', '', '', 16) + '</h3>' : ''
+  const adjust = row(btn('graph:adjust', 'SlidersHorizontal', p.nodes ? '编辑节点与端点' : '调节参数与端点',
+    'expand graph-adjust', p.nodes ? '节点' : '调参'), choice('plot:readout', '读数', !!p.readout))
+  if (p.nodes) return '<section class="plot-controls">' + heading + adjust +
+    curveTransformControls(o, index) + '</section>'
   // Use the short variable before an optional unit in the inspector formula.
   const display = formula.replace(/[xy]/g, (key) =>
     (shared ? o.plot.labels : p.axes) && o.plot[key + 'Label'].match(/^[a-zA-Zα-ω](?=$|[\s/(（])/u)?.[0] || key)
   const controls =
     '<div class="plot-formula">' + esc(display).replace(/\^(\(.+?\))/, '<sup>$1</sup>').replace('logᵦ', 'log<sub>b</sub>') + '</div>' +
     '<div class="plot-pairs">' + coeffs.map(({ key, label, step }) => number(key, label, label, step)).join('') + '</div>' +
+    row(choice('plot:features', featureLabel(curve.type), !!p.features),
+      hasAsymptotes(curve.type, p) ? choice('plot:asymptotes', '渐近线', !!p.asymptotes) : '') +
     (shared ? curveTransformControls(o, index) : range) +
     '<div class="plot-caption">' + icon('Scissors', 15) + '截断<span class="grow"></span>' +
       btn('plot:full', 'RefreshCw', '恢复完整曲线', '', '还原', 13) + '</div>' +
@@ -419,11 +439,7 @@ function plotControls(o, index = -1) {
         btn('plot:clearMarkers', 'Trash2', '清除这条曲线的全部标点', '', '清除', 13) : '长按曲线添加点与游标') + '</div>' +
     (shared ? '' : toggle('axes', '显示坐标轴', 'ChartSpline', p.axes, 'plot') +
       (p.axes ? '<div class="plot-axes">' + names() + row(marks()) + '</div>' : ''))
-  const heading = shared ? graphList(o, index) +
-    '<h3 class="graph-current">曲线 ' + (index + 1) + ' · ' + curveName + '<span class="grow"></span>' +
-    btn('duplicate', 'CopyPlus', '创建曲线副本', '', '', 16) +
-    btn('graph:remove', 'Trash2', '删除这条曲线', '', '', 16) + '</h3>' : ''
-  return '<section class="plot-controls">' + heading + controls + '</section>'
+  return '<section class="plot-controls">' + heading + adjust + controls + '</section>'
 }
 export const presets = [
   ['custom', '自定义'],
@@ -462,8 +478,10 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
     single = list.length === 1,
     same = list.every((o) => o.type === a.type)
   const group = n === 1 && a.groups.length
+  const covers = list.every(o => o.cover)
+  const physics = single && meta(a.type)?.category === '物理'
   const head = single
-    ? (a.force != null ? '力矢量' : toolName(a.type))
+    ? (a.cover ? '遮挡板' : a.force != null ? '力矢量' : toolName(a.type))
     : group
       ? '组合 · ' + list.length + ' 个对象'
       : '已选择 ' + n + ' 项'
@@ -471,13 +489,14 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
       ? row(field('x', 'X', a.x, -1e7, 1e7), field('y', 'Y', a.y, -1e7, 1e7)) +
         row(
           field('w', '宽', a.w, 0.01, 1e7),
-          btn('ratio', ratio ? 'Link2' : 'Unlink2', '锁定宽高比', ratio ? 'active' : '', '', 15),
+          btn('ratio', physics || ratio ? 'Link2' : 'Unlink2', physics ? '物理图形等比缩放' : '锁定宽高比',
+            physics || ratio ? 'active' : '', '', 15, physics),
           field('h', '高', a.h, 0.01, 1e7),
         )
       : '') +
       row(
         single ? field('angle', '旋转 °', snapAngle(a.angle + lineOffset(a), false), -360, 360) : '',
-        field('opacity', '不透明 %', a.opacity, 0, 100),
+        covers ? '' : field('opacity', '不透明 %', a.opacity, 0, 100),
       )
   let s = section(
     head,
@@ -533,19 +552,30 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
       single ? btn('edit', 'FilePenLine', '编辑文字', '', '', 16) : '',
     )
   }
+  if (covers) {
+    const open = list.every(o => o.revealed)
+    const action = open ? '重新遮住' : '揭示内容'
+    s += section('展示', btn('toggle:revealed', open ? 'EyeOff' : 'Eye', action, 'outline', action))
+  }
   if (single && isPlot(a.type)) s += plotControls(a, curveIndex)
   if (single && a.force != null) s += section('受力分析', forceControls(a))
-  if (same && meta(a.type)?.params.length)
+  if (single && !group && !a.trace && (a.type==='line' || (a.type==='arrow' && a.heads!==2) ||
+      a.type==='phyRamp' || a.type==='phyRampBlock'))
+    s += section('矢量与几何',btn('diagram','DraftingCompass','打开矢量与几何工具','outline',
+      a.type==='arrow' ? '矢量与作图' : '几何作图'))
+  if (physics && !group && (a.physics || meta(a.type).params.length))
+    s += section('教学模型', btn('modelPanel', 'Settings2', '模型调节', 'model-open', '调节参数'))
+  if (same && (!a.physics || ['phyLever','phySpring'].includes(a.type)) && meta(a.type)?.params.length)
     s += section(
       '形状参数',
       meta(a.type)
-        .params.filter((p) => p.key !== 'heads' || !list.some((o) => o.force != null))
+        .params.filter((p) => p.key !== 'heads' || !list.some((o) => o.force != null || o.trace?.kind === 'dimension'))
         .map((p) => row(field(p.key, p.label, a[p.key] ?? p.default, p.min, p.max, p.step)))
         .join(''),
     )
-  const filled = list.find((o) => meta(o.type) && !strokeOnly(o.type))
+  const filled = list.find((o) => !o.cover && meta(o.type) && !strokeOnly(o.type))
   if (filled) s += section('填充', color('fill', filled.fill) + colors('fill'))
-  const stroke = curveIndex >= 0 ? graphCurve(a, curveIndex) : list.find((o) => o.type !== 'text')
+  const stroke = curveIndex >= 0 ? graphCurve(a, curveIndex) : list.find((o) => !o.cover && o.type !== 'text')
   if (stroke)
     s += section(
       curveIndex >= 0 ? '曲线样式' : single && isAxesOnly(a.type) ? '坐标轴样式' : strokeOnly(stroke.type) ? '线条' : '边框',
@@ -559,6 +589,7 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
                 ['solid', '实线'],
                 ['dash', '虚线'],
                 ['dot', '点线'],
+                ['dashdot', '点划线'],
               ]),
         ) +
         colors('stroke'),

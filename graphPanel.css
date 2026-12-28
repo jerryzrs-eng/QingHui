@@ -1,0 +1,33 @@
+.graph-panel { width: min(360px, 100vw - 40px) }
+.graph-panel .model-title [data-reset] { width: auto; color: var(--sub); padding: 0 10px }
+.graph-panel .model-list { gap: 5px; max-height: min(542px, 100dvh - var(--dock-base, 32px) - 136px) }
+.graph-formula {
+  display: flex; align-items: center; justify-content: center;
+  color: var(--ink); line-height: 1.25; min-height: 32px;
+  font: 600 17px Cambria, "Cambria Math", "Segoe UI", serif;
+}
+.graph-formula sup, .graph-formula sub { font-size: 12px; transform: translateY(-5px) }
+.graph-formula sub { transform: translateY(4px) }
+.graph-formula.warn { color: #bc4037; font: inherit }
+.whiteboard .graph-formula.warn { color: #ffad92 }
+.graph-panel .model-range [data-number], .graph-panel .model-range input[type=number] {
+  margin-left: auto; padding: 0 10px; min-width: 66px; max-width: 45%;
+  background: var(--soft); font-size: 15px; font-variant-numeric: tabular-nums;
+}
+.graph-panel .model-range input[type=number] { width: 45%; height: 32px; padding-right: 2px }
+.graph-panel input[type=range] { height: 42px }
+.graph-panel .model-range [data-phase] { font-size: 15px; color: var(--sub); min-width: 46px; height: 34px }
+.graph-panel .model-range [data-step] { width: 44px }
+.graph-tools, .graph-ends, .graph-ends > div { display: flex; align-items: center; gap: 5px }
+.graph-tools { padding: 4px 0 6px; border-bottom: 1px solid var(--border) }
+.graph-tools button, .graph-ends > div { flex: 1; background: var(--soft); color: var(--sub) }
+.graph-ends > div { border-radius: 8px; padding: 3px; gap: 2px }
+.graph-ends span { color: var(--sub); padding: 0 3px; font-size: 13px }
+.graph-ends button { flex: 1; padding: 0 1px }
+.graph-tools button, .graph-ends button { height: 42px }
+.graph-panel button[aria-pressed=true] { color: var(--blue); background: var(--light); font-weight: 600 }
+.graph-panel button[aria-pressed=true]:hover { box-shadow: inset 0 0 0 1px var(--blue) }
+@media (max-width: 371px) {
+  .graph-ends { display: grid }
+  .graph-panel .model-range [data-phase] { padding: 0 3px; min-width: 36px }
+}

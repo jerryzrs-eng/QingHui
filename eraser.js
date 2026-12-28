@@ -1,4 +1,4 @@
-import { capsule, center, inkBounds, inkPadding, render, rotate } from './model.js'
+import { capsule, center, inkBounds, inkPadding, meta, render, rotate } from './model.js'
 import { graphCurve, graphRange } from './plot.js'
 
 // Reuse a small strip aligned with the pointer movement. Rendering the actual
@@ -48,7 +48,8 @@ function touches({ source, index }, a, b, r, ordered) {
 
 function candidate(source, radius, index) {
   // Projection dashes are an annotation, never a second eraser target.
-  if (source.plot?.markers?.length) source = { ...source, eraseProbe: true }
+  if (source.plot?.markers?.length || source.plot?.readout || source.plot?.reference)
+    source = { ...source, eraseProbe: true }
   const { x, y, w, h } = inkBounds(source, index !== undefined)
   const pad = radius + inkPadding(source)
   return { source, index, left: x - pad, top: y - pad, right: x + w + pad, bottom: y + h + pad }
@@ -105,22 +106,35 @@ function erasePixels(item, c, last, p, radius) {
 // needs only the original array and mouseup commits a single history entry.
 export function createEraser(objects, mode, radius, nearby = objects) {
   const pixel = mode === 'pixel'
-  const candidates = new Map()
+  const candidates = new Map(), covers = []
   for (const o of nearby) {
-    if (o.hidden || o.locked || !o.opacity || (pixel && ['image', 'text'].includes(o.type))) continue
+    if (o.hidden || !o.opacity) continue
+    if (o.cover) {
+      if (o.revealed) continue
+      covers.push(candidate(o, radius))
+      if (pixel) continue
+    }
+    if (o.locked || (pixel && ['image', 'text'].includes(o.type))) continue
+    if (pixel && (o.physics || (meta(o.type)?.category === '物理' && meta(o.type).params.length))) continue
     // Curves can extend beyond the axes. Probe each in its own world frame.
     const curves = o.plot?.curves
     candidates.set(o.id, curves?.length
       ? curves.map((_, i) => candidate(graphCurve(o, i), radius, i))
       : [candidate(o, radius)])
   }
+  const order = covers.length && new Map(objects.map((o,i) => [o.id,i]))
   let last, current = objects
   return (p) => {
     const a = last || p
     if (last && p.x === a.x && p.y === a.y) return current
+    // Do not punch a hole in the answer when wiping a note on its cover.
+    // Keep the original stacking order for the entire gesture, even when
+    // the object eraser has already removed the cover on the first sample.
+    const shield = covers.findLast(c => firstHit([c], a, p, radius))
+    const threshold = shield && order.get(shield.source.id)
     const next = []
     for (const o of current) {
-      const list = candidates.get(o.id)
+      const list = (!shield || order.get(o.id) >= threshold) && candidates.get(o.id)
       const c = list && firstHit(list, a, p, radius)
       if (!c) {
         next.push(o)

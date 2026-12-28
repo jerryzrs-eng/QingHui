@@ -1,4 +1,5 @@
 import { box, center, lineType, rotate, units } from './model.js'
+import { isPhysics, customInk, modelFrame } from './physics.js'
 
 const epsilon = 1e-7
 
@@ -117,8 +118,9 @@ function scaled(o, sx, sy) {
 
 export function resize(items, handle, p, aspect = false) {
   if (!items.length) return []
+  if (items.some(isPhysics)) aspect = true
   const single = items.length === 1
-  const frame = single ? items[0] : box(items)
+  const frame = single ? modelFrame(items[0]) : box(items)
   const line = single && lineType(frame.type)
   const c = center(frame)
   const angle = frame.angle || 0
@@ -158,6 +160,13 @@ export function resize(items, handle, p, aspect = false) {
   const sx = w / ow,
     sy = h / oh
   if (single) {
+    if (customInk(items[0])) {
+      // A model's visible geometry can extend far beyond its reference
+      // rectangle. Scale both around the opposite point of the visible box.
+      const anchor = rotate({ x: ax, y: ay }, c, angle)
+      const o = items[0]
+      return [{ ...scaled(o, sx, sx), x: anchor.x + (o.x - anchor.x) * sx, y: anchor.y + (o.y - anchor.y) * sx }]
+    }
     const o = scaled(frame, sx, sy)
     if (crossX) o.flipX = !o.flipX
     if (crossX !== crossY) o.flipY = !o.flipY
@@ -182,7 +191,7 @@ export function resize(items, handle, p, aspect = false) {
 
 export function rotateItems(items, degrees) {
   if (!items.length) return []
-  const pivot = center(items.length === 1 ? items[0] : box(items))
+  const pivot = center(items.length === 1 ? modelFrame(items[0]) : box(items))
   return items.map((o) => {
     const c = rotate(center(o), pivot, degrees)
     const angle = (((o.angle + degrees) % 360) + 360) % 360

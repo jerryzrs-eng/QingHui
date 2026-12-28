@@ -4,8 +4,14 @@ const cache = new WeakMap()
 let measure
 const font = (size) => 'italic 600 ' + size + 'px Cambria, "Times New Roman", "Microsoft YaHei", serif'
 
+export function symbolParts(name) {
+  const split = name.indexOf('_')
+  return split > 0 && split < name.length-1 ? [name.slice(0, split),name.slice(split+1)] : [name,'']
+}
+
 function layout(o) {
-  const { w, h, angle, flipX, flipY, sw, arrowSize = 16, force, components } = o
+  const { w, h, angle, flipX, flipY, sw, arrowSize = 16, force } = o
+  const components = o.components && !o.analysis?.resolve && !o.analysis?.projection
   const old = cache.get(o)
   if (old && old.w === w && old.h === h && old.angle === angle && old.flipX === flipX &&
       old.flipY === flipY && old.sw === sw && old.arrowSize === arrowSize &&
@@ -28,18 +34,21 @@ function layout(o) {
     if (!force) return
     measure ??= document.createElement('canvas').getContext('2d')
     const em = sub ? size * 0.86 : size
+    const [main, suffix] = symbolParts(force)
+    const index = suffix + (sub || '')
     measure.font = font(em)
-    const width = measure.measureText(force).width
-    const total = width + (sub ? em * 0.46 : 0)
+    const width = measure.measureText(main).width
+    measure.font = font(em * .68)
+    const total = width + (index ? em * .06 + measure.measureText(index).width : 0)
     const center = u + side * (gap + total / 2)
     const baseline = v + above * (gap + em * 0.6) + em * 0.32
     const l = center - total / 2 - em * 0.12, r = center + total / 2 + em * 0.16
-    const t = baseline - em, b = baseline + em * 0.46
+    const t = baseline - em, b = baseline + em * (index ? .55 : .46)
     left = Math.min(left, l)
     top = Math.min(top, t)
     right = Math.max(right, r)
     bottom = Math.max(bottom, b)
-    labels.push({ em, x: center - total / 2, baseline, width, sub, l, r, t, b })
+    labels.push({ em, x: center - total / 2, baseline, width, main, index, l, r, t, b })
   }
   const vertical = Math.abs(y) > Math.abs(x) * 1.6
   label(x, y, vertical ? 0 : sx, vertical ? sy : 0)
@@ -120,12 +129,12 @@ export function drawForce(ctx, o) {
   ctx.fill(dot)
   ctx.textBaseline = 'alphabetic'
   ctx.textAlign = 'left'
-  for (const { x, baseline, em, width, sub } of labels) {
+  for (const { x, baseline, em, width, main, index } of labels) {
     ctx.font = font(em)
-    ctx.fillText(o.force, x, baseline)
-    if (sub) {
+    ctx.fillText(main, x, baseline)
+    if (index) {
       ctx.font = font(em * 0.68)
-      ctx.fillText(sub, x + width + em * 0.06, baseline + em * 0.22)
+      ctx.fillText(index, x + width + em * 0.06, baseline + em * 0.22)
     }
   }
   ctx.restore()

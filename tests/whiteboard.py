@@ -216,6 +216,16 @@ def exercise(page):
     written = save()["boards"][-2]
     stroke, = written["objects"]
     assert written["bg"] == board["bg"] and stroke["type"] == "pen" and stroke["stroke"] == "#ffffff"
+    assert stroke["autoInk"]
+    click("boardMenu")
+    click("boardSetup", "#menu")
+    click("paint:bg:#ffffff", "#panel .wb-row")
+    page.keyboard.press("Escape")
+    light = save()["boards"][-2]
+    assert light["bg"] == "#ffffff" and light["objects"][0]["stroke"] == "#1c293b"
+    click("undo")
+    assert save()["boards"][-2] == written
+    print("PASS auto black/white ink follows background and undo")
     click("undo")
     assert save()["boards"] == doc["boards"]
     click("next")
@@ -262,7 +272,8 @@ def exercise(page):
     expect(menu).to_be_hidden()
     click("tool:pen")
     colors = menu.locator('[data-act^="ink:"]:visible')
-    expect(colors).to_have_count(6)
+    expect(colors).to_have_count(5)
+    expect(colors.first).to_have_attribute("data-act", "ink:auto")
     expect(menu.locator('[data-act^="penSize:"]').first).to_be_visible()
     click("palette", "#menu")
     expect(colors.nth(6)).to_be_visible()

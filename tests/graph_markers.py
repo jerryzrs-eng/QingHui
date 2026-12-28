@@ -101,6 +101,7 @@ def exercise(page):
     act("paint:stroke:#ff615f")
     page.locator('#panel select[data-prop="dash"]').select_option("dash")
     key("Tab")
+    key("v")
     # A little infrared drift should still count as a hold. Bringing
     # down a second finger during the preview must discard the new point.
     before = save()
@@ -198,6 +199,7 @@ def exercise(page):
 
     key("Control+t")
     create("fnHyperbola", 200, 160, 600, 480)
+    key("v")
     hold(700, 520)
     hold(700, 280)
     lower, upper = objects()[0]["plot"]["markers"]

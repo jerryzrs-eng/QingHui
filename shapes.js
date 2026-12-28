@@ -1,10 +1,15 @@
+import { drawTrace, tracePath, hitTrace, drawCenterMarker, hitCenter } from './lineGeometry.js'
 import { categories, presets, presetIcon, presetPaths } from './shapePresets.js'
-import { axesPreset, curvePresets, curvePath, isAxesOnly, isCurve, isPlot } from './curves.js'
+import { drawCurveGuides } from './curveGuides.js'
+import { axesPreset, curvePresets, polylineSpec, curvePath, curveEndpoints, isAxesOnly, isCurve, isPlot } from './curves.js'
 import { drawAxes, hitAxes } from './curveAxes.js'
 import { drawMarkers } from './curveMarkers.js'
+import { drawReferences } from './graphReference.js'
 import { graphCurve, graphLocalFrame } from './plot.js'
 import { applyCuts, erasedAt } from './cuts.js'
 import { drawForce, hitForce } from './force.js'
+import { drawVector, hitVector } from './vectorDiagram.js'
+import { customInk, modelPath, drawModel, hitModel } from './physics.js'
 
 // Dimensions and corner radii are canvas pixels. Ratios are percentages of
 // the enclosing box, so editing the shape size preserves its proportions.
@@ -86,6 +91,9 @@ const all = originals.concat(presets, axesPreset, curvePresets)
 export const shapes = categories.flatMap((name) => all.filter((s) => s.category === name))
 
 export const catalog = new Map(shapes.map((s) => [s.type, s]))
+// Multi-segment paths are created with the line tool, outside the preset gallery.
+catalog.set('polyPath', { type: 'polyPath', name: '折线', category: '折线', strokeOnly: true, params: [] })
+catalog.set(polylineSpec.type, polylineSpec)
 export const lineType = (type) => catalog.get(type)?.category === '线条与连接符'
 export const strokeOnly = (type) => type === 'pen' || lineType(type) || isPlot(type) || !!catalog.get(type)?.strokeOnly
 const tau = Math.PI * 2
@@ -139,7 +147,7 @@ function linePaths(o, w, h, params) {
   const head = new Path2D()
   const sw = o.sw ?? 1
   const size = Math.min(Math.max(params.arrowSize, sw * 2), (len * 0.9) / params.heads)
-  const half = Math.max(size * 0.42, sw * 0.65)
+  const half = size * 0.42
   const dx = (x2 - x) / len,
     dy = (y2 - y) / len
   const base = (px, py, dir) => {
@@ -155,7 +163,12 @@ function linePaths(o, w, h, params) {
 }
 
 function geometry(o) {
-  if (isCurve(o.type)) return { path: curvePath(o) }
+  if (o.type === 'polyPath') {
+    const path = new Path2D()
+    for (const [x, y] of o.vertices) path.lineTo(x * o.w, y * o.h)
+    return { path }
+  }
+  if (o.type === 'fnPolyline' || isCurve(o.type)) return { path: curvePath(o) }
   const w = Math.max(0, o.w),
     h = Math.max(0, o.h)
   const cx = w / 2,
@@ -354,10 +367,18 @@ function geometry(o) {
 }
 
 export function shapePath(o, includeDetails = true) {
+  if (o.trace) return tracePath(o)
+  if (customInk(o)) return modelPath(o)
   const { path, head, lines } = geometry(o)
   if (head) path.addPath(head)
   if (includeDetails && lines) path.addPath(lines)
   return path
+}
+
+const endpointRadius = (curve) => 4.5 + curve.sw / 2
+function hitEndpoint(curve, x, y) {
+  if (!curve.plot.leftEnd && !curve.plot.rightEnd) return false
+  return curveEndpoints(curve).some(p => Math.hypot(x - p.x, y - p.y) <= endpointRadius(curve))
 }
 
 // A selected trace wins ties, otherwise use paint order. Consider the wider
@@ -377,9 +398,14 @@ export function hitGraphCurve(ctx, o, x, y, radius, preferred = -1) {
     const frame = graphLocalFrame(o, i)
     const u = x - frame.x, v = y - frame.y
     const pad = Math.max(radius, curves[i].sw / 2)
-    if (u < -pad || v < -pad || u > frame.w + pad || v > frame.h + pad) continue
+    const reach = Math.max(pad, endpointRadius(curves[i]))
+    if (u < -reach || v < -reach || u > frame.w + reach || v > frame.h + reach) continue
     const curve = graphCurve(o, i)
     if (erasedAt(ctx, curve, u, v)) continue
+    if (hitEndpoint(curve, u, v)) {
+      hit = i
+      break
+    }
     const path = curvePath(curve)
     ctx.lineWidth = 2 * pad
     if (!ctx.isPointInStroke(path, u, v)) continue
@@ -400,11 +426,16 @@ export function hitGraphCurve(ctx, o, x, y, radius, preferred = -1) {
 export function hitShape(ctx, o, x, y, radius = ctx.lineWidth / 2) {
   if (o.plot?.curves?.length && hitGraphCurve(ctx, o, x, y, radius) >= 0) return true
   if (erasedAt(ctx, o, x, y)) return false
+  if (o.showCenter && hitCenter(o, x, y, radius)) return true
+  if (o.trace) return hitTrace(ctx, o, x, y)
+  if (customInk(o)) return hitModel(ctx, o, x, y)
+  if ((o.vector || o.analysis) && hitVector(o, x, y, radius)) return true
   if (o.force != null && hitForce(ctx, o, x, y)) return true
   if (isAxesOnly(o.type)) return hitAxes(ctx, o, x, y)
-  if (isCurve(o.type) && hitAxes(ctx, o, x, y)) return true
+  if (isCurve(o.type) && (hitEndpoint(o, x, y) || hitAxes(ctx, o, x, y))) return true
   const { path, head, lines } = geometry(o)
   return !!(
+    ((o.type === 'phyMagneticOut' || o.type === 'phyBlock') && ctx.isPointInPath(path, x, y)) ||
     (o.fill !== 'none' && !strokeOnly(o.type) && ctx.isPointInPath(path, x, y)) ||
     (head && ctx.isPointInPath(head, x, y)) ||
     ctx.isPointInStroke(path, x, y) ||
@@ -414,10 +445,55 @@ export function hitShape(ctx, o, x, y, radius = ctx.lineWidth / 2) {
 
 function dashPattern(o) {
   const unit = Math.max(1, o.sw ?? 1)
+  if (o.dash === 'dashdot') return [4 * unit, 2 * unit, 0, 2 * unit]
   return o.dash === 'dash' ? [4 * unit, 2.8 * unit] : o.dash === 'dot' ? [0, 2.8 * unit] : []
 }
 
+// Mask only this stroke under an open endpoint. The hollow center keeps
+// the original background and stays transparent when exporting to PNG.
+function strokeWithEndpoints(ctx, o, path) {
+  const points = curveEndpoints(o)
+  const radius = endpointRadius(o)
+  ctx.save()
+  for (const { x, y, style } of points) {
+    if (style !== 'open') continue
+    const mask = new Path2D()
+    const pad = radius + 1
+    mask.rect(-pad, -pad, o.w + 2 * pad, o.h + 2 * pad)
+    mask.moveTo(x + radius - 1, y)
+    mask.arc(x, y, radius - 1, 0, tau)
+    ctx.clip(mask, 'evenodd')
+  }
+  ctx.stroke(path)
+  ctx.restore()
+  ctx.setLineDash([])
+  ctx.fillStyle = o.stroke
+  ctx.lineWidth = Math.max(2, Math.min(3, o.sw * 0.55))
+  for (const { x, y, style } of points) {
+    ctx.beginPath()
+    ctx.arc(x, y, style === 'solid' ? radius : radius - ctx.lineWidth / 2, 0, tau)
+    if (style === 'solid') ctx.fill()
+    else ctx.stroke()
+  }
+}
+
 export function drawShape(ctx, o, offset) {
+  if (!offset && !o.eraseProbe && o.plot) drawReferences(ctx, o)
+  if (o.trace) {
+    ctx.save()
+    applyCuts(ctx, o)
+    drawTrace(ctx, o, dashPattern(o))
+    if (o.showCenter) drawCenterMarker(ctx, o)
+    ctx.restore()
+    return
+  }
+  if (customInk(o)) {
+    ctx.save()
+    applyCuts(ctx, o)
+    drawModel(ctx, o)
+    ctx.restore()
+    return
+  }
   if (isAxesOnly(o.type)) {
     // Each trace owns its mask. Restore the axes clip before drawing even
     // a partially external trace, so its round caps and dashes stay intact.
@@ -433,7 +509,10 @@ export function drawShape(ctx, o, offset) {
   ctx.save()
   if (offset) ctx.translate(offset.x, offset.y)
   applyCuts(ctx, o)
-  if (isCurve(o.type)) drawAxes(ctx, o)
+  if (isCurve(o.type)) {
+    if (!o.eraseProbe) drawCurveGuides(ctx, o)
+    drawAxes(ctx, o)
+  }
   if (!strokeOnly(o.type) && o.fill && o.fill !== 'none') {
     ctx.fillStyle = o.fill
     ctx.fill(path)
@@ -444,17 +523,20 @@ export function drawShape(ctx, o, offset) {
     ctx.lineWidth = sw
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
+    if (o.vector || o.analysis) drawVector(ctx, o)
     if (o.force != null) drawForce(ctx, o)
     ctx.setLineDash(dashPattern(o))
-    ctx.stroke(path)
+    if (o.plot?.leftEnd || o.plot?.rightEnd) strokeWithEndpoints(ctx, o, path)
+    else ctx.stroke(path)
     if (lines) ctx.stroke(lines)
     if (head) {
       ctx.fillStyle = o.stroke
       ctx.fill(head)
     }
   }
+  if (o.showCenter) drawCenterMarker(ctx, o)
   ctx.restore()
-  if (!offset && !o.eraseProbe && o.plot?.markers?.length) drawMarkers(ctx, o)
+  if (!offset && !o.eraseProbe && (o.plot?.markers?.length || o.plot?.readout)) drawMarkers(ctx, o)
 }
 
 // Hand-fitted 24 × 24 outlines remain legible in the shape picker at 16 px.
@@ -462,11 +544,13 @@ const icons = {
   rect: 'M3 5H21V19H3Z',
   roundRect: 'M7 5H17Q21 5 21 9V15Q21 19 17 19H7Q3 19 3 15V9Q3 5 7 5Z',
   ellipse: 'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12Z',
+  centerDot: 'M21.5 12A9.5 9.5 0 1 1 2.5 12A9.5 9.5 0 1 1 21.5 12ZM13.4 12A1.4 1.4 0 1 1 10.6 12A1.4 1.4 0 1 1 13.4 12ZM12 12h.01',
   triangle: 'M12 3L22 20H2Z',
   diamond: 'M12 2L22 12L12 22L2 12Z',
   polygon: 'M12 2L21 7V17L12 22L3 17V7Z',
   star: 'M12 2L15 8.7L22 9.5L16.8 14.4L18.3 21.4L12 17.8L5.7 21.4L7.2 14.4L2 9.5L9 8.7Z',
   heart: 'M12 21C10 19 2 14 2 9A5.5 5.5 0 0 1 12 6A5.5 5.5 0 0 1 22 9C22 14 14 19 12 21Z',
+  polyPath: 'M2 18L8 5L15 16L22 6',
   line: 'M4 20L20 4',
   arrow: 'M4 20L20 4M10 4H20V14',
   blockArrow: 'M2 9H13V4L22 12L13 20V15H2Z',

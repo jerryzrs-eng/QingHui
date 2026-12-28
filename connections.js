@@ -1,5 +1,7 @@
 import { center, rotate } from './model.js'
+import { springGeometry } from './physicsSpring.js'
 import { connectionSites } from './connectionSites.js'
+import { hasGeometry, isVector, syncGeometry } from './construction.js'
 
 // The handles are named by box corner, while links keep their direction
 // when either endpoint crosses the other or the connector is rotated.
@@ -34,7 +36,27 @@ const touches = (o, ids) => ids.has(o.startLink?.id) || ids.has(o.endLink?.id)
 // Keep the original lines for the duration of the drag, including Esc rollback.
 export function relatedLines(objects, items) {
   const ids = new Set(items.map((o) => o.id))
-  return objects.filter((o) => linked(o) && !ids.has(o.id) && touches(o, ids))
+  const dependents = new Map()
+  for (const o of objects) {
+    if (!linked(o) && !hasGeometry(o)) continue
+    for (const key of [o.startLink?.id, o.endLink?.id, o.construction?.ref, o.analysis?.ref]) {
+      if (!key) continue
+      if (!dependents.has(key)) dependents.set(key,[])
+      dependents.get(key).push(o)
+    }
+  }
+  // Include lines constructed from other lines and projections onto them.
+  // The visited set also handles two arrows displaying each other's angle.
+  const result = []
+  for (const id of ids) {
+    const children = dependents.get(id)
+    if (!children) continue
+    for (const o of children) if (!ids.has(o.id)) {
+      result.push(o)
+      ids.add(o.id)
+    }
+  }
+  return result
 }
 
 // Transforming a line on its own frees it. If one of its targets is part
@@ -43,17 +65,42 @@ export function detachStandalone(items) {
   if (!items.some(linked)) return items
   const ids = new Set(items.map((o) => o.id))
   for (const o of items) {
-    if (!linked(o) || touches(o, ids)) continue
+    if (o.type === 'phySpring' || !linked(o) || touches(o, ids)) continue
     delete o.startLink
     delete o.endLink
   }
   return items
 }
 
+function springEnds(o) {
+  const { a,b } = springGeometry(o)
+  return [a,b].map(p => rotate({x:o.x+p.x,y:o.y+p.y},center(o),o.angle))
+}
+
+function setSpringEnds(o,start,end) {
+  const p = { ...o.physics }
+  for (const [key,q] of [['a',start],['b',end]]) if (q) {
+    const local = rotate(q,center(o),-o.angle)
+    p[key+'x'] = (local.x-o.x)*100/o.w
+    p[key+'y'] = (local.y-o.y)*100/o.w
+  }
+  o.physics = p
+}
+
+export function keepSpringPins(o,source) {
+  if (o.type !== 'phySpring' || !(source.physics.pinA || source.physics.pinB)) return
+  const [a,b] = springEnds(source)
+  setSpringEnds(o,source.physics.pinA && a,source.physics.pinB && b)
+}
+
 // During a drag only the selected objects and their related lines can change.
 // Compute each target's sites once, even when many lines share a shape.
 export function syncConnections(board, changed = board.objects) {
-  if (!changed.some(linked)) return
+  if (changed.some(linked)) syncEndpoints(board,changed)
+  if (changed.some(hasGeometry)) syncGeometry(board.objects)
+}
+
+function syncEndpoints(board, changed) {
   const lines = new Set(changed.filter(linked))
   const targets = new Map()
   for (const line of lines) {
@@ -68,9 +115,11 @@ export function syncConnections(board, changed = board.objects) {
   // The file format keeps a 0.01 minimum width and height. A perfectly
   // horizontal or vertical line straddles its true coordinate by 0.005.
   const shifted = (p, site) => site && Math.hypot(p.x - site.x, p.y - site.y) > 0.008
-  board.objects.forEach((o, i) => {
-    if (!lines.has(o)) return
-    const [a, b] = lineEnds(o)
+  // First update springs, then wires and force arrows attached to them.
+  // This ordering does not depend on which object was placed on top.
+  function sync(o,i) {
+    const spring = o.type === 'phySpring'
+    const [a, b] = spring ? springEnds(o) : lineEnds(o)
     const start = resolve(o.startLink), end = resolve(o.endLink)
     const moved = shifted(a, start) || shifted(b, end)
     if (!moved && (!o.startLink || start) && (!o.endLink || end)) return
@@ -87,10 +136,16 @@ export function syncConnections(board, changed = board.objects) {
     }
     // A single attached force translates with its point of application.
     // Preserve its magnitude and direction unless both ends are constrained.
-    if (moved && line.force != null && start && !end) {
+    if (moved && spring) setSpringEnds(line,start,end)
+    else if (moved && start && !end && isVector(line) &&
+        (line.force != null || line.vector || line.analysis)) {
       line.x += start.x - a.x
       line.y += start.y - a.y
     } else if (moved) setEnds(line, start || a, end || b)
     board.objects[i] = line
+    if (spring && targets.has(o.id)) targets.set(o.id,connectionSites(line))
+  }
+  for (const spring of [true,false]) board.objects.forEach((o,i) => {
+    if (lines.has(o) && (o.type === 'phySpring') === spring) sync(o,i)
   })
 }

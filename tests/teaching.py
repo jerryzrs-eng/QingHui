@@ -133,7 +133,7 @@ def exercise(page):
     key("Control+t")
     act("more")
     find(".shape-categories").get_by_text("物理", exact=True).tap()
-    expect(find(".physics button")).to_have_count(60)
+    expect(find(".physics button")).to_have_count(61)
     assert find(".physics h5").all_text_contents() == ["力学", "受力分析", "电学", "电磁学", "光学", "波动"]
     find("#shapeSearch").fill("胡克定律")
     expect(find(".physics button")).to_have_count(1)
@@ -163,6 +163,7 @@ def exercise(page):
     assert [o["startLink"] for o in saved[2:]] == [
         {"id": resistor["id"], "site": site} for site in ("w", "n")]
     # Move the body, leaving the connected ends at their named terminals.
+    key("v")
     trace([(520, y + resistor["h"] * 0.96), (605, y + resistor["h"] * 0.96 + 50)])
     data = save()
     saved = objects(data)
@@ -177,7 +178,7 @@ def exercise(page):
     expect(dock).to_be_hidden()
     act("tool:lasso", "nav")
     expect(find('nav .active[data-act="tool:lasso"]')).to_be_visible()
-    print("PASS 60 physics symbols, parameter editing, terminal snapping, file round trip and editor tools")
+    print("PASS 61 physics symbols, parameter editing, terminal snapping, file round trip and editor tools")
 
 
 if __name__ == "__main__":

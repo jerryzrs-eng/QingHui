@@ -1,9 +1,14 @@
+import { hitCover, paintCover } from './cover.js'
+import { traceBounds } from './lineGeometry.js'
 import poster from './poster.webp'
 import { catalog, drawShape, hitShape, lineType } from './shapes.js'
 import { curveBounds, markerPoint, isCurve, isPlot } from './curves.js'
 import { defaultPlot, graphCurve, graphWorldFrame, graphLocalFrame, plotOrigin } from './plot.js'
+import { referenceCurve } from './graphReference.js'
 import { applyCuts, erasedAt } from './cuts.js'
 import { forceBounds } from './force.js'
+import { vectorBounds } from './vectorDiagram.js'
+import { customInk, modelBounds } from './physics.js'
 export { capsule, inkPadding } from './cuts.js'
 export { lineType }
 export const uid = () => crypto.randomUUID()
@@ -163,7 +168,8 @@ export function paint(ctx, o, bitmap) {
   ctx.translate(o.x + w / 2, o.y + h / 2)
   ctx.rotate((o.angle * Math.PI) / 180)
   ctx.translate(-w / 2, -h / 2)
-  if (o.type === 'text') {
+  if (o.cover) paintCover(ctx, o)
+  else if (o.type === 'text') {
     ctx.font = font(o)
     ctx.fontKerning = 'none'
     ctx.letterSpacing = o.spacing + 'px'
@@ -247,16 +253,28 @@ export function bounds(o) {
   return { x: o.x + (o.w - w) / 2, y: o.y + (o.h - h) / 2, w, h }
 }
 export function inkBounds(o, tightCurve = false) {
+  if (o.trace) return traceBounds(o)
+  if (customInk(o)) return modelBounds(o)
+  if (o.vector || o.analysis) return vectorBounds(o)
   if (o.force != null) return forceBounds(o)
   if (o.plot?.curves?.length) {
     // An untransformed curve is already inside the axes. Expand only for
     // actual line segments, never the empty parts of a moved sampling frame.
     const frames = [o]
     o.plot.curves.forEach((item, i) => {
+      const ref = item.plot.reference
+      if (ref?.entry.transform) {
+        const original = referenceCurve(o, ref)?.curve
+        const rect = original && curveBounds(original)
+        if (rect) frames.push(graphWorldFrame(original, rect))
+      }
       if (!item.transform) return
       const curve = graphCurve(o, i)
-      const rect = curveBounds(curve)
-      if (rect) frames.push(graphWorldFrame(curve, rect))
+      if (item.plot.features || item.plot.asymptotes) frames.push(curve)
+      else {
+        const rect = curveBounds(curve)
+        if (rect) frames.push(graphWorldFrame(curve, rect))
+      }
       // On a rotated graph a projected endpoint can be outside both
       // world-aligned bounds even when the curve itself is visible.
       if (o.angle && item.plot.markers?.length) {
@@ -274,7 +292,7 @@ export function inkBounds(o, tightCurve = false) {
   }
   // Only a per-trace eraser probe needs the smaller frame. Standalone
   // plots keep their complete window for selection and whole-page exports.
-  if (tightCurve && isCurve(o.type) && !o.plot.axes) {
+  if (tightCurve && (isCurve(o.type) || o.type === 'fnPolyline') && !o.plot.axes) {
     const rect = curveBounds(o)
     if (rect) return bounds(graphWorldFrame(o, rect))
   }
@@ -284,7 +302,7 @@ export function inkBounds(o, tightCurve = false) {
   return bounds({ ...o, x: c.x - o.w / 2, y: c.y - h / 2, h })
 }
 export function box(objects) {
-  const list = objects.map(bounds)
+  const list = objects.map((o) => o.trace || customInk(o) ? inkBounds(o) : bounds(o))
   const x = Math.min(...list.map((o) => o.x)),
     y = Math.min(...list.map((o) => o.y))
   return {
@@ -300,6 +318,7 @@ export function hit(o, p, z) {
   const t = rotate(p, center(o), -o.angle),
     x = t.x - o.x,
     y = t.y - o.y
+  if (o.cover) return hitCover(o, x, y, z)
   if (o.type === 'image' || o.type === 'text') {
     if (x < 0 || x > o.w || y < 0) return false
     return y <= o.h || (o.type === 'text' && y < lines(o).length * o.size * o.leading)
@@ -333,6 +352,12 @@ export function cloneList(list, delta = 0) {
       const link = o[key]
       if (!link) continue
       if (ids.has(link.id)) o[key] = { ...link, id: ids.get(link.id) }
+      else delete o[key]
+    }
+    for (const key of ['construction', 'analysis']) {
+      const link = o[key]
+      if (!link?.ref) continue
+      if (ids.has(link.ref)) link.ref = ids.get(link.ref)
       else delete o[key]
     }
     o.x += delta

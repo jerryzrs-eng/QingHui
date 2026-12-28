@@ -19,8 +19,9 @@ def exercise(page):
     page.goto(URL)
     dock = page.locator("#dock")
     expect(dock.locator('[data-act="minimize"]')).to_be_visible()
+    expect(dock.locator(".wb-center .wb-group:first-child button")).to_have_text(["书写", "擦除", "选择", "抓手", "撤销", "恢复"])
     tools = dock.locator(".wb-center .wb-group:last-child button")
-    expect(tools).to_have_text(["直线", "箭头", "函数", "抓手", "更多"])
+    expect(tools).to_have_text(["线条", "箭头", "函数", "更多"])
     cdp = page.context.new_cdp_session(page)
 
     def resize(w, h, dpi):
@@ -75,7 +76,7 @@ def exercise(page):
         resize(w, 640, 1)
     assert resize(1024, 680, 1.25) == resize(1024, 680, 1.5)
     assert resize(1440, 900, 1) == wide
-    print("PASS five dock tools, shrinking labels/icons/targets, wrap and live DPI transitions")
+    print("PASS regrouped dock tools, shrinking labels/icons/targets, wrap and live DPI transitions")
 
     # Force the page counter to grow without a resize or reopening the app.
     resize(800, 600, 1)

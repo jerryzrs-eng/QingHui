@@ -1,14 +1,16 @@
-import { inkBounds, clamp, unit } from './model.js'
-import { btn, icon } from './ui.js'
+import { inkBounds, clamp, unit, meta } from './model.js'
+import { lineEnds } from './connections.js'
+import { btn, icon, forceButtons } from './ui.js'
 import { strokeOnly } from './shapes.js'
 import { isCurve, isAxesOnly } from './curves.js'
 import { boardColors, stylePresets } from './whiteboard.js'
+import { hasCircleCenter } from './lineGeometry.js'
 
 // Offer a style only when the whole selection can use it. A text object's
 // "fill" means glyph color, so it isn't interchangeable with a shape fill.
 function quickTools(list) {
   if (list.every((o) => o.type === 'text')) return ['fill', 'size', 'format']
-  if (list.some((o) => o.type === 'text')) return []
+  if (list.some((o) => o.type === 'text' || o.cover)) return []
   const keys = ['stroke', 'sw']
   if (list.every((o) => o.type !== 'image' && !strokeOnly(o.type))) keys.unshift('fill')
   if (list.every((o) => o.type !== 'image' && o.type !== 'pen')) keys.push('dash')
@@ -58,26 +60,58 @@ function populateBar(bar, list, curveIndex, whiteboard) {
     : list[0].groups.length ? 'ungroup' : list[0].type === 'text' ? 'edit' : ''
   const keys = quickTools(list)
   const force = list.length === 1 && list[0].force != null
+  const model = list.length === 1 && !list[0].groups.length &&
+    (list[0].physics ? 'interactive' : meta(list[0].type)?.category === '物理' && meta(list[0].type).params.length ? 'static' : '')
   const text = keys.includes('format'), line = list.some((o) => strokeOnly(o.type))
-  const layout = [whiteboard, extra, line, ...keys, force, graph, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
+  const single = list.length === 1 && !list[0].groups.length && !force
+  const style = single && (['line', 'arrow', 'polyPath'].includes(list[0].type) || !!list[0].quickCurve)
+  const math = single && !!list[0].quickCurve
+  const direct = o => !o.groups.length && !o.trace &&
+    (o.type==='line' || o.type==='arrow' && o.heads!==2 || o.type==='phyRamp' || o.type==='phyRampBlock')
+  const diagram = list.length<=2 && list.every(direct) &&
+    (list.length===1 || list.some(o=>['line','arrow'].includes(o.type)))
+    ? list.some(o=>o.type==='arrow') ? '矢量' : '几何' : ''
+  const adjustableGraph = single && (curve || isCurve(list[0].type))
+  const circle = single && hasCircleCenter(list[0])
+  const cover = list.every(o => o.cover) ? (list.every(o => o.revealed) ? 'open' : 'closed') : ''
+  const layout = [whiteboard, diagram, cover, style, math, !!adjustableGraph, circle, model, extra, line, ...keys, force, graph, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
   if (bar.dataset.layout !== layout) {
     bar.dataset.layout = layout
     const graphButtons = graph ? btn('graph:add', 'ChartSpline', '添加曲线', 'graph-add', icon('Plus', 12)) +
       (curves?.length ? btn('graph:manage', curve?.type || 'fnAxes', '曲线与坐标轴属性', 'graph-target',
         curve ? String(curveIndex + 1) : '', 16) : '') : ''
-    bar.innerHTML = btn('copy', 'Copy', curve ? '复制这条曲线' : graph ? '复制整个坐标系' : '复制') +
+    bar.classList.toggle('force-bar', force)
+    const actions = btn('copy', 'Copy', curve ? '复制这条曲线' : graph ? '复制整个坐标系' : '复制') +
       graphButtons +
-      (force ? btn('quick:force', 'phyForce', '标注力与分解') +
-        btn('toggle:components', 'phyComponents', '正交分解') : '') +
+      (graph && !curve ? btn('graph:points', 'ChartLine', '逐点折线', 'graph-start', '折线') : '') +
+      (adjustableGraph ? btn('graph:adjust', 'SlidersHorizontal', curve?.plot.nodes ? '编辑节点与端点' : '函数调参、对比与读数',
+        'graph-adjust', curve?.plot.nodes ? '节点' : '调参') : '') +
+      (cover ? btn('toggle:revealed', cover === 'open' ? 'EyeOff' : 'Eye',
+        cover === 'open' ? '重新遮住' : '揭示内容') : '') +
+      (style ? btn('lineStyle', 'Settings2', '线条与箭头样式') : '') +
+      (math ? btn('lineMath', 'ChartSpline', '曲线调节与截取') : '') +
+      (circle ? btn('toggle:showCenter', 'centerDot', '显示圆心') : '') +
+      (model ? btn('modelPanel', 'Settings2', '模型调节', 'model-open', '调节') : '') +
+      (model === 'interactive' ? btn('modelSnap', '', '模型吸附', 'model-snap', '吸附') : '') +
+      (diagram ? btn('diagram','DraftingCompass',diagram+'与作图','diagram-open',force ? '' : diagram) : '') +
+      (force ? btn('toggle:components', 'phyComponents', '正交分解') : '') +
       (curve?.transform ? btn('graph:reset', 'RefreshCw', '还原曲线位置和缩放') : '') +
       (extra ? btn(extra, ...extraButtons[extra]) : '') +
       (whiteboard && !curve ? btn('lock', 'LockKeyhole', '锁定选区') : '') + '<i></i>' +
       keys.map((key) => styleButton(key, text, line)).join('') +
       (keys.length ? '<i></i>' : '') + (curve ? btn('graph:remove', 'Trash2', '删除这条曲线')
         : btn('delete', 'Trash2', graph ? '删除整个坐标系' : '删除'))
+    bar.innerHTML = force ? '<span class="force-grip" title="拖动快捷栏"></span><div>' + forceButtons() + '</div><div>' + actions + '</div>' : actions
   }
   // Preserve the active menu's anchor and keyboard focus during redraws.
-  if (force) bar.querySelector('[data-act="toggle:components"]').setAttribute('aria-pressed', !!list[0].components)
+  if (diagram) bar.querySelector('[data-act=diagram]').setAttribute('aria-pressed',
+    list.some(o=>!!(o.analysis || o.construction || o.vector)))
+  if (circle) bar.querySelector('[data-act="toggle:showCenter"]').setAttribute('aria-pressed', !!list[0].showCenter)
+  if (force) {
+    bar.querySelector('[data-act="toggle:components"]').setAttribute('aria-pressed', !!(list[0].analysis?.resolve || list[0].components))
+    for (const button of bar.querySelectorAll('.force-symbol'))
+      button.setAttribute('aria-pressed', button.dataset.act === 'paint:force:' + list[0].force)
+  }
   for (const key of ['fill', 'stroke']) {
     if (!keys.includes(key)) continue
     const sample = bar.querySelector('[data-act="quick:' + key + '"] .quick-sample')
@@ -116,8 +150,9 @@ export function quickMenu(key, list) {
     const none = list.every((o) => o.type !== 'text' && !strokeOnly(o.type))
     content = boardColors(key, value ?? 'transparent', none)
   } else if (key === 'dash') {
-    content = '<div class="wb-row quick-lines">' + ['solid', 'dash', 'dot'].map((dash, i) =>
-      btn('dash:' + dash, '', ['实线', '虚线', '点线'][i], value === dash ? 'active' : '',
+    content = '<div class="wb-row quick-lines">' + ['solid', 'dash', 'dot', 'dashdot'].map((dash, i) =>
+      btn('dash:' + dash, '', ['实线', '虚线', '点线', '点划线'][i], value === dash ? 'active' : '',
+        i === 3 ? '<svg width="34" height="8"><path d="M2 4H32" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="9 5 0 5"/></svg>' :
         '<span style="border-top-style:' + ['solid', 'dashed', 'dotted'][i] + '"></span>')).join('') + '</div>'
   } else if (key === 'sw') {
     // Include the 3 px curve and 5 px pen/line defaults.
@@ -133,10 +168,87 @@ export function quickMenu(key, list) {
     (value === null ? ' data-mixed' : '') + '>' + content + '</div>'
 }
 
+// Keep the drag override local to this selection. It is never part of the document.
+function forcePosition(bar, o, objects, frame, view, clear) {
+  const { left, top, right, bottom, cx, cy } = frame
+  const { ox, oy, z, w, h, edge, gap, maxX, maxY } = view
+  const limit = (x, y) => [clamp(x, edge, maxX), clamp(y, edge, maxY)]
+  const grip = bar.querySelector('.force-grip')
+  if (grip.ownerId !== o.id) {
+    grip.ownerId = o.id
+    grip.manual = null
+    grip.dragging = null
+  }
+  grip.onpointerdown = e => {
+    if (e.button !== 0 || grip.dragging) return
+    e.preventDefault()
+    grip.setPointerCapture(e.pointerId)
+    grip.dragging = { id: e.pointerId, dx: bar.offsetLeft - e.clientX, dy: bar.offsetTop - e.clientY }
+  }
+  grip.onpointermove = e => {
+    const d = grip.dragging
+    if (d?.id !== e.pointerId) return
+    const [x, y] = grip.manual = limit(e.clientX + d.dx, e.clientY + d.dy)
+    bar.style.left = Math.round(x) + 'px'
+    bar.style.top = Math.round(y) + 'px'
+  }
+  grip.onlostpointercapture = e => {
+    if (grip.dragging?.id === e.pointerId) grip.dragging = null
+  }
+  if (grip.manual) return limit(...grip.manual)
+
+  const [tail] = lineEnds(o)
+  const x0 = ox + tail.x * z, y0 = oy + tail.y * z
+  const obstacles = []
+  let body
+  for (const other of objects) {
+    if (other.hidden || other === o) continue
+    const r = inkBounds(other)
+    const x = ox + r.x * z, y = oy + r.y * z
+    if (other.id === o.startLink?.id) body = { x, y, right: x + r.w*z, bottom: y + r.h*z }
+    obstacles.push([x - 7, y - 7, x + r.w * z + 7, y + r.h * z + 7,
+      other.force != null || other.id === o.startLink?.id ? 6 : 1])
+  }
+  // Prefer an unobstructed path down from the shared tail for drawing weight.
+  const path = [x0 - 55, y0 - 38, x0 + 55, y0 + 300]
+  const overlap = (x, y, [l,t,r,b]) =>
+    Math.max(0, Math.min(x+w,r) - Math.max(x,l)) * Math.max(0, Math.min(y+h,b) - Math.max(y,t))
+  let best, score = Infinity
+  function tryAt(x, y) {
+    if (!clear([x,y])) return
+    let cost = Math.hypot(x - cx, 2 * (y - bottom - gap))
+    if (overlap(x,y,path)) cost += 50000
+    if (overlap(x,y,[left-6,top-6,right+6,bottom+6])) cost += 100000
+    if (cost >= score) return
+    for (const rect of obstacles) {
+      const area = overlap(x,y,rect)
+      if (area) cost += rect[4] * (2000 + 6000 * area / (w*h))
+      if (cost >= score) return
+    }
+    best = [x,y]
+    score = cost
+  }
+  const xs = [cx, x0+56, x0-56-w, right+gap, left-gap-w, edge, maxX]
+  const ys = [bottom+gap, top-gap-h, top-gap-h-26, cy, maxY, edge]
+  if (body) {
+    xs.push(body.right + gap, body.x - gap - w)
+    ys.push(body.bottom + gap, body.y - gap - h)
+  }
+  for (const y of ys) for (const x of xs) tryAt(x,y)
+  // Look for gaps between adjacent drawings when the preferred slots are busy.
+  if (score >= 2000) {
+    for (let y = edge; y <= maxY; y += Math.max(36, maxY/18))
+      for (let x = edge; x <= maxX; x += Math.max(60, maxX/24)) tryAt(x,y)
+  }
+  return best || limit(cx, bottom + gap)
+}
+
 // Keep the controls in screen pixels. A large selection can fill the viewport,
 // so try outer edges before falling back to visible space inside the frame.
-export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, whiteboard, copying, curveIndex, curveFrame }) {
+export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, whiteboard, drawing, copying, curveIndex, curveFrame }) {
   if (!list.length) {
+    const grip = bar.querySelector('.force-grip')
+    if (grip && !drawing) grip.manual = null
     bar.hidden = true
     return
   }
@@ -156,7 +268,7 @@ export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, wh
     return
   }
   populateBar(bar, list, curveIndex, whiteboard)
-  const copy = bar.firstElementChild
+  const copy = bar.querySelector('[data-act=copy]')
   if (copy.getAttribute('aria-pressed') !== String(copying)) {
     copy.setAttribute('aria-pressed', String(copying))
     copy.title = copying ? '已复制 · 拖动选区创建副本，再点取消' :
@@ -172,9 +284,25 @@ export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, wh
   const points = handles.map((p) => ({ x: ox + p.x * z, y: oy + p.y * z }))
   const clear = ([x, y]) => x >= edge && y >= edge && x <= maxX && y <= maxY &&
     !points.some((p) => p.x > x - 12 && p.x < x + w + 12 && p.y > y - 12 && p.y < y + h + 12)
+  // Force labels are edited immediately, even in continuous drawing mode.
+  const force = list.length === 1 && list[0].force != null
+  if (force) {
+    const [x,y] = forcePosition(bar, list[0], objects, { left, top, right, bottom, cx, cy },
+      { ox, oy, z, w, h, edge, gap, maxX, maxY }, clear)
+    bar.style.left = Math.round(x) + 'px'
+    bar.style.top = Math.round(y) + 'px'
+    return { left, top, right, bottom }
+  }
+  const corners = drawing ? [[maxX, maxY], [edge, maxY], [maxX, edge], [edge, edge]]
+    .filter(([x, y]) => x + w + gap < left || x > right + gap || y + h + gap < top || y > bottom + gap) : []
+  // Reserve room for the coordinate labels just outside a trace.
+  const readings = curveIndex >= 0 ? list[0].plot?.curves?.[curveIndex]?.plot.readout : list[0].plot?.readout
+  const above = [[cx, top - gap - h], [cx, top - gap - h - 26]]
+  if (readings) above.reverse()
+  const below = [[cx, bottom + gap], [cx, bottom + gap + 20]]
   const outside = [
-    [cx, top - gap - h], [cx, top - gap - h - 26],
-    [cx, bottom + gap], [cx, bottom + gap + 20],
+    ...corners,
+    ...above, ...below,
     [right + gap, cy], [left - gap - w, cy],
   ].filter(clear)
   // Avoid covering a nearby selectable shape when another edge is free.
@@ -204,7 +332,7 @@ export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, wh
 // even if opening a large palette moves the popup to the side.
 export function positionQuickMenu(menu, anchor, bounds, stage, bottom) {
   const button = anchor.getBoundingClientRect()
-  const bar = anchor.parentElement.getBoundingClientRect()
+  const bar = anchor.closest('#quickBar').getBoundingClientRect()
   const gap = 8
   menu.style.maxHeight = bottom - 2 * gap + 'px'
   const w = menu.offsetWidth, h = menu.offsetHeight
@@ -277,7 +405,7 @@ export function drawOriginHandle(ctx, o, point, z, whiteboard, active) {
 export function showAngle(badge, angle, pointer, whiteboard) {
   badge.hidden = angle == null
   if (badge.hidden) return
-  badge.textContent = angle + '°'
+  badge.textContent = typeof angle === 'string' ? angle : angle + '°'
   const dock = whiteboard ? parseFloat(getComputedStyle(document.body).getPropertyValue('--dock-base')) : 0
   const x = pointer.x + 18, y = pointer.y - 46
   const w = badge.offsetWidth, h = badge.offsetHeight

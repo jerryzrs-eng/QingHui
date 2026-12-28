@@ -1,4 +1,5 @@
 import { btn, icon, esc, toolName, inkToggle } from './ui.js'
+import { nib, brushChoices } from './brushes.js'
 import { isPlot } from './curves.js'
 import { clamp } from './model.js'
 export { pageMenu, closePageSlide } from './pageList.js'
@@ -27,13 +28,13 @@ export function dockMarkup(native) {
     group('书写与编辑',
       tile('tool:pen', 'PenLine', '书写', '书写  P · 再点调笔') +
       tile('tool:eraser', 'Eraser', '擦除', '擦除  E · 再点切换橡皮') +
-      tile('tool:select', 'MousePointerSquareDashed', '选择', '选择  V · 再点切换套索') + '<i></i>' +
+      tile('tool:select', 'MousePointerSquareDashed', '选择', '选择  V · 再点切换套索') +
+      tile('tool:hand', 'Hand', '抓手', '抓手  H') + '<i></i>' +
       tile('undo', 'Undo2', '撤销', '撤销  Ctrl+Z') + tile('redo', 'Redo2', '恢复', '恢复  Ctrl+Y')) +
     group('绘图与工具',
-      tile('tool:line', 'Slash', '直线', '直线  L') +
-      tile('tool:arrow', 'MoveUpRight', '箭头', '箭头  A') +
+      tile('tool:line', 'Slash', '线条', '线条  L · 再点设置') +
+      tile('tool:arrow', 'MoveUpRight', '箭头', '箭头  A · 再点设置') +
       tile('tool:shapes:curves', 'ChartSpline', '函数', '函数曲线与坐标系') + '<i></i>' +
-      tile('tool:hand', 'Hand', '抓手', '抓手  H') +
       tile('more', 'Shapes', '更多', '更多工具与形状库')) +
     '</div>' +
     group('画布',
@@ -42,7 +43,7 @@ export function dockMarkup(native) {
       btn('next', 'ChevronRight', '下一页  Page Down', 'wb-forward'))
 }
 
-export function updateDock(dock, tool, doc, board, ink, eraseMode, undo, redo) {
+export function updateDock(dock, tool, doc, board, ink, eraseMode, undo, redo, brush) {
   const control = (action) => dock.querySelector('[data-act="' + action + '"]')
   const i = doc.boards.indexOf(board)
   control('prev').disabled = !i
@@ -82,6 +83,17 @@ export function updateDock(dock, tool, doc, board, ink, eraseMode, undo, redo) {
     more.querySelector('svg').outerHTML = icon(glyph, 21)
     more.title = current === 'more' ? '更多 · ' + name : '更多工具与形状库'
     more.setAttribute('aria-label', more.title)
+  }
+  const caption = more.querySelector('span')
+  const label = tool === 'force' ? '受力' : tool === 'cover' ? '遮挡' : '更多'
+  if (caption.textContent !== label) caption.textContent = label
+  const pen = control('tool:pen')
+  if (pen.dataset.slot !== brush.id) {
+    pen.dataset.slot = brush.id
+    pen.querySelector('span').textContent = brush.normal ? '书写' : brush.name.slice(0,2)
+    pen.title = brush.name + ' · 再点调笔'
+    pen.setAttribute('aria-label',brush.normal ? '书写 · ' + pen.title : pen.title)
+    pen.querySelector('svg').outerHTML = brush.normal ? icon('PenLine',21) : nib(brush,21)
   }
   dock.style.setProperty('--ink-color', ink)
   for (const action of [...direct, 'tool:shapes:curves', 'more']) {
@@ -123,7 +135,7 @@ export function fitDock(dock) {
   if (width(middle) + width(left) + width(right) + 2 * gap > room) {
     const rows = centerCount * min + midTrim <= room ? 2 : 3
     dock.dataset.rows = rows
-    const span = rows === 2 ? middle : middle.lastElementChild
+    const span = rows === 2 ? middle : middle.firstElementChild
     const n = count(span), trim = width(span) - n * min
     const sideLimit = (room - gap - sideTrim - width(right)) / sideCount
     size(Math.min((room - trim) / n, sideLimit))
@@ -156,6 +168,7 @@ export function insertMenu() {
     ['tool:text', 'Type', '文本'], ['tool:image', 'Image', '图片'],
     ['shortcut:fnAxes', 'fnAxes', '坐标系', '直角坐标系'],
     ['tool:force', 'phyForce', '受力分析'],
+    ['tool:cover', 'cover', '遮挡板', '拖出遮挡板，点按揭示'],
     ['boardProps', 'SlidersHorizontal', '属性', '属性  Tab'],
   ]) + '</div>'
 }
@@ -182,17 +195,29 @@ const tones = [
   '0f1b27 78172a 83320c 795305 1d5024 0d4e45 09415c 0e2e73 422074 791d4b',
 ].join(' ').split(' ')
 
-export function boardColors(key, current, none = true) {
+const accents = {
+  marker: ['#ffcf45','#9dea52','#3de6ba','#64c8ff','#ff79b1'],
+  laser: ['#ff374c','#ffad28','#39e58a','#38d3ff','#bd80ff'],
+}
+export function boardColors(key, current, none = true, variant) {
   const pick = key === 'ink' ? 'ink:' : 'paint:' + key + ':'
-  const chip = (hex, name) =>
-    '<button class="wb-chip" data-act="' + pick + hex + '" aria-label="' + name + '" title="' + name +
+  const chip = (hex, name, value = hex) =>
+    '<button class="wb-chip" data-act="' + pick + value + '" aria-label="' + name + '" title="' + name +
     '" aria-pressed="' + (hex === current) + '" style="--chip:' + hex + '"></button>'
+  const special = accents[variant]
+  const pens = key === 'ink' && !special
+  const active = current === '#ffffff' || current === '#1c293b'
+  const primary = pens
+    ? chip(active ? current : '#ffffff', '自动黑白 · 随画布背景切换', 'auto') : ''
   const extra = tones.map((s, i) =>
-    chip('#' + s, ['灰', '红', '橙', '黄', '绿', '青', '天蓝', '蓝', '紫', '粉'][i % 10] + ' ' + (1 + Math.floor(i / 10)))
+    chip(pens && !i ? '#ebeff5' : '#' + s, ['灰', '红', '橙', '黄', '绿', '青', '天蓝', '蓝', '紫', '粉'][i % 10] + ' ' + (1 + Math.floor(i / 10)))
   ).join('')
-  const custom = current !== 'none' && !quick.some(([hex]) => hex === current)
+  const firstRow = special ? special.map((c,i) =>
+    chip(c,(variant==='marker' ? ['黄','绿','薄荷','蓝','粉'] : ['红','橙','绿','蓝','紫'])[i]+'色')).join('')
+    : primary + quick.slice(pens ? 2 : 0).map(([c, name]) => chip(c, name)).join('')
+  const custom = current !== 'none' && !(special ? special.includes(current) : quick.some(([hex]) => hex === current))
   const sample = custom ? '<span class="wb-sample" style="background:' + current + '"></span>' : ''
-  return '<div class="wb-colors"><div class="wb-row">' + quick.map(([c, name]) => chip(c, name)).join('') +
+  return '<div class="wb-colors"><div class="wb-row">' + firstRow +
     (none ? btn('none:' + key, 'Slash', '无颜色', current === 'none' ? 'active' : '') : '') +
     btn('palette', 'Palette', '更多颜色', 'wb-palette', sample) + '</div><div class="wb-tones" hidden>' + extra +
     '</div></div>'
@@ -211,9 +236,16 @@ export function selectionMenu(tool) {
     btn('tool:lasso', 'Lasso', '套索  Q', tool === 'lasso' ? 'active' : '', '套索', 22) + '</div><hr>' +
     btn('manageLocks', 'LockKeyholeOpen', '管理锁定内容', 'wb-wide', '管理锁定内容') + '</div>'
 }
-export function penMenu(color, width, smart) {
-  return '<div class="wb-pen">' + boardColors('ink', color, false) + '<hr>' +
-    sizes('penSize', [2, 4, 7, 11, 16], width, false) + '<hr>' + inkToggle(smart) + '</div>'
+export function penMenu(brushes, auto, smart) {
+  const brush = brushes.current
+  return '<div class="wb-pen" data-slot="' + brush.id + '"><div class="brushes">' +
+    brushChoices(brushes, brush.id, auto, true) + '</div><hr>' +
+    boardColors('ink', brush.color || auto, false, brush.id) + '<hr>' +
+    sizes('penSize',brush.widths,brush.width,false) + '<hr>' +
+    (brush.normal ? inkToggle(smart) + '<hr>' : '') +
+    '<div class="ink-option"><button role="switch" aria-checked="' + brushes.floating +
+    '" data-act="railToggle" class="switch">' + icon('Palette',17) +
+    '浮动画笔栏<span class="grow"></span><b></b></button></div></div>'
 }
 export function stylePresets(key, current) {
   if (key === 'sw') return sizes('lineSize', [1, 2, 4, 7, 11], current, false)
@@ -223,7 +255,7 @@ export function stylePresets(key, current) {
 }
 export function eraserMenu(mode, diameter) {
   return '<div class="wb-rubber"><div class="wb-row">' +
-    btn('eraseMode:pixel', 'Eraser', '只擦除笔迹和形状经过的部分', mode === 'pixel' ? 'active' : '', '像素擦') +
+    btn('eraseMode:pixel', 'Eraser', '局部擦除，保留文字、图片和参数化模型', mode === 'pixel' ? 'active' : '', '像素擦') +
     btn('eraseMode:object', 'SquareDashed', '擦除碰到的整个对象', mode === 'object' ? 'active' : '', '对象擦') +
     '</div><hr>' + sizes('eraseSize', [16, 32, 56], diameter, true) + '<hr>' +
     '<div class="clear-scope">清理本页 · 可撤销</div>' +

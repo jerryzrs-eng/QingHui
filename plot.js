@@ -1,5 +1,6 @@
-import { curveParamError, curvePresets, isAxesOnly } from './curves.js'
+import { curveParamError, curvePresets, isAxesOnly, polylineSpec } from './curves.js'
 import { readCuts, record } from './validateValues.js'
+import { readReference } from './graphReference.js'
 
 const limit = 100000
 const maxCurves = 128
@@ -23,6 +24,7 @@ function fitCurve(current, next, from = current, to = next) {
 function fitGraph(current, next) {
   if (!current.curves || (current.xMin === next.xMin && current.xMax === next.xMax)) return
   next.curves = current.curves.map((curve) => {
+    if (curve.type === 'fnPolyline') return curve
     const plot = { ...curve.plot }
     fitCurve(curve.plot, plot, current, next)
     return { ...curve, plot }
@@ -125,11 +127,40 @@ function readMarkers(type, markers) {
   })
 }
 
+// Formulas are initially unmarked, while the first and last vertices of
+// a hand-plotted trace represent included points unless explicitly changed.
+function pointOptions(source, polyline = false) {
+  const options = {}
+  for (const key of ['leftEnd', 'rightEnd']) {
+    if (source[key] === undefined) {
+      if (polyline) options[key] = 'solid'
+      continue
+    }
+    if (!['none', 'open', 'solid'].includes(source[key])) throw Error('无效的端点样式')
+    options[key] = source[key]
+  }
+  if (source.readout !== undefined) {
+    if (typeof source.readout !== 'boolean') throw Error('无效的坐标读数设置')
+    options.readout = source.readout
+  }
+  return options
+}
+
+function readPolyline(source) {
+  if (!Array.isArray(source.nodes) || source.nodes.length < 2 || source.nodes.length > 256)
+    throw Error('每条折线需要 2 至 256 个节点')
+  const nodes = Array.from(source.nodes, (point) => {
+    if (!Array.isArray(point) || point.length !== 2) throw Error('无效的折线节点')
+    return [coordinate(point[0]), coordinate(point[1])]
+  })
+  return { nodes, ...pointOptions(source, true) }
+}
+
 // Store coefficients, trim and markers. The window belongs to the axes.
 function readCurve(spec, source, frame) {
   const { xMin, xMax } = frame
   const start = coordinate(source.start), end = coordinate(source.end)
-  const plot = { start, end }
+  const plot = { start, end, ...pointOptions(source) }
   for (const [key, , cut] of ends) {
     const x = source[cut]
     if (x === undefined) continue
@@ -143,7 +174,13 @@ function readCurve(spec, source, frame) {
   if (start < xMin || end > xMax || start > end || (start === end && !outside) || reversed)
     throw Error('截断起点应小于终点，两者都要在横轴范围内')
   for (const { key } of spec.coeffs) plot[key] = source[key]
+  for (const key of ['features', 'asymptotes']) {
+    if (source[key] === undefined) continue
+    if (typeof source[key] !== 'boolean') throw Error('无效的辅助线设置')
+    plot[key] = source[key]
+  }
   if (source.markers !== undefined) plot.markers = readMarkers(spec.type, source.markers)
+  if (source.reference !== undefined) plot.reference = readReference(spec, source.reference, readGraphCurve)
   const problem = curveParamError(spec.type, { xMin, xMax, ...plot })
   if (problem) throw Error(problem)
   return plot
@@ -163,13 +200,13 @@ function readTransform(value) {
 function readGraphCurve(frame, curve, { source = frame, previous } = {}) {
   if (!record(curve) || !record(curve.plot)) throw Error('无效的函数曲线设置')
   const { type, stroke, sw, dash } = curve
-  const spec = curvePresets.find((item) => item.type === type)
+  const spec = type === 'fnPolyline' ? polylineSpec : curvePresets.find((item) => item.type === type)
   if (!spec) throw Error('未知的函数曲线')
   if (typeof stroke !== 'string' || !/^#(?:[a-f\d]{6}|[a-f\d]{3}|[a-f\d]{8})$/i.test(stroke))
     throw Error('无效的曲线颜色')
-  if (!Number.isFinite(sw) || sw < 1 || sw > 500 || !['solid', 'dash', 'dot'].includes(dash))
+  if (!Number.isFinite(sw) || sw < 1 || sw > 500 || !['solid', 'dash', 'dot', 'dashdot'].includes(dash))
     throw Error('无效的曲线线条设置')
-  const plot = readCurve(spec, curve.plot, source)
+  const plot = type === 'fnPolyline' ? readPolyline(curve.plot) : readCurve(spec, curve.plot, source)
   const result = { type, stroke, sw, dash, plot }
   if (curve.transform !== undefined) result.transform = readTransform(curve.transform)
   // Range edits reuse immutable masks. Importing or copying a curve always
@@ -181,7 +218,7 @@ function readGraphCurve(frame, curve, { source = frame, previous } = {}) {
     throw Error('无效的曲线属性')
   if (!result.transform) delete result.transform
   // Pasting across graphs uses the same trim rules as moving the origin.
-  if (source.xMin !== frame.xMin || source.xMax !== frame.xMax) {
+  if (type !== 'fnPolyline' && (source.xMin !== frame.xMin || source.xMax !== frame.xMax)) {
     const fitted = { ...plot }
     fitCurve(plot, fitted, source, frame)
     result.plot = readCurve(spec, fitted, frame)
@@ -209,6 +246,7 @@ export function readPlot(spec, source, previous) {
     return { ...plot, ...readCurve(spec, source, plot) }
   }
   if ('markers' in source) throw Error('请将标记添加到函数曲线上')
+  if ('reference' in source || 'nodes' in source) throw Error('请将图线添加到坐标系内')
   if (!plot.axes || typeof source.labels !== 'boolean' || !['O', '0', 'none'].includes(source.origin))
     throw Error('无效的直角坐标系设置')
   plot.labels = source.labels
@@ -240,7 +278,7 @@ export function changePlot(spec, current, changes) {
   return readPlot(spec, p, current)
 }
 
-export function trimPlot(o, key, delta) {
+export function trimPlot(o, key, delta, snap = true) {
   const { xMin, xMax, start, end } = o.plot
   const span = xMax - xMin
   const gap = span / 100000
@@ -249,6 +287,15 @@ export function trimPlot(o, key, delta) {
   const step = 10 ** Math.floor(Math.log10(span / 100))
   const x = o.plot[key] + (delta / o.w) * span
   let value = Math.round(x / step) * step
+  // Fractions of a sine period do not usually land on the decimal grid.
+  // Anchor at the opposite tab, including a manually chosen starting phase.
+  if (o.quickCurve && o.type === 'fnSin' && snap) {
+    const quarter = Math.PI / (2 * Math.abs(o.plot.w))
+    const base = key === 'start' ? end : start
+    const count = Math.round((x - base) / quarter)
+    const target = base + count * quarter
+    if (count && Math.abs(target - x) <= Math.min(quarter * .18, 6 * span / o.w)) value = target
+  }
   if (key === 'start')
     value = x <= xMin ? xMin : Math.max(xMin, Math.min(end - gap, value))
   else value = x >= xMax ? xMax : Math.min(xMax, Math.max(start + gap, value))
@@ -261,6 +308,27 @@ export function trimPlot(o, key, delta) {
 
 export function graphTransform(o, index) {
   return { ...(o.plot.curves?.[index]?.transform ?? identity) }
+}
+
+// Use the same child frame for tapping, dragging and drawing. Passing -1
+// addresses the original axes without a selected trace's affine transform.
+export function mapGraphPoint(o, index, x, y) {
+  const { xMin, xMax, yMin, yMax } = o.plot
+  const frame = graphLocalFrame(o, index)
+  const u = frame.x + (x - xMin) * frame.w / (xMax - xMin)
+  const v = frame.y + (yMax - y) * frame.h / (yMax - yMin)
+  const point = graphWorldFrame(o, { x: u, y: v, w: 0, h: 0 })
+  return { x: point.x, y: point.y }
+}
+
+export function unmapGraphPoint(o, index, x, y) {
+  const { xMin, xMax, yMin, yMax } = o.plot
+  const frame = graphLocalFrame(o, index)
+  const a = (o.angle ?? 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a)
+  const dx = x - o.x - o.w / 2, dy = y - o.y - o.h / 2
+  const u = c * dx + s * dy + o.w / 2 - frame.x
+  const v = c * dy - s * dx + o.h / 2 - frame.y
+  return { x: xMin + u * (xMax - xMin) / frame.w, y: yMax - v * (yMax - yMin) / frame.h }
 }
 
 // Scale the sampled window about mathematical zero, which can be outside the
@@ -343,6 +411,7 @@ export function editGraphCurve(parent, index, changes) {
   const { stroke = curve.stroke, sw = curve.sw, dash = curve.dash, ...params } = changes
   const plot = { ...curve.plot, ...params }
   if (plot.markers === undefined) delete plot.markers
+  if (plot.reference === undefined) delete plot.reference
   if ('start' in changes) delete plot.cutStart
   if ('end' in changes) delete plot.cutEnd
   const curves = parent.curves.slice()
@@ -352,7 +421,7 @@ export function editGraphCurve(parent, index, changes) {
 
 export function trimGraphCurve(o, index, key, delta) {
   const curve = graphCurve(o, index)
-  if (!curve) return o.plot
+  if (!curve || curve.type === 'fnPolyline') return o.plot
   const plot = trimPlot(curve, key, delta)
   return plot === curve.plot ? o.plot : editGraphCurve(o.plot, index, { [key]: plot[key] })
 }

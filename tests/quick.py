@@ -88,7 +88,7 @@ def exercise(page):
     # The direct shortcut lands on the curves within the complete gallery.
     tap("more")
     more = menu.locator(".wb-more button")
-    expect(more).to_have_text(["文本", "图片", "坐标系", "受力分析", "属性"])
+    expect(more).to_have_text(["文本", "图片", "坐标系", "受力分析", "遮挡板", "属性"])
     check_targets(menu.locator(".wb-more"))
     assert more.evaluate_all("""buttons => {
         const pos = buttons.map(el => el.getBoundingClientRect())
@@ -345,6 +345,7 @@ def check_group_styles(page):
     style("stroke", "paint:stroke:" + red)
     style("sw", "lineSize:7")
     style("dash", "dash:dot")
+    key("v")
     page.touchscreen.tap(210, 280)
     style("fill", "paint:fill:" + yellow)
     key("Control+z")

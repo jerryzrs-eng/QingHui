@@ -1,4 +1,6 @@
+import { traceClipMargin } from './lineGeometry.js'
 import { forceClipMargin } from './force.js'
+import { vectorClipMargin } from './vectorDiagram.js'
 
 // A brush segment is a capsule, including the round ends of a single tap.
 export function capsule(ax, ay, bx, by, radius) {
@@ -13,9 +15,15 @@ export function capsule(ax, ay, bx, by, radius) {
 // A shared graph can have a much wider curve than its axes. Include its
 // round caps at the ends of the frame in eraser clips and export bounds.
 export function inkPadding(o, pad = o.sw + (o.arrowSize ?? 16)) {
-  if (o.plot?.markers?.length) pad = Math.max(pad, o.sw / 2 + 6)
-  if (o.plot?.curves) for (const curve of o.plot.curves)
-    pad = Math.max(pad, curve.sw / 2 + (curve.plot.markers?.length ? 6 : 0))
+  if (!o.plot) return pad
+  function include({ plot, sw }) {
+    const points = plot.markers?.length || plot.features || plot.nodes || plot.leftEnd || plot.rightEnd || plot.readout
+    pad = Math.max(pad, sw / 2 + (points ? 6 : 0))
+    if (plot.reference) pad = Math.max(pad, plot.reference.entry.sw / 2 + 1)
+    if (plot.readout && (o.w < 96 || o.h < 38)) pad = Math.max(pad, 48)
+  }
+  include(o)
+  o.plot.curves?.forEach(include)
   return pad
 }
 
@@ -39,7 +47,8 @@ function cutClips(o, cut) {
     tx = o.w * (x0 - xMin) / (xMax - xMin)
     ty = o.h * (yMax - y0) / (yMax - yMin)
   }
-  const pad = 2 + inkPadding(o) + (o.force != null ? forceClipMargin(o) : 0)
+  const pad = 2 + inkPadding(o) + Math.max(o.trace ? traceClipMargin(o) : 0,
+    o.force != null ? forceClipMargin(o) : 0, o.vector || o.analysis ? vectorClipMargin(o) : 0)
   const cached = cutCache.get(cut)
   if (cached && cached.width === width && cached.height === height && cached.pad === pad &&
       cached.sx === sx && cached.sy === sy && cached.tx === tx && cached.ty === ty) return cached.clips

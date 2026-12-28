@@ -5,6 +5,42 @@
   flex-wrap: wrap;
   justify-content: center;
 }
+#quickBar.force-bar {
+  padding-left: 40px;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 4px;
+}
+#quickBar .force-grip {
+  position: absolute;
+  inset: 4px auto 4px 3px;
+  width: 35px;
+  border-right: 1px solid var(--border);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  display: grid;
+  place-items: center;
+}
+.force-grip::after {
+  content: "";
+  width: 16px;
+  height: 32px;
+  opacity: .65;
+  background: radial-gradient(circle, currentColor 1.8px, transparent 2px) 0 0 / 8px 8px;
+}
+#quickBar .force-grip:active { cursor: grabbing; background: #609aff24 }
+#quickBar.force-bar > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 2px;
+}
+#quickBar.force-bar > div + div {
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
 #quickBar .quick-color {
   flex-direction: column;
   gap: 2px;

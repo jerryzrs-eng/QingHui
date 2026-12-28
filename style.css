@@ -593,20 +593,20 @@ h3 small {
   display: grid;
   gap: 8px;
 }
-#menu .force-controls { width: min(248px, 80vw); padding: 4px }
 .force-presets {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 5px;
 }
 .force-presets button:where(:not(.active, :hover)) { background: var(--soft) }
-.force-presets button {
+.force-symbol sub { font-size: .68em; vertical-align: -.28em; margin-left: .04em }
+#quickBar button.force-symbol, .force-presets button {
   font: italic 600 19px Cambria, 'Times New Roman', serif;
   height: 36px;
   padding: 0;
 }
 .force-controls .field input { min-width: 0; text-align: left }
-.whiteboard .force-presets button { height: 46px; font-size: 22px }
+.whiteboard #quickBar button.force-symbol, .whiteboard .force-presets button { height: 46px; font-size: 22px }
 .whiteboard .force-controls .field { height: 44px }
 .whiteboard .force-controls .field :is(input, span),
 .whiteboard .force-controls .switch { font-size: 15px }

@@ -1,7 +1,11 @@
+import { readTrace, hasCircleCenter } from './lineGeometry.js'
 import { catalog, lineType } from './shapes.js'
 import { isCurve, isPlot } from './curves.js'
+import { fitQuickCurve } from './quickRange.js'
 import { graphRange, readPlot } from './plot.js'
 import { check, list, number, readCuts, record } from './validateValues.js'
+import { initPhysics } from './physics.js'
+import { axisOf, constructionOrder, isVector, syncGeometry } from './construction.js'
 
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i
 function string(value, limit = 1024) {
@@ -64,12 +68,12 @@ function readObject(o, assets) {
     fill: paint(o.fill),
     stroke: paint(o.stroke),
     sw: number(o.sw, 0, 2000),
-    dash: choice(o.dash, ['solid', 'dash', 'dot']),
+    dash: choice(o.dash, ['solid', 'dash', 'dot', 'dashdot']),
     groups: list(o.groups, 256).map(id),
   }
   check(new Set(obj.groups).size === obj.groups.length, '编组标识重复')
   if (o.name !== undefined) obj.name = string(o.name)
-  for (const key of ['hidden', 'locked', 'flipX', 'flipY']) {
+  for (const key of ['hidden', 'locked', 'flipX', 'flipY', 'autoInk']) {
     if (o[key] !== undefined) obj[key] = bool(o[key])
   }
   if (o.type === 'text') {
@@ -95,9 +99,24 @@ function readObject(o, assets) {
     })
   } else if (isPlot(o.type)) {
     check(obj.fill === 'none' && obj.stroke !== 'none' && obj.sw > 0, '无效的函数线条设置')
+    if (o.quickCurve === true && ['fnQuadratic', 'fnSin', 'fnReciprocal', 'fnHyperbola'].includes(o.type))
+      obj.quickCurve = true
     obj.plot = readPlot(catalog.get(o.type), o.plot)
   } else {
-    check(catalog.has(o.type), '项目包含不支持的形状')
+    check(catalog.has(o.type) && o.type !== 'fnPolyline', '项目包含不支持的形状')
+    if (o.type === 'polyPath') {
+      obj.vertices = list(o.vertices, 2048, 2).map((point) => {
+        const [x, y] = list(point, 2, 2)
+        return [number(x, 0, 1), number(y, 0, 1)]
+      })
+    }
+    if (o.trace !== undefined) {
+      check(record(o.trace) && o.force === undefined)
+      check(o.type === 'arrow' ? ['arcArrow', 'dimension'].includes(o.trace.kind)
+        : o.type === 'line' && ['arc', 'semi', 'free'].includes(o.trace.kind))
+      obj.trace = readTrace(o.trace)
+    }
+    if (o.showCenter !== undefined && hasCircleCenter(obj)) obj.showCenter = bool(o.showCenter)
     if (o.type === 'arrow' && o.force !== undefined) {
       obj.force = string(o.force, 12)
       if (o.components !== undefined) obj.components = bool(o.components)
@@ -106,16 +125,66 @@ function readObject(o, assets) {
     for (const { key, min, max } of catalog.get(o.type).params) {
       if (o[key] !== undefined) obj[key] = number(o[key], min, max)
     }
+    const spec = catalog.get(o.type)
+    if (spec.category === '物理') {
+      check(o.physics === undefined || record(o.physics), '模型参数无效')
+      initPhysics(obj, spec, o)
+    }
   }
-  if (o.cuts !== undefined) {
+  if (o.vector !== undefined) {
+    check(isVector(obj) && obj.force === undefined && record(o.vector), '矢量标注格式有误')
+    const name = string(o.vector.name, 12)
+    check(!/[\u0000-\u001f]/u.test(name), '矢量名称包含无效字符')
+    obj.vector = { name, over:bool(o.vector.over) }
+  }
+  if (o.construction !== undefined) {
+    check(obj.type === 'line' && !obj.trace && record(o.construction) &&
+      o.startLink === undefined && o.endLink === undefined, '平行线或垂线格式有误')
+    obj.construction = {
+      kind:choice(o.construction.kind, ['parallel', 'perpendicular']),
+      ref:id(o.construction.ref),
+    }
+  }
+  if (o.analysis !== undefined) {
+    const a = o.analysis
+    check((isVector(obj) || (obj.type === 'line' && !obj.trace)) && record(a), '几何分析格式有误')
+    const analysis = { ref:a.ref === null ? null : id(a.ref) }
+    for (const key of ['dx','dy','ox','oy']) analysis[key] = number(a[key],-1e8,1e8)
+    for (const key of ['directed','angle','projection','resolve','sum','guides','labels']) analysis[key] = bool(a[key])
+    check(Math.hypot(analysis.dx,analysis.dy) > 1e-8, '参照方向无效')
+    check(!a.sum || (isVector(obj) && a.directed), '合成需要两条单向矢量')
+    obj.analysis = analysis
+  }
+  if (o.cover !== undefined || o.revealed !== undefined) {
+    check(o.type === 'rect' && o.cover === true, '遮挡板格式有误')
+    obj.cover = true
+    obj.revealed = o.revealed === undefined ? false : bool(o.revealed)
+    // Ignore a translucent face or clear color from an edited project.
+    // Thumbnails also use opacity to skip empty objects.
+    obj.opacity = 100
+    if (!/^#(?:[a-f\d]{3}|[a-f\d]{6})$/i.test(obj.fill)) obj.fill = '#253f58'
+    if (!/^#(?:[a-f\d]{3}|[a-f\d]{6})$/i.test(obj.stroke)) obj.stroke = '#82c4ff'
+    obj.sw = 2
+    obj.dash = 'solid'
+    delete obj.autoInk
+  }
+  if (o.cuts !== undefined && !obj.cover) {
     check(!['text', 'image'].includes(o.type), '此对象不支持局部擦除')
     obj.cuts = readCuts(o.cuts, isCurve(o.type) ? graphRange : undefined)
   }
   for (const key of ['startLink', 'endLink']) {
     const link = o[key]
     if (link === undefined) continue
-    check(lineType(o.type) && record(link), '连接符格式有误')
+    check((lineType(o.type) || o.type === 'phySpring') && record(link), '连接符格式有误')
     obj[key] = { id: id(link.id), site: choice(link.site, ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw', 'center']) }
+  }
+  if (obj.quickCurve && !obj.plot.axes) {
+    if (o.quickRange !== undefined) obj.quickRange = graphRange(o.quickRange)
+    // Restore peaks clipped by older releases without discarding a valid
+    // file if an extreme coefficient cannot fit the editor limits.
+    else if (obj.type === 'fnSin') {
+      try { return fitQuickCurve(obj) } catch { return obj }
+    }
   }
   return obj
 }
@@ -130,11 +199,21 @@ function readBoard(b, assets) {
     '编组与对象标识冲突',
   )
   for (const o of objects) {
+    for (const link of [o.construction, o.analysis]) {
+      if (!link?.ref) continue
+      const target = byId.get(link.ref)
+      check(target !== o && axisOf(target), '几何参照对象无效')
+      if (link === o.analysis) check(link.directed === isVector(target), '参照矢量类型不匹配')
+    }
     for (const link of [o.startLink, o.endLink]) {
       if (!link) continue
       const target = byId.get(link.id)
-      check(target && target.type !== 'pen' && !lineType(target.type), '连接符目标无效')
+      check(target && target.type !== 'pen' && !lineType(target.type) && !(o.type === 'phySpring' && target.type === 'phySpring'), '连接符目标无效')
     }
+  }
+  if (objects.some(o => o.construction || o.analysis)) {
+    check(constructionOrder(byId), '平行线与垂线不能循环引用')
+    syncGeometry(objects)
   }
   return {
     id: id(b.id),

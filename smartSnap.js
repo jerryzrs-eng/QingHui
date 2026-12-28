@@ -1,3 +1,7 @@
+import { rampGeometry } from './physicsRamp.js'
+import { teachingModel } from './physics.js'
+import { traceSites } from './lineGeometry.js'
+import { polyPoints } from './polyline.js'
 import { snapPoint } from './angles.js'
 import { lineEnds } from './connections.js'
 import { erasedAt } from './cuts.js'
@@ -21,7 +25,10 @@ function vertices(o) {
   if (boxes.has(type) && !o.radius) return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
   if (type === 'triangle') return [[x + w * Math.round(o.peak ?? 50) / 100, y], [x + w, y + h], [x, y + h]]
   if (type === 'rightTriangle') return [[x, y], [x + w, y + h], [x, y + h]]
-  if (type === 'phyRamp') return [[x + w, y], [x + w, y + h], [x, y + h]]
+  if (type === 'phyRamp' || type === 'phyRampBlock') {
+    const { top,base,foot } = rampGeometry(o)
+    return [top,base,foot].map(q => [q.x+x,q.y+y])
+  }
   if (type === 'diamond') return [[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]]
   const inset = w * Math.round(o.inset ?? 18) / 100
   if (type === 'hexagon') return [
@@ -53,13 +60,13 @@ function crossing(a, b) {
 
 // The host resolves connection sites first, and may bind a force to a center.
 export function smartPoint(objects, p, z,
-  { start, exclude, snap = true, guides = true, shift = false, forceOrigin = false } = {}) {
+  { start, exclude, snap = true, guides = true, shift = false, forceOrigin = false, equal = false } = {}) {
   const lines = []
   const fallback = start ? snapPoint(start, p, z, snap, shift) : p
   const span = start && distance(start, p)
   if ((!snap && !guides) || (start && span * z < 8)) return { point: fallback, lines }
   const nearby = []
-  let best = 9 / z, anchor, direction
+  let best = 9 / z, anchor, direction, match
   const canAlign = !shift && span * z >= 28
   const margin = canAlign ? 360 / z + span : 9 / z
   // An existing special angle wins ties. At longer distances cap the
@@ -98,6 +105,9 @@ export function smartPoint(objects, p, z,
       nearby.push(current)
     }
     if (!canAlign || anchor || len * z < 24 || proximity > 360 + span * z) return
+    if (equal && (straight.has(o.type) || o.type === 'polyPath') && Math.abs(len - span) * z <= 5 &&
+        (!match || Math.abs(len - span) < Math.abs(match.len - span)) && !erased(o, mid))
+      match = { a, b, len }
     const x = p.x - start.x, y = p.y - start.y
     const dot = x * dx + y * dy, cross = y * dx - x * dy
     const parallel = Math.abs(dot) > Math.abs(cross)
@@ -119,7 +129,22 @@ export function smartPoint(objects, p, z,
     const c = center(o)
     const pad = (o.angle ? Math.hypot(o.w, o.h) : Math.max(o.w, o.h)) / 2
     const delta = Math.max(Math.abs(p.x - c.x), Math.abs(p.y - c.y)) - pad
-    if (delta > margin) continue
+    if (o.trace) {
+      const sites = traceSites(o)
+      sites.forEach((q, idx) => offer(o, q, idx < 2 ? 'endpoint' : idx === 2 ? 'midpoint' : 'arcCenter'))
+      if (o.trace.kind === 'dimension') segment(o, sites[0], sites[1])
+      continue
+    }
+    const sites = teachingModel(o)?.sites
+    if (!sites && delta > margin) continue
+    if (o.type === 'polyPath') {
+      const nodes = polyPoints(o)
+      nodes.forEach((q, idx) => {
+        offer(o, q, idx === 0 || idx === nodes.length - 1 ? 'endpoint' : 'corner')
+        if (idx) segment(o, nodes[idx - 1], q)
+      })
+      continue
+    }
     if (lineType(o.type)) {
       if (!o.sw || o.stroke === 'none') continue
       const [a, b] = lineEnds(o)
@@ -144,8 +169,9 @@ export function smartPoint(objects, p, z,
     } else {
       // An inclined plane or rotated box can also guide a line starting
       // on it, even after the pointer has moved beyond its outline.
-      if (delta * z > 9 && (!canAlign || distance(c, start) > pad + 16 / z)) continue
-      offer(o, c, 'center')
+      if (!sites && delta * z > 9 && (!canAlign || distance(c, start) > pad + 16 / z)) continue
+      const middle = sites?.(o).find(([key]) => key === 'center')
+      offer(o, middle ? rotate({x:o.x+middle[1],y:o.y+middle[2]},c,o.angle) : c, 'center')
       const corners = vertices(o)?.map(([x, y]) => rotate({ x, y }, c, o.angle))
       if (!corners) continue
       for (const [j, corner] of corners.entries()) {
@@ -159,7 +185,13 @@ export function smartPoint(objects, p, z,
     return { point: snap ? { x: anchor.x, y: anchor.y } : fallback, lines, anchor: snap ? anchor : undefined }
   }
   if (direction && guides) lines.push(direction)
-  return { point: direction && snap ? direction.point : fallback, lines }
+  let point = direction && snap ? direction.point : fallback
+  if (match && snap) {
+    const k = match.len / distance(start, point)
+    point = { x: start.x + (point.x - start.x) * k, y: start.y + (point.y - start.y) * k }
+    if (guides) lines.push({ ...match, point, start, kind: 'equal' })
+  }
+  return { point, lines }
 }
 
 export function drawSmartGuide(ctx, g, z) {
@@ -206,7 +238,7 @@ export function drawSmartGuide(ctx, g, z) {
     ctx.lineTo(g.b.x * z, g.b.y * z)
     ctx.stroke()
     ctx.setLineDash([])
-    const offset = 20 / distance(g.start, g.point)
+    const offset = (g.kind === 'equal' ? -20 : 20) / distance(g.start, g.point)
     ctx.translate((g.start.x + g.point.x) * z / 2 + (g.point.y - g.start.y) * offset,
       (g.start.y + g.point.y) * z / 2 - (g.point.x - g.start.x) * offset)
     ctx.beginPath()
@@ -215,7 +247,12 @@ export function drawSmartGuide(ctx, g, z) {
     ctx.fill()
     ctx.beginPath()
     ctx.strokeStyle = '#fff'
-    if (g.kind === 'parallel') {
+    if (g.kind === 'equal') {
+      ctx.moveTo(-4, -2)
+      ctx.lineTo(4, -2)
+      ctx.moveTo(-4, 2)
+      ctx.lineTo(4, 2)
+    } else if (g.kind === 'parallel') {
       ctx.moveTo(-4, 4)
       ctx.lineTo(-1, -4)
       ctx.moveTo(1, 4)

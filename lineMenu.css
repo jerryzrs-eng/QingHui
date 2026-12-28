@@ -1,0 +1,108 @@
+.line-menu {
+  width: min(348px, 100vw - 48px);
+  padding: 1px 3px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.line-menu > div {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+}
+.line-menu > div + div {
+  margin-top: 5px;
+  border-top: 1px solid var(--border);
+  padding-top: 5px;
+}
+.line-menu button {
+  padding: 0;
+  min-width: 0;
+  height: 44px;
+  flex: 1;
+  border-radius: 7px;
+  touch-action: manipulation;
+}
+.line-menu button svg { max-width: 90% }
+#menu .line-menu button[aria-pressed=true] { background: #2663d8; color: white }
+.line-menu :is(.lm-kinds, .lm-dashes, .lm-widths, .lm-heads, .lm-symbols) svg { width: 44px; height: 28px }
+.line-menu .lm-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) }
+.line-menu .lm-kinds:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.line-menu .lm-kinds:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+.lm-kinds button { background: var(--soft); height: 46px }
+.line-menu .lm-widths, .line-menu .lm-label {
+  border-top: 0;
+  padding-top: 0;
+  margin-top: 2px;
+}
+.line-menu .lm-widths svg { width: 40px }
+.line-menu .lm-bottom button { flex: 0 0 60px; color: var(--sub) }
+.line-menu .lm-bottom svg { width: 22px; height: 22px }
+.line-menu .lm-bottom [data-math] { color: var(--blue); background: var(--soft) }
+.line-menu .lm-bottom [data-close] { color: var(--blue) }
+.line-menu [data-stroke]::before {
+  content: "";
+  width: 26px;
+  height: 26px;
+  background: var(--chip);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #889db866;
+}
+#menu .line-menu [data-stroke][aria-pressed=true] { background: none }
+.line-menu [data-stroke][aria-pressed=true]::before { outline: 2px solid var(--blue); outline-offset: 2px }
+.line-menu [data-palette] { position: relative }
+.line-menu [data-palette][aria-pressed=true]::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  right: 5px;
+  width: 13px;
+  height: 13px;
+  background: var(--sample);
+  border: 1px solid white;
+  border-radius: 50%;
+}
+.line-menu .lm-palette { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)) }
+.lm-palette [data-stroke]::before { width: 72%; height: 26px; border-radius: 5px }
+.line-menu input {
+  height: 40px;
+  background: var(--soft);
+  border-radius: 7px;
+  padding: 0 8px;
+  user-select: text;
+}
+.line-menu input[type=range] {
+  margin: 0 6px;
+  padding: 0;
+  accent-color: var(--blue);
+  background: transparent;
+  flex: 1;
+  cursor: pointer;
+  touch-action: none;
+}
+.line-menu input[type=color] { width: 110px; cursor: pointer; padding: 2px 4px }
+.line-menu input[type=number] { width: 66px; text-align: right; color: var(--blue); font-weight: 600 }
+.line-menu input[type=number]::-webkit-inner-spin-button { appearance: none; margin: 0 }
+.line-menu input:focus-visible { outline: 1px solid var(--blue) }
+.line-menu .lm-heads button { flex: 0 0 16% }
+.line-menu .lm-heads svg { width: 40px }
+.line-menu .lm-symbols button { height: 40px; font: italic 19px 'Cambria Math', serif }
+.line-menu .lm-symbols svg { width: 35px }
+.line-menu .lm-label { padding: 3px 2px 0 }
+.line-menu .lm-label [data-label] { width: 33%; text-align: center; font-size: 16px; margin-right: 4px }
+.line-menu .lm-field { padding: 5px 2px 0 5px }
+.line-menu .lm-field span { color: var(--sub) }
+#dock .wb-tile[data-pinned]::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #80b7ff;
+}
+@media (max-width: 390px) {
+  .line-menu .lm-palette { grid-template-columns: repeat(5, minmax(0, 1fr)) }
+  .line-menu .lm-label [data-label] { width: 27% }
+}

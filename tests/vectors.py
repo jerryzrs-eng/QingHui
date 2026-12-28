@@ -56,7 +56,8 @@ def exercise(page):
         return next(b["objects"] for b in doc["boards"] if b["id"] == doc["active"])
 
     def line(a, b, tool="line", alt=False):
-        act("tool:" + tool)
+        if find(f'#dock [data-act="tool:{tool}"]').get_attribute('aria-pressed') != 'true':
+            act("tool:" + tool)
         drag(a, b, alt)
 
     line((100, 160), (600, 160))
@@ -72,6 +73,8 @@ def exercise(page):
     drag((760, 200), (920, 360))
     line((808, 501), (844, 284))
     assert dist(ends(objects()[-1])[1], (840, 280)) < 0.02
+    key('v')
+    mouse.click(824, 390)
     drag((840, 280), (298, 432))
     assert dist(ends(objects()[-1])[1], (300, 430)) < 0.02
     print("PASS intersections, endpoints, midpoint, circle center, Alt override and endpoint editing")
@@ -87,6 +90,7 @@ def exercise(page):
     for x in (110, 320, 700):
         key("r")
         drag((x, 240), (x + 100, 340))
+    key('v')
     drag((750, 290), (585, 290))
     assert objects()[-1]["x"] == 530
     key("Control+z")
@@ -100,24 +104,75 @@ def exercise(page):
     act("more")
     act("tool:force", "#menu")
     drag((503, 434), (813, 221))
+    bar = find('#quickBar')
+    box = bar.bounding_box()
+    assert 395 < box['width'] < 430 and 430 < box['y'] < 470, box
+    assert box['x'] > 600, box  # clears the body and gravity path
+    grip = bar.locator('.force-grip')
+    def move_bar(x, y):
+        r = grip.bounding_box()
+        drag((r['x'] + 16, r['y'] + 32), (x, y))
+        return bar.bounding_box()
+    moved_bar = move_bar(108, 156)
+    assert moved_bar['x'] < 100 and moved_bar['y'] < 150, moved_bar
+    act('paint:force:G', '#quickBar')
+    assert bar.bounding_box() == moved_bar and len(objects()) == 2
+    act('paint:force:F', '#quickBar')
+    clamped = move_bar(1235, 818)
+    assert clamped['x'] + clamped['width'] < 1240 and clamped['y'] + clamped['height'] < 760
+    move_bar(108, 156)
+    rows = bar.locator('button').evaluate_all('(bs) => bs.map(b => b.getBoundingClientRect().top)')
+    assert len(set(rows[:7])) == len(set(rows[7:])) == 1 and rows[7] > rows[0]
+    # The new arrow is already selected, including its tip handle.
+    drag((813, 221), (852, 184))
+    assert len(objects()) == 2 and dist(ends(objects()[-1])[1], (852, 184)) < .02
+    drag((852, 184), (813, 221))
     act("toggle:components", "#quickBar")
-    act("quick:force", "#quickBar")
-    act("paint:force:T", "#menu")
+    symbols = bar.locator('.force-symbol')
+    assert symbols.count() == 7 and not bar.locator('input').count()
+    assert symbols.locator('sub').all_text_contents() == ['N','f','T']
+    for label in ['F','G','F_N','F_f','mg','qE','F_T']:
+        act('paint:force:'+label, '#quickBar')
+        if label == 'F':
+            assert objects()[-1]['force'] == ''
+            act('paint:force:F', '#quickBar')
+        assert objects()[-1]['force'] == label
+        expect(bar.locator('[data-act="paint:force:'+label+'"]')).to_have_attribute('aria-pressed','true')
     rect, f = objects()
     link = {"id": rect["id"], "site": "center"}
-    assert f["force"] == "T" and f["components"] and f["startLink"] == link
-    act("quick:force", "#quickBar")
-    field = find('#menu [data-prop="force"]')
+    assert f["force"] == "F_T" and f["components"] and f["startLink"] == link
+    key("Control+e")
+    page.check("#alpha")
+    with Image.open(io.BytesIO(data(find("dialog .primary").click))) as image:
+        alpha = image.convert("RGBA").getchannel("A")
+        assert alpha.crop((821, 206, 836, 230)).getbbox()  # F
+        assert alpha.crop((837, 230, 850, 239)).getbbox()  # lowered T
+    key('Tab')
+    act('paint:force:F_T', '#panel')
+    assert objects()[-1]['force'] == ''
+    field = find('#panel [data-prop="force"]')
     field.fill("F₁")
     field.press("Enter")
-    act("more")
-    act("tool:force", "#menu")
+    key('Tab')
+    # No tool reselection. A second force must start on the first tail.
     drag((500, 430), (500, 662))
+    box = bar.bounding_box()
+    assert box['y'] > 500 and (box['x'] >= 555 or box['x'] + box['width'] <= 445), box
+    session = page.context.new_cdp_session(page)
+    grip_box = grip.bounding_box()
+    for kind, points in [('touchStart', [dict(x=grip_box['x'] + 15, y=grip_box['y'] + 35)]),
+                         ('touchMove', [dict(x=212, y=170)]), ('touchEnd', [])]:
+        session.send('Input.dispatchTouchEvent', dict(type=kind, touchPoints=points))
+    session.detach()
+    dragged = bar.bounding_box()
+    assert abs(dragged['x'] - 194) < 3 and abs(dragged['y'] - 131) < 3, dragged
+    print("PASS force toolbar avoidance, mouse and touch drag, bounds and new force reset")
     key("Tab")
     act("paint:force:G", "#panel")
     key("Tab")
     rect, f, g = objects()
     assert f["force"] == "F₁" and g["force"] == "G" and g["startLink"] == link
+    key('v')
     mouse.click(1040, 200)
     drag((425, 479), (485, 445))
     moved = save()

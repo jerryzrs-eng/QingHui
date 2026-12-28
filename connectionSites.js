@@ -1,5 +1,6 @@
 import { center, lineType, meta, rotate } from './model.js'
 import { shapePath } from './shapes.js'
+import { teachingModel, modelFrame } from './physics.js'
 import { isPlot } from './curves.js'
 
 const ctx = document.createElement('canvas').getContext('2d')
@@ -33,6 +34,8 @@ function contour(path, w, h, [site, x, y]) {
 
 function localSites(o, path) {
   const { type, w, h } = o
+  const model = teachingModel(o)
+  if (model?.sites) return model.sites(o)
   const ports = meta(type)?.ports
   if (ports) return ports.map(([site, x, y]) => [site, w * x / 100, h * y / 100])
   const cx = w / 2, cy = h / 2
@@ -65,7 +68,7 @@ function localSites(o, path) {
 
 function geometry(o) {
   const params = meta(o.type)?.params.map(({ key }) => o[key])
-  const key = [o.type, o.w, o.h, params].join('/')
+  const key = [o.type, o.w, o.h, params, o.physics && JSON.stringify(o.physics), o.physics && o.angle].join('/')
   let item = cache.get(key)
   if (!item) {
     const frame = o.type === 'text' || o.type === 'image' || isPlot(o.type)
@@ -87,25 +90,34 @@ function worldSites(o, sites) {
 }
 
 export function connectionSites(o) {
-  if (o.type === 'pen' || lineType(o.type)) return []
-  return [...worldSites(o, geometry(o).sites), { ...center(o), site: 'center' }]
+  if (o.type === 'pen' || o.type === 'polyPath' || lineType(o.type)) return []
+  const sites = worldSites(o,geometry(o).sites)
+  if (!sites.some(q => q.site === 'center')) sites.push({ ...center(o), site:'center' })
+  return sites
 }
 
-export function findConnection(objects, p, z) {
+export function findConnection(objects, p, z, spring = false) {
   // Distances are screen pixels. Visit the front layer first to break ties.
   let result = null, best = 11 + 1e-7
   for (let i = objects.length - 1; i >= 0; i--) {
     const o = objects[i]
-    if (o.hidden || o.locked || o.type === 'pen' || lineType(o.type)) continue
+    if (o.hidden || (spring ? o.type === 'phySpring' : o.locked) || o.type === 'pen' || o.type === 'polyPath' || lineType(o.type)) continue
     const q = o.angle ? rotate(p, center(o), -o.angle) : p
     const x = q.x - o.x, y = q.y - o.y
     const pad = 18 / z + (o.stroke === 'none' ? 0 : (o.sw ?? 0) / 2)
-    if (x < -pad || y < -pad || x > o.w + pad || y > o.h + pad) continue
+    const dynamic = teachingModel(o)?.sites
+    if (!dynamic && (x < -pad || y < -pad || x > o.w + pad || y > o.h + pad)) continue
+    if (dynamic) {
+      const box = modelFrame(o), local = rotate(p,center(box),-box.angle)
+      if (local.x < box.x-pad || local.y < box.y-pad || local.x > box.x+box.w+pad || local.y > box.y+box.h+pad) continue
+    }
     const item = geometry(o)
     ctx.lineWidth = 2 * pad
     const inside = ctx.isPointInPath(item.path, x + o.w * 1e-6, y + o.h * 1e-6)
-    if (!inside && !ctx.isPointInStroke(item.path, x, y)) continue
     const sites = worldSites(o, item.sites)
+    if (spring && !sites.some(q => q.site === 'center')) sites.push({ ...center(o), site:'center' })
+    if (!inside && !ctx.isPointInStroke(item.path, x, y) &&
+        !sites.some(q => Math.hypot(q.x-p.x,q.y-p.y)*z < 12)) continue
     if (!result && sites.length) result = { target: o, sites, point: null }
     for (const point of sites) {
       const d = Math.hypot(point.x - p.x, point.y - p.y) * z

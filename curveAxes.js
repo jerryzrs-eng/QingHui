@@ -3,10 +3,14 @@ import { graphCurve, graphLocalFrame, plotOrigin } from './plot.js'
 import { applyCuts } from './cuts.js'
 
 // A tick is an integer multiple of its step, so rounding errors never accumulate.
-function ticks(min, max, pixels, gap, visit) {
+export function tickStep(min, max, pixels, gap) {
   const target = (max - min) / Math.max(1, Math.min(48, pixels / gap))
   const unit = 10 ** Math.floor(Math.log10(target))
-  const step = [1, 2, 5, 10].find((n) => n * unit >= target) * unit
+  return [1, 2, 5, 10].find((n) => n * unit >= target) * unit
+}
+export const axisFontSize = (w,h) => Math.min(24, Math.max(12, Math.min(w / 22, h / 12)), w / 6, h / 5)
+function ticks(min, max, pixels, gap, visit) {
+  const step = tickStep(min, max, pixels, gap)
   const digits = Math.max(0, -Math.floor(Math.log10(step)))
   const first = Math.ceil(min / step)
   for (let i = first; i < first + 50 && i * step <= max; i++) {
@@ -54,6 +58,10 @@ function graphOverlap(o) {
 
 // Drawing and picking share the same paths and label boxes, including on export.
 const layouts = new WeakMap()
+// Drawn annotations can reserve tick and title rectangles without another
+// measurement pass. This is used after the axes have already been painted.
+export const axisLabels = o => o.plot.axes && layouts.get(o.plot)?.labels || []
+
 function layout(ctx, o) {
   const { w, h, plot } = o
   const cached = layouts.get(plot)
@@ -62,7 +70,7 @@ function layout(ctx, o) {
   const { xMin, xMax, yMin, yMax, xLabel, yLabel, numbers } = plot
   const lines = new Path2D(), heads = new Path2D(), labels = []
   const marks = standalone && plot.ticks ? new Path2D() : lines
-  const size = Math.min(24, Math.max(12, Math.min(w / 22, h / 12)), w / 6, h / 5)
+  const size = axisFontSize(w,h)
   const pad = standalone ? o.sw / 2 : 0
   const tip = standalone ? Math.min(w / 4, h / 4, Math.max(size * 0.85, 2.5 * o.sw)) : size * 0.72
   const wing = tip * 0.38, mark = size * 0.32 + pad

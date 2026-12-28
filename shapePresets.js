@@ -2,6 +2,7 @@ import { addArrows } from './shapeArrows.js'
 import { addDiagrams } from './shapeDiagrams.js'
 import { addDecorations } from './shapeDecorations.js'
 import { addPhysics } from './shapePhysics.js'
+import { fieldModel, magneticPath } from './physicsField.js'
 
 // Presets share a 100 × 100 viewBox. The same outlines drive Canvas rendering,
 // hit testing, and SVG previews. Detail lines are stroked but never filled.
@@ -20,13 +21,43 @@ const cache = new WeakMap()
 function paths(spec, values) {
   const body = typeof spec.body === 'function' ? spec.body(values) : spec.body
   const detail = typeof spec.detail === 'function' ? spec.detail(values) : spec.detail
-  return { body, detail }
+  const vectors = typeof spec.vectors === 'function' ? spec.vectors(values) : spec.vectors
+  return { body, detail, vectors }
 }
+
+// Transform the shaft first. Its true direction and length determine a
+// symmetric, solid tip in the final frame, including mid-line arrows.
+function vectorPaths(spec, vectors, w, h, icon = false) {
+  let shafts = '', tips = ''
+  for (const [x, y, u, v, size = 14, t = 1] of vectors) {
+    const ax = x * w / 100, ay = y * h / 100
+    const dx = (u - x) * w / 100, dy = (v - y) * h / 100
+    const len = Math.hypot(dx, dy)
+    if (len < 1e-6) continue
+    const px = ax + t * dx, py = ay + t * dy
+    const n = Math.min(icon ? 3.6 : size, len * t * .72) / len
+    const a = dx * n, b = dy * n
+    const cx = px - a, cy = py - b
+    tips += 'M' + px + ' ' + py +
+      'L' + (cx + b * .43) + ' ' + (cy - a * .43) +
+      'L' + (cx - b * .43) + ' ' + (cy + a * .43) + 'Z'
+    if (!spec.tipsOnly) {
+      const k = t === 1 ? 1 - .9 * n : 1
+      shafts += 'M' + ax + ' ' + ay + 'L' + (ax + dx * k) + ' ' + (ay + dy * k)
+    }
+  }
+  return { shafts, tips }
+}
+
 export function presetPaths(spec, values, w, h, o) {
+  if (spec.lattice) {
+    const { rows, cols } = fieldModel.normalize(o, o.physics)
+    return { path: magneticPath(w, h, rows, cols, spec.type === 'phyMagneticOut') }
+  }
   let item = cache.get(spec)
   if (!item || spec.params.some(({ key }) => values[key] !== item.values[key])) {
-    const { body, detail } = paths(spec, values)
-    item = { values, outline: new Path2D(body), lines: detail && new Path2D(detail) }
+    const { body, detail, vectors } = paths(spec, values)
+    item = { values, outline: new Path2D(body), lines: detail && new Path2D(detail), vectors }
     cache.set(spec, item)
   }
   // Keep angle annotations geometrically accurate in a stretched frame.
@@ -43,6 +74,19 @@ export function presetPaths(spec, values, w, h, o) {
   path.addPath(item.outline, transform)
   const lines = item.lines && new Path2D()
   if (lines) lines.addPath(item.lines, transform)
+  if (item.vectors) {
+    if (item.w !== w || item.h !== h) {
+      const { shafts, tips } = vectorPaths(spec, item.vectors, w, h)
+      item.shafts = new Path2D(shafts)
+      item.tips = new Path2D(tips)
+      item.w = w
+      item.h = h
+    }
+    // A filled object (e.g. the weight block) keeps its interior untouched.
+    if (spec.strokeOnly) path.addPath(item.shafts)
+    else lines.addPath(item.shafts)
+    return { path, lines, head: item.tips }
+  }
   const head = spec.heads && connectorHeads(spec, values, w, h, o)
   return { path, lines, head }
 }
@@ -74,10 +118,18 @@ function connectorHeads(spec, values, w, h, o) {
 }
 export function presetIcon(spec) {
   const values = Object.fromEntries(spec.params.map((s) => [s.key, s.default]))
-  const { body, detail } = paths(spec, { ...values, ...spec.iconParams })
-  const a = spec.iconAspect || Math.min(1.5, Math.max(2 / 3, spec.aspect))
+  const { body, detail, vectors } = paths(spec, { ...values, ...spec.iconParams })
+  const physics = spec.category === '物理'
+  const a = spec.iconAspect || (physics ? spec.aspect : Math.min(1.5, Math.max(2 / 3, spec.aspect)))
   const w = 20 * Math.min(1, a), h = 20 * Math.min(1, 1 / a)
   const rotate = spec.turn ? ` rotate(${spec.turn} 50 50)` : ''
+  if (physics) {
+    const arrow = vectors && vectorPaths(spec, vectors, w, h, true)
+    const width = (spec.iconStroke ?? 7) / 4
+    return `<g transform="translate(${12 - w / 2} ${12 - h / 2})" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" fill="none">` +
+      `<path d="${body}${detail || ''}" transform="scale(${w / 100} ${h / 100})" vector-effect="non-scaling-stroke"/>` +
+      (arrow ? `<path d="${arrow.shafts}" vector-effect="non-scaling-stroke"/><path d="${arrow.tips}" stroke="none" fill="currentColor"/>` : '') + '</g>'
+  }
   const transform = `translate(${12 - w / 2} ${12 - h / 2}) scale(${w / 100} ${h / 100})${rotate}`
   return `<path d="${body}${detail || ''}${spec.ends || ''}" transform="${transform}" stroke-width="${spec.iconStroke ?? 7}" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`
 }

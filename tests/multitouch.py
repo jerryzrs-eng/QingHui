@@ -123,6 +123,8 @@ def exercise(page):
     expect(find("#quickBar")).to_be_visible()
     shapes = active()["objects"]
     assert shapes[-1]["type"] == "rect"
+    expect(tool("pen")).to_have_attribute("aria-pressed", "true")
+    key("v")
     touch("Start", (590, 390))
     touch("Move", (660, 460))
     touch("Start", (660, 460), (860, 460))
@@ -256,6 +258,7 @@ def exercise(page):
     find('#shapeLibrary [data-act="tool:fnAxes"]').tap()
     page.touchscreen.tap(520, 350)
     axes, = active()["objects"]
+    key("v")
     stroke((520, 350), (307, 508))
     quadrant = dict(axes, plot={**axes["plot"], "xMin": 0, "xMax": 8, "yMin": 0, "yMax": 6})
     assert active()["objects"] == [quadrant]
@@ -281,6 +284,7 @@ def exercise(page):
     find('#panel [data-act="plot:axes"]').tap()
     key("Tab")
     curve, = active()["objects"]
+    key("v")
     stroke((520, 450), (312, 491))
     quadrant = dict(curve, plot=dict(curve["plot"], xMin=0, xMax=6, yMin=0, yMax=6, start=0, end=6))
     assert active()["objects"] == [quadrant]

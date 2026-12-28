@@ -18,6 +18,12 @@ export const axesPreset = {
   icon: 'M2 13H22M18 9L22 13L18 17M10 22V2M6 6L10 2L14 6',
 }
 
+// A manually plotted trace belongs to a coordinate system. It need not
+// pass the vertical-line test, so it is not one of the formula presets.
+export const polylineSpec = {
+  type: 'fnPolyline', name: '逐点折线', category: '函数曲线', params: [], coeffs: [], strokeOnly: true,
+}
+
 export const curvePresets = [
   curve('fnLinear', '直线', '一次函数 正比例 斜率 截距 匀速', 'y = ax + b',
     [coeff('a', '斜率 a', 1), coeff('b', '截距 b', 0)], [-4, 4, -3, 3], 'M2 19L22 5'),
@@ -131,6 +137,29 @@ function branches(type, p, trace) {
 
 const cache = new WeakMap()
 
+// Clip each segment in mathematical coordinates without sorting its ends.
+// A missing interval must not become a new chord on the viewport boundary.
+function traceNodes(p, visit) {
+  const { nodes, xMin, xMax, yMin, yMax } = p
+  for (let i = 1; i < nodes.length; i++) {
+    const [x, y] = nodes[i - 1], [u, v] = nodes[i]
+    const dx = u - x, dy = v - y
+    let from = 0, to = 1
+    if (dx) {
+      const a = (xMin - x) / dx, b = (xMax - x) / dx
+      from = Math.max(from, Math.min(a, b))
+      to = Math.min(to, Math.max(a, b))
+    } else if (x < xMin || x > xMax) continue
+    if (dy) {
+      const a = (yMin - y) / dy, b = (yMax - y) / dy
+      from = Math.max(from, Math.min(a, b))
+      to = Math.min(to, Math.max(a, b))
+    } else if (y < yMin || y > yMax) continue
+    if (from > to) continue
+    visit(x + dx * from, y + dy * from, to === 1 ? u : x + dx * to, to === 1 ? v : y + dy * to)
+  }
+}
+
 function build(type, p, width, height, segment) {
   const path = segment ? null : new Path2D()
   let xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity
@@ -138,12 +167,26 @@ function build(type, p, width, height, segment) {
     type, width, height, path,
     bounds: xmin === Infinity ? null : { x: xmin, y: ymin, w: xmax - xmin, h: ymax - ymin },
   })
-  if (curveParamError(type, p)) return result()
   const { xMin, xMax, yMin, yMax, start, end } = p
   const pixelX = (x) => (x - xMin) / (xMax - xMin) * width
   const pixelY = (y) => (yMax - y) / (yMax - yMin) * height
   const tolerance = Math.max(0.05, Math.max(width, height) / 65536)
   let penX, penY
+  if (type === 'fnPolyline') {
+    traceNodes(p, (x, y, u, v) => {
+      const x0 = pixelX(x), x1 = pixelX(u), y0 = pixelY(y), y1 = pixelY(v)
+      xmin = Math.min(xmin, x0, x1)
+      xmax = Math.max(xmax, x0, x1)
+      ymin = Math.min(ymin, y0, y1)
+      ymax = Math.max(ymax, y0, y1)
+      if (penX !== x || penY !== y) path.moveTo(x0, y0)
+      path.lineTo(x1, y1)
+      penX = u
+      penY = v
+    })
+    return result()
+  }
+  if (curveParamError(type, p)) return result()
   branches(type, p, (left, right, fn, reverse, branch) => {
     left = Math.max(left, start, xMin)
     right = Math.min(right, end, xMax)
@@ -234,6 +277,32 @@ export function curveVisible(type, plot) {
   return !!(item?.type === type ? item : build(type, plot, 1, 1)).bounds
 }
 
+// Only real endpoints get a dot. Intersections created by clipping to the
+// window, including parked trim tabs, must not imply a new domain endpoint.
+export function curveEndpoints(o) {
+  const p = o.plot, points = []
+  function add(point, style) {
+    if (point && !points.some(q => q.x === point.x && q.y === point.y && q.style === style))
+      points.push({ ...point, style })
+  }
+  for (const first of [true, false]) {
+    const style = first ? p.leftEnd : p.rightEnd
+    if (!style || style === 'none') continue
+    if (o.type === 'fnPolyline') {
+      const [x, y] = p.nodes.at(first ? 0 : -1)
+      if (x >= p.xMin && x <= p.xMax && y >= p.yMin && y <= p.yMax)
+        add({ x: (x - p.xMin) * o.w / (p.xMax - p.xMin), y: (p.yMax - y) * o.h / (p.yMax - p.yMin) }, style)
+    } else {
+      let x = first ? (p.cutStart ?? p.start) : (p.cutEnd ?? p.end)
+      if (first && (o.type === 'fnRoot' || (o.type === 'fnPower' && p.n > 0 && !Number.isInteger(p.n))))
+        x = Math.max(x, p.h)
+      add(markerPoint(o, { x }), style)
+      if (o.type === 'fnHyperbola') add(markerPoint(o, { x, branch: -1 }), style)
+    }
+  }
+  return points
+}
+
 // Store the mathematical abscissa, never a screen position. Resolve its
 // height again after a parameter change. The lower hyperbola branch is
 // the only case where two ordinates share one abscissa.
@@ -253,6 +322,7 @@ export function markerPoint(o, marker) {
 // Inspect the very same clipped segments we draw. A vertical lookup alone
 // cannot distinguish the two branches or handle a nearly vertical tangent.
 export function nearestMarker(o, x, y) {
+  if (o.type === 'fnPolyline') return null
   const p = o.plot, sx = o.w / (p.xMax - p.xMin), sy = o.h / (p.yMax - p.yMin)
   let best, distance = Infinity
   build(o.type, p, o.w, o.h, (a, ay, b, by, fn, branch) => {

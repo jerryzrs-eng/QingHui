@@ -64,6 +64,7 @@ def exercise(page):
     key("Tab")
     original = save()
     first, second = frame(original)["plot"]["curves"]
+    key("v")
     drag(480, 180, 300, 60)
     moved = save()
     expected = deepcopy(original)

@@ -1,0 +1,8 @@
+.line-math .model-modes button { min-width: 0; gap: 6px }
+.line-math .model-modes button:not([aria-pressed=true]):hover { background: var(--light); color: var(--ink) }
+.line-math .model-title strong { white-space: nowrap }
+.line-math [role=status] { font-size: 13px; line-height: 1.2; text-align: right }
+.line-math .model-title [data-close] { flex: 0 0 40px; padding: 0 }
+.line-math .model-range input[type=range] { min-width: 0 }
+.line-math .model-range:last-child { border-bottom: 0 }
+.line-math .model-modes button svg { flex: 0 1 36px; min-width: 0 }
