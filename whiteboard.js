@@ -29,7 +29,7 @@ export function dockMarkup(native) {
       tile('tool:pen', 'PenLine', '书写', '书写  P · 再点调笔') +
       tile('tool:eraser', 'Eraser', '擦除', '擦除  E · 再点切换橡皮') +
       tile('tool:select', 'MousePointerSquareDashed', '选择', '选择  V · 再点切换套索') +
-      tile('tool:hand', 'Hand', '抓手', '抓手  H') + '<i></i>' +
+      tile('tool:hand', 'Hand', '抓手', '抓手  H · 再点打开视野导航') + '<i></i>' +
       tile('undo', 'Undo2', '撤销', '撤销  Ctrl+Z') + tile('redo', 'Redo2', '恢复', '恢复  Ctrl+Y')) +
     group('绘图与工具',
       tile('tool:line', 'Slash', '线条', '线条  L · 再点设置') +
@@ -43,7 +43,7 @@ export function dockMarkup(native) {
       btn('next', 'ChevronRight', '下一页  Page Down', 'wb-forward'))
 }
 
-export function updateDock(dock, tool, doc, board, ink, eraseMode, undo, redo, brush) {
+export function updateDock(dock, tool, doc, board, ink, eraseMode, undo, redo, brush, scratch) {
   const control = (action) => dock.querySelector('[data-act="' + action + '"]')
   const i = doc.boards.indexOf(board)
   control('prev').disabled = !i
@@ -56,7 +56,7 @@ export function updateDock(dock, tool, doc, board, ink, eraseMode, undo, redo, b
     forward.setAttribute('aria-label', forward.title)
     forward.innerHTML = last ? icon('Plus', 20) : icon('ChevronRight')
   }
-  control('pages').innerHTML = '<b>' + (i + 1) + '</b> / ' + doc.boards.length
+  control('pages').innerHTML = scratch ? '草稿板' : '<b>' + (i + 1) + '</b> / ' + doc.boards.length
   control('pages').title = board.name
   control('undo').disabled = !undo
   control('redo').disabled = !redo
@@ -145,7 +145,11 @@ export function fitDock(dock) {
   document.body.style.setProperty('--dock-base', Math.ceil(dock.getBoundingClientRect().height) + 16 + 'px')
 }
 
-export function boardMenu(d, zoom, lesson) {
+export function boardMenu(d, zoom, lesson, scratch) {
+  if (scratch) return '<div class="wb-file"><div class="wb-title"><strong>临时草稿板</strong></div>' +
+    grid([['scratch:keep', 'SquarePlus', '转为新页'], ['export', 'Download', '导出'],
+      ['manageLocks', 'LockKeyhole', '管理锁定'], ['scratch:discard', 'Trash2', '丢弃']]) +
+    '<hr>' + btn('nav:open', 'Map', '视野导航', 'wb-wide', '视野导航') + '</div>'
   return '<div class="wb-file"><div class="wb-title"><strong>' + esc(d.name) + '</strong>' +
     btn('renameDoc', 'FilePenLine', '重命名工程') + '</div>' +
     '<div class="save-labels"><span></span><span></span></div>' +
@@ -155,6 +159,8 @@ export function boardMenu(d, zoom, lesson) {
       ['boardSetup', 'Settings2', '画布设置'], ['sample', 'LayoutTemplate', '示例'],
       ['help', 'CircleHelp', '帮助'], ['whiteboard', 'PanelsTopLeft', '编辑布局', '返回编辑布局  F11'],
     ]) + '<hr>' +
+    btn('nav:open', 'Map', '视野导航', 'wb-wide lesson-entry',
+      '视野导航<span class="grow"></span><span>书签与草稿板</span>' + icon('ChevronRight', 16)) +
     btn('lesson', 'BookMarked', '课前状态', 'wb-wide lesson-entry',
       '课前状态<span class="grow"></span><span>' + (lesson ? '恢复或更新' : '设定本页') + '</span>' + icon('ChevronRight', 16)) +
     '<div class="wb-row wb-manage">' +
@@ -263,6 +269,7 @@ export function eraserMenu(mode, diameter) {
     '</div><hr>' + sizes('eraseSize', [16, 32, 56], diameter, true) + '<hr>' +
     '<div class="clear-scope">清理本页 · 可撤销</div>' +
     btn('clearPage:ink', 'PenLine', '只清除本页未锁定的独立手写笔迹', 'wb-wide', '只清手写') +
+    btn('clearPage:view', 'Scan', '清理当前视野', 'wb-wide', '清理当前视野…') +
     btn('clearPage:free', 'LockKeyhole', '清除本页未锁定内容', 'wb-wide', '清除未锁定内容') +
     btn('clearPage:all', 'Trash2', '清空整页，包含锁定内容', 'wb-wide danger-link', '清空整页…') + '</div>'
 }

@@ -56,6 +56,9 @@ import { openDrafts, readDraft, writeDraft, forgetPrevious } from './drafts'
 import { cleanupPlan, lockPicker } from './boardProtection'
 import { pageContent, classroomName, collectImages } from './lesson'
 import { queueThumbnail } from './thumbnails'
+import { createViewTrail, centeredView, nextScreen, maxBookmarks, maxBookmarkName } from './viewTrail'
+import { navigationPanel } from './navigation'
+import { createMiniMap } from './miniMap'
 import { createEraser } from './eraser'
 import { beginInk } from './ink'
 import { createBrushes, penRail } from './brushes'
@@ -163,8 +166,14 @@ saveWarning.hidden = true
 saveWarning.innerHTML = '<span></span>' + btn('save', 'Save', '另存工程文件', '', '保存工程')
 document.body.append(saveWarning)
 const aside = $('aside')
-const boardViews = new Map()
-const customized = new Set()
+const scratchTools = document.createElement('div')
+scratchTools.className = 'scratch-tools'
+scratchTools.innerHTML = '<span>草稿板</span>' +
+  btn('scratch:keep', 'SquarePlus', '转为新页', '', '<span class="keep-text">转为新页</span>', 20) +
+  btn('scratch:discard', 'Trash2', '丢弃草稿并返回', '', '', 20)
+let boardViews = new Map(), customized = new Set()
+let trail = createViewTrail(), scratch = null
+let miniMap = null, mapChanged = false, mapDrag = null, touchStartView = null
 let whiteboard = false, editorState, previewId, menuAnchor
 let eraseMode = 'pixel', eraseSize = 32
 const brushes = createBrushes()
@@ -382,7 +391,7 @@ function draftSaved() {
 function setDirty(v) {
   dirty = v
   updateSaveLabels()
-  web?.postMessage(v ? 'dirty' : 'clean')
+  web?.postMessage(v || scratch ? 'dirty' : 'clean')
 }
 function project() {
   const assets = {}
@@ -395,9 +404,10 @@ function localProject() {
   return doc
 }
 async function saveLocal() {
+  if (scratch) return scratch.pending
   clearTimeout(saveTimer)
   if (switching || protectDraft) return
-  if (drag || menu.firstElementChild?.previewing) {
+  if (drag || mapDrag || menu.firstElementChild?.previewing) {
     saveTimer = setTimeout(saveLocal, 250)
     return
   }
@@ -412,6 +422,7 @@ async function saveLocal() {
   }
 }
 function persist(changed = true) {
+  if (scratch) return
   if (changed) {
     revision++
     setDirty(true)
@@ -431,6 +442,7 @@ function history(state, stayOnPage = false) {
     other = list === past ? future : past
   if (!list.length) return
   const step = list.pop()
+  mapChanged = true
   if (step.ink) {
     replayStroke(current, d, step, state === 'undo')
     other.push(step)
@@ -467,6 +479,7 @@ function history(state, stayOnPage = false) {
   refresh()
 }
 function commit({ orderOnly = false, stroke, incremental = false, lessonJump } = {}) {
+  mapChanged = true
   invalidateTiles()
   // The first mark on an adapted finite page also changes the page itself.
   if (stroke && stroke.type === 'pen' && b.id !== previewId && b.objects.at(-1) === stroke &&
@@ -480,6 +493,7 @@ function commit({ orderOnly = false, stroke, incremental = false, lessonJump } =
     if (!incremental) return refresh()
     paintStroke(ctx, stroke)
     if (b.infinite) nearby.push(stroke)
+    updateMap()
     dock.querySelector('[data-act=undo]').disabled = false
     dock.querySelector('[data-act=redo]').disabled = true
     return
@@ -552,6 +566,8 @@ async function prepareDoc(doc, local = false) {
   return decoded
 }
 function installDoc(doc, decoded, changed = false, saved = false) {
+  closeMap()
+  trail = createViewTrail()
   laser.clear()
   brushes.reset()
   invalidateTiles()
@@ -598,6 +614,8 @@ function resumeView(saved) {
 // The old document remains live until all imported bitmaps decode and the
 // previous/current pair has been durably written in one transaction.
 async function switchProject(doc, source, savedView) {
+  if (scratch) return
+  const owner = d
   const originalStatus = $('#saved').textContent
   status('正在切换…', 'HardDrive')
   let decoded
@@ -607,8 +625,9 @@ async function switchProject(doc, source, savedView) {
     status(originalStatus)
     return toast('图片解码失败，保留当前工程')
   }
+  if (d !== owner || scratch) return
   const changed = source === 'recover'
-  const previous = d.boards.some((page) => page.objects.length || page.lesson) || d.boards.length > 1 || dirty
+  const previous = d.boards.some((page) => page.objects.length || page.lesson || page.bookmarks?.length) || d.boards.length > 1 || dirty
     ? localProject() : null
   switching = true
   clearTimeout(saveTimer)
@@ -636,7 +655,7 @@ async function previousDialog() {
   try {
     const info = await readDraft(db, 'previousInfo')
     if (!info) return toast('暂无上一份草稿')
-    if (dialog.open || drag || exitPrompt) return
+    if (scratch || dialog.open || drag || exitPrompt) return
     const details = '<p class="draft-details"><strong>' + esc(info.name) + '</strong><br>' +
       esc(info.pages) + ' 页　' + new Date(info.time).toLocaleString('zh-CN', { hour12: false }) + '</p>'
     modal('上一份草稿', details + '<p>恢复后，当前非空工程将保留为上一份草稿。请另存重要内容。</p>' +
@@ -675,8 +694,13 @@ async function init() {
   if (!protectDraft) saveLocal()
 }
 function toolbar() {
+  if (scratch) {
+    if (whiteboard) {
+      if (!dock.contains(scratchTools)) dock.lastElementChild.append(scratchTools)
+    } else if (!$('footer').contains(scratchTools)) $('footer').prepend(scratchTools)
+  }
   if (whiteboard) {
-    updateDock(dock, drawingPreset() ? activeSlot : tool, d, b, penColor(), eraseMode, past.length, future.length, brushes.current)
+    updateDock(dock, drawingPreset() ? activeSlot : tool, d, b, penColor(), eraseMode, past.length, future.length, brushes.current, scratch)
     previewTools(dock, linePresets)
     if (pointDraft || polyDraft?.points.length) dock.querySelector('[data-act=undo]').disabled = false
   }
@@ -814,11 +838,112 @@ function refresh() {
   sidebar()
   draw()
 }
-function saveView() {
+function cameraState() {
+  const { ox, oy, zoom } = view()
+  return { id: b.id, ox, oy, zoom }
+}
+function visit(camera, remember = true) {
+  const from = cameraState()
+  const { zoom = from.zoom, ox, oy } = camera
+  Object.assign(view(), { zoom, ox, oy })
+  laser.clear()
+  guides = []
+  hover = connectionHint = null
+  draw()
+  saveView(remember ? from : null)
+}
+function updateMap() {
+  if (!miniMap || !b || drag && !['pan', 'pinch'].includes(drag.mode)) return
+  miniMap.update(sheet(), viewport(), stage, mapChanged)
+  mapChanged = false
+}
+function closeMap() {
+  miniMap?.dispose()
+  miniMap = mapDrag = null
+}
+function mapJump(x, y, phase) {
+  if (phase === 'start') {
+    if (drag || edit || mapDrag) return false
+    mapDrag = cameraState()
+    laser.clear()
+    return
+  }
+  if (!mapDrag || mapDrag.id !== b.id) return
+  const from = mapDrag
+  if (phase !== 'move') mapDrag = null
+  if (phase === 'cancel') return visit(from, false)
+  const area = viewport()
+  if (Math.hypot(x - area.x - area.w / 2, y - area.y - area.h / 2) * z > .01) {
+    Object.assign(view(), centeredView(sheet(), x, y, z))
+    draw()
+  }
+  if (phase === 'end') saveView(from)
+}
+function showNavigation() {
+  const hand = (whiteboard ? dock : $('nav')).querySelector('[data-act="tool:hand"]')
+  popup(navigationPanel({ board: b, previous: trail.previous(d.boards, cameraState()),
+    scratch: !!scratch, mapOpen: !!miniMap }), hand)
+}
+function navigate(action) {
+  if (action === 'open') return showNavigation()
+  if (action === 'scratch') return openScratch()
+  if (action === 'map') {
+    if (miniMap) return closeMap()
+    miniMap = createMiniMap({ jump: mapJump, close: closeMap })
+    updateMap()
+    return
+  }
+  if (action === 'back') {
+    const back = trail.previous(d.boards, cameraState(), true)
+    if (!back) return toast('没有更早的视野')
+    if (back.id !== b.id) switchBoard(d.boards.find(p => p.id === back.id), false, true)
+    return visit(back, false)
+  }
+  if (b.infinite) visit(nextScreen(view(), action, W, H, dockHeight()))
+}
+function bookmark(action, index) {
+  if (scratch) return
+  const entries = b.bookmarks || []
+  const mark = entries[index]
+  if (action !== 'add' && !mark) return
+  if (action === 'go') {
+    const area = viewport()
+    if (mark.zoom === z && Math.hypot(mark.x - area.x - area.w / 2, mark.y - area.y - area.h / 2) * z < .01) return
+    return visit(centeredView(sheet(), mark.x, mark.y, mark.zoom))
+  }
+  if (action === 'remove') {
+    b.bookmarks = entries.filter((_, i) => i !== index)
+    if (!b.bookmarks.length) delete b.bookmarks
+    commit()
+    return toast('已删除书签，可撤销')
+  }
+  if (!mark && entries.length >= maxBookmarks) return toast('本页书签已满，请先删除不用的书签')
+  const area = viewport()
+  const point = { x: area.x + area.w / 2, y: area.y + area.h / 2, zoom: z }
+  if (!mark && (Math.max(Math.abs(point.x), Math.abs(point.y)) > 1e8 || z < .00001))
+    return toast('当前位置超出书签范围，请移近画布')
+  let n = entries.length + 1
+  while (entries.some(p => p.name === '书签 ' + n)) n++
+  const label = mark?.name ?? '书签 ' + n
+  modal(mark ? '重命名书签' : '记住当前视野',
+    '<input type="text" id="bookmarkName" aria-label="书签名称" maxlength="' + maxBookmarkName +
+    '" required value="' + esc(label) + '">', '确定', () => {
+      const name = $('#bookmarkName').value.trim()
+      if (!name || /[\u0000-\u001f]/u.test(name)) return false
+      if (mark) b.bookmarks = entries.map((p, i) => i === index ? { ...p, name } : p)
+      else b.bookmarks = [...entries, { name, ...point }]
+      commit()
+      toast('已记住「' + name + '」')
+    })
+  $('#bookmarkName').select()
+}
+function saveView(from, wheel = false) {
+  if (from) trail.record(from, cameraState(), wheel)
   if (view() === b) recordView(current, d)
   persist(false)
 }
-function zoom(v, x = W / 2, y = H / 2, home = false) {
+function zoom(v, x = W / 2, y = H / 2, home = false, wheel = false) {
+  const from = cameraState()
   laser.clear()
   connectionHint = null
   guides = []
@@ -839,7 +964,7 @@ function zoom(v, x = W / 2, y = H / 2, home = false) {
     camera.zoom = v
   }
   draw()
-  saveView()
+  saveView(from, wheel)
 }
 // A single screen-sized, pointer-transparent layer holds the in-flight pen.
 // The underlying canvas remains the cache of all settled objects. Any full
@@ -887,7 +1012,8 @@ function draw() {
   const page = sheet(), camera = view()
   const full = whiteboard && page.bg === slate && Math.abs(page.w / page.h - W / H) < 0.01
   const inset = !page.infinite && !full && !camera.zoom ? dockHeight() : 0
-  const fit = page.infinite ? 1 : whiteboard ? Math.min(W / page.w, (H - inset) / page.h)
+  // Auto-fit must stay within the same range as saved cameras and bookmarks.
+  const fit = page.infinite ? 1 : whiteboard ? Math.min(W / page.w, (H - inset) / page.h, 10)
     : Math.min((W - pad * 2) / page.w, (H - 96) / page.h, 2)
   z = camera.zoom || Math.max(0.002, fit)
   if (page.infinite) {
@@ -896,6 +1022,7 @@ function draw() {
   }
   ox = (W - page.w * z) / 2 + camera.ox
   oy = (H - inset - page.h * z) / 2 + camera.oy
+  updateMap()
   const paper = $('#paper')
   paper.classList.toggle('framed', !page.infinite && whiteboard && (!full || z !== fit || camera.ox || camera.oy))
   paper.classList.toggle('dotted', showDots(page))
@@ -1677,11 +1804,13 @@ const touches = boardTouch(surface, {
   busy: () => !!drag,
   remember: () => ({ sel, ratio, copySource, tool, curveFocus }),
   rewind(before, keepPan) {
+    if (keepPan && drag?.mode === 'pan') touchStartView = drag.from
     rewindDrag(keepPan)
     ;({ sel, ratio, copySource, tool, curveFocus } = before)
     if (!keepPan) refresh()
   },
   begin(at) {
+    touchStartView ??= cameraState()
     laser.clear()
     drag = { mode: 'pinch' }
     const origin = { x: (at.x - ox) / z, y: (at.y - oy) / z, z }
@@ -1707,7 +1836,8 @@ const touches = boardTouch(surface, {
     zoomBadge.hidden = true
     drag = null
     refresh()
-    saveView()
+    saveView(touchStartView)
+    touchStartView = null
   },
 })
 function curveAt(o, p) {
@@ -1896,7 +2026,7 @@ function sampleLasso(e) {
   add(e)
 }
 surface.onpointerdown = (e) => {
-  if (!b || e.button === 2) return
+  if (!b || mapDrag || e.button === 2) return
   if (edit) $('#editor').blur()
   if (whiteboard && touches.down(e)) return
   if (drag) return
@@ -1908,7 +2038,7 @@ surface.onpointerdown = (e) => {
   surface.setPointerCapture(e.pointerId)
   if (tool === 'hand' || space || e.button === 1) {
     laser.clear()
-    drag = { ...state, mode: 'pan', x: view().ox, y: view().oy }
+    drag = { ...state, mode: 'pan', x: view().ox, y: view().oy, from: cameraState() }
   } else if (geometryPick) {
     drag = { ...state,mode:'geometry' }
     return geometryPreview(e,true)
@@ -2453,7 +2583,7 @@ surface.onpointerup = (e) => {
   if ((drag.mode === 'create' && (lineType(drag.o.type) || drag.o.cover)) ||
       (drag.mode === 'resize' && drag.list.length === 1 && lineType(drag.list[0].type)))
     movePointer(e)
-  const { mode, moved, o, single, clickSelection, p: dragStartPoint, startLink: dragStartLink } = drag
+  const { mode, moved, o, single, clickSelection, from, p: dragStartPoint, startLink: dragStartLink } = drag
   const joined = drag.join?.preview && finishJoin(drag)
   const incremental = drag.incremental
   inkLayer.hidden = true
@@ -2500,7 +2630,7 @@ surface.onpointerup = (e) => {
     finishDrawing()
     commit({ stroke: o, incremental })
   } else if (mode === 'pan') {
-    saveView()
+    saveView(from)
     draw()
   } else if (mode === 'marquee' || !moved) {
     if (clickSelection) sel = clickSelection
@@ -2570,16 +2700,17 @@ surface.ondblclick = (e) => {
 }
 surface.onwheel = (e) => {
   e.preventDefault()
-  if (drag || edit) return
+  if (drag || edit || mapDrag) return
   laser.clear()
   hideMenu()
   const r = stage.getBoundingClientRect()
-  if (e.ctrlKey || e.metaKey) zoom(z * Math.exp(-e.deltaY * 0.002), e.clientX - r.left, e.clientY - r.top)
+  if (e.ctrlKey || e.metaKey) zoom(z * Math.exp(-e.deltaY * 0.002), e.clientX - r.left, e.clientY - r.top, false, true)
   else {
+    const from = cameraState()
     view().ox -= e.shiftKey ? e.deltaY : e.deltaX
     view().oy -= e.shiftKey ? 0 : e.deltaY
     draw()
-    saveView()
+    saveView(from, true)
   }
 }
 function fitViewport() {
@@ -2613,6 +2744,7 @@ function confirmExit() {
   if (exitPrompt) return
   hideMenu()
   touches.reset()
+  if (mapDrag) mapJump(0, 0, 'cancel')
   if (drag) abort()
   finishPoly()
   stopGeometry()
@@ -2626,13 +2758,14 @@ function confirmExit() {
     <div class="question">
       ${icon('LogOut', 44)}
       <div><h2 id="exitTitle">退出轻绘？</h2>
-      <p id="exitReason">${dirty
+      <p id="exitReason">${scratch ? '临时草稿板将在退出时丢弃。请先转为新页以保留推导。' +
+        (dirty ? '<br>原工程还有未保存的更改。' : '') : dirty
         ? '「' + esc(d.name) + '」还有未保存的更改。<br>退出后，更改不会写入工程文件。'
         : '将关闭白板并退出轻绘。'}</p></div>
     </div>
     <div class="actions">
       <button type="button" autofocus>返回</button>
-      <button type="button" class="danger">${dirty ? '不保存退出' : '退出轻绘'}</button>
+      <button type="button" class="danger">${dirty || scratch ? '不保存退出' : '退出轻绘'}</button>
     </div>`
   prompt.querySelector('button').onclick = () => prompt.close()
   prompt.querySelector('.danger').onclick = () => prompt.close('discard')
@@ -2746,6 +2879,8 @@ function help() {
         ['编辑文字 / 完成', '双击 / Ctrl + Enter'],
         ['裁剪与调色', '用选择工具双击图片'],
         ['课前状态', whiteboard ? '左下角菜单' : '文件菜单'],
+        ['视野导航 / 上一视野', '再点抓手 / 无选区时 Alt + ←'],
+        ['无限页快移一屏', 'Alt + Shift + 方向键'],
         ['组合 / 取消组合', 'Ctrl + G / Ctrl + Shift + G'],
         ...(whiteboard ? [] : [['上移 / 下移一层', 'Ctrl + ] / ['], ['置顶 / 置底', 'Ctrl + Shift + ] / [']]),
         ['复制一份 / 全选', 'Ctrl + D / Ctrl + A'],
@@ -2875,9 +3010,12 @@ $('#picture').onchange = (e) => {
 $('#file').onchange = async (e) => {
   const file = e.target.files[0]
   e.target.value = ''
-  if (!file) return
+  if (!file || scratch) return
+  const owner = d
   try {
-    const doc = validate(JSON.parse(await file.text()))
+    const text = await file.text()
+    if (scratch || owner !== d) return
+    const doc = validate(JSON.parse(text))
     confirmAction(
       '打开「' + esc(doc.name) + '」？当前非空工程会作为上一份草稿，替换之前的备份。',
       '打开',
@@ -2950,7 +3088,8 @@ function movePage(id, to) {
   commit({ orderOnly: true })
   return true
 }
-function switchBoard(board, change = false) {
+function switchBoard(board, change = false, revisiting = false) {
+  const from = !revisiting && board !== b && (!change || d.boards.includes(b)) && cameraState()
   stopGeometry()
   laser.clear()
   brushes.reset()
@@ -2960,6 +3099,8 @@ function switchBoard(board, change = false) {
   closeProps()
   d.active = board.id
   b = board
+  if (from) trail.record(from, cameraState())
+  mapChanged = true
   sel = []
   hover = null
   tool = whiteboard ? (tool === 'eraser' ? 'eraser' : 'pen') : 'select'
@@ -3479,6 +3620,7 @@ const fileItems = [
   null,
   ['add', 'Plus', '新建画布', 'Ctrl+T'],
   ['lesson', 'BookMarked', '课前状态'],
+  ['nav:open', 'Map', '视野导航'],
   ['sample', 'LayoutTemplate', '插入示例画布'],
   ['export', 'Download', '导出当前画布', 'Ctrl+E'],
   null,
@@ -3593,7 +3735,7 @@ document.addEventListener(
       }
     }
     if (!menu.contains(e.target) && !menuAnchor?.contains(e.target)) hideMenu()
-    if (whiteboard && !aside.contains(e.target) && !e.target.closest('[data-act=boardProps]') &&
+    if (whiteboard && !aside.contains(e.target) && !e.target.closest('[data-act=boardProps],#miniMap') &&
         !(menu.contains(e.target) && panel.contains(menuAnchor))) closeProps()
     if (panel.contains(e.target) && (edit || panel.contains(document.activeElement))) {
       preserveInspector = { count: selected().length }
@@ -3630,11 +3772,117 @@ function manageLocks() {
   })
   if (!opened) toast('本页没有锁定内容')
 }
+// Only a committed page crosses from the temporary writing surface into the
+// lesson. Park the actual document and history by reference, without cloning
+// a large class or writing temporary marks to the instructor's autosave.
+function openScratch() {
+  if (scratch || switching) return
+  if (edit) $('#editor').blur()
+  closeProps()
+  dismissRecovery()
+  const pending = saveLocal()
+  scratch = { d, b, past, future, current, trail, boardViews, customized, pending,
+    whiteboard, editorState, tool, layers, ratio, sel, curveFocus, previousMode, activeSlot,
+    mapOpen: !!miniMap, brush: brushes.current.id }
+  closeMap()
+  laser.clear()
+  const assets = {}
+  for (const o of clipboard) if (o.src) assets[o.src] = d.assets[o.src]
+  b = endless('临时草稿板')
+  d = { ...d, boards: [b], active: b.id, name: b.name, assets }
+  past = []
+  future = []
+  current = checkpoint(d)
+  trail = createViewTrail()
+  boardViews = new Map()
+  customized = new Set()
+  if (whiteboard) editorState = { layers: false, tool: 'pen', ratio: false, sel: [], board: b.id }
+  tool = 'pen'
+  previousMode = { tool }
+  brushes.reset()
+  sel = []
+  layers = ratio = false
+  hover = curveFocus = copySource = activeSlot = vertex = null
+  document.body.classList.add('scratch')
+  delete dock.dataset.fit
+  web?.postMessage('dirty')
+  invalidateTiles()
+  refresh()
+  toast('临时草稿不自动保存，点「转为新页」保留')
+}
+function finishScratch(keep) {
+  if (!scratch) return false
+  if (keep && scratch.d.boards.length >= 4096) {
+    toast('画布已满，请先导出草稿')
+    return false
+  }
+  const page = b, assets = d.assets, parent = scratch
+  closeMap()
+  closeProps()
+  laser.clear()
+  scratchTools.remove()
+  document.body.classList.remove('scratch')
+  delete dock.dataset.fit
+  scratch = null
+  ;({ d, b, past, future, current, trail, boardViews, customized, editorState,
+      tool, layers, ratio, sel, curveFocus, previousMode, activeSlot } = parent)
+  if (whiteboard !== parent.whiteboard) {
+    if (whiteboard) {
+      editorState = { layers, tool, sel, board: b.id, ratio }
+      layers = false
+      tool = 'pen'
+      sel = []
+      activeSlot = null
+    } else {
+      ;({ layers, tool, sel, ratio } = editorState)
+      if (editorState.board !== b.id) sel = []
+      editorState = null
+    }
+    curveFocus = null
+  }
+  brushes.use(parent.brush)
+  hover = copySource = vertex = null
+  // Allow copying a diagram back even when the rest of the scratch is discarded.
+  for (const o of clipboard) if (o.src) d.assets[o.src] = assets[o.src]
+  invalidateTiles()
+  previewId = adaptBlank(b) ? b.id : null
+  if (keep) {
+    let n = 1
+    const names = new Set(d.boards.map(p => p.name))
+    while (names.has('草稿 ' + n)) n++
+    page.name = '草稿 ' + n
+    collectImages(page, src => { d.assets[src] = assets[src] })
+    d.boards.splice(d.boards.indexOf(b) + 1, 0, page)
+    commit()
+    toast('已转为下一页「' + page.name + '」，可撤销')
+  } else {
+    setDirty(dirty)
+    refresh()
+    toast('已返回原页')
+  }
+  if (parent.mapOpen) navigate('map')
+  return true
+}
+function scratchAction(action) {
+  if (!scratch) return
+  if (action === 'keep') return finishScratch(true)
+  if (action === 'save') {
+    return modal('保存临时推导？', '<p>将草稿板转为下一页，再保存整个工程。</p>', '转为新页并保存', () => {
+      if (!finishScratch(true)) return false
+      act('save')
+    })
+  }
+  if (!b.objects.length) return finishScratch(false)
+  modal('丢弃临时草稿？', '<p>将返回原页。草稿板上的推导不会保留。</p>', '丢弃', () => finishScratch(false))
+  dialog.querySelector('.primary').classList.add('destructive')
+  dialog.querySelector('[data-act=cancel]').focus()
+}
 function restoreLesson(name) {
   const original = structuredClone(b.lesson)
   const lessonJump = { id: b.id, view: boardViews.get(b.id) ?? b.boardView }
   if (name) {
     const copy = { ...pageContent(sheet(), view()), id: uid(), name, objects: cloneList(b.objects) }
+    if (b.bookmarks) copy.bookmarks = b.bookmarks
     if (b.infinite !== undefined) copy.infinite = b.infinite
     d.boards.splice(d.boards.indexOf(b) + 1, 0, copy)
   }
@@ -3717,7 +3965,10 @@ function lessonDialog(action) {
 }
 function clearPage(mode) {
   const page = b
-  const plan = cleanupPlan(b, mode, viewport())
+  const area = viewport()
+  if (mode === 'view') area.h = Math.max(0, area.h - dockHeight() / z)
+  const plan = cleanupPlan(b, mode, area)
+  if (!plan.count && mode === 'view') return toast('当前视野没有可完整清除的对象')
   if (!plan.count) return toast(mode === 'ink' ? '没有可清除的独立手写笔迹' : '没有可清除的内容')
   const run = () => {
     if (page !== b) return
@@ -3730,9 +3981,10 @@ function clearPage(mode) {
     toast('已清除 ' + plan.count + ' 项，可点撤销恢复')
   }
   const noProtection = mode === 'free' && !plan.keep.length
-  if (mode !== 'all' && !noProtection && !plan.outside && !plan.hidden) return run()
-  const label = mode === 'ink' ? '清除手写' : mode === 'free' ? '清除未锁定内容' : '清空整页'
+  if (mode !== 'view' && mode !== 'all' && !noProtection && !plan.outside && !plan.hidden) return run()
+  const label = mode === 'view' ? '清理当前视野' : mode === 'ink' ? '清除手写' : mode === 'free' ? '清除未锁定内容' : '清空整页'
   const detail = [
+    mode === 'view' ? '跨出视野、隐藏或锁定的对象及其组合会保留。' :
     noProtection ? '本页没有锁定内容，将全部清除。' :
       mode === 'all' ? '所有锁定内容也会清除。' : '锁定内容将保留。',
     plan.outside ? '包含屏幕外的内容。' : '',
@@ -3745,7 +3997,7 @@ function clearPage(mode) {
 }
 function act(action, el) {
   preserveInspector = false
-  if (!b || drag) return
+  if (!b || drag || mapDrag) return
   if (geometryPick) {
     if (action==='geometry:horizontal') return finishGeometry(true)
     stopGeometry()
@@ -3769,6 +4021,10 @@ function act(action, el) {
       !['boardMenu','pages','more','file','help','zoomMenu','zoom','homeView','fit','plus','minus','minimize'].includes(cmd))
     finishPoly()
   const list = selected(), a = list[0]
+  if (scratch && ['open', 'new', 'add', 'pages', 'tab', 'prev', 'next', 'sample', 'previousDraft',
+    'renameTab', 'cloneTab', 'removeTab', 'renameDoc', 'lesson'].includes(cmd)) {
+    return toast('请先将草稿转为新页，或丢弃后返回')
+  }
   if (whiteboard && ['layers', 'freeze', 'hide', 'up', 'down', 'front', 'back'].includes(cmd)) return
   if (el && menuAnchor === el) return hideMenu()
   if (whiteboard && !el && !menu.hidden) hideMenu()
@@ -3778,6 +4034,12 @@ function act(action, el) {
     if (!contextTab) return
   }
   switch (cmd) {
+    case 'scratch':
+      return scratchAction(arg)
+    case 'nav':
+      return navigate(arg)
+    case 'mark':
+      return bookmark(arg, Number(val))
     case 'diagram':
       return openDiagram(list,el)
     case 'lineStyle':
@@ -3835,7 +4097,7 @@ function act(action, el) {
       web?.postMessage(cmd)
       return
     case 'boardMenu':
-      popup(boardMenu(d, z, b.lesson), el)
+      popup(boardMenu(d, z, b.lesson, scratch), el)
       updateSaveLabels()
       positionBoardMenu()
       return
@@ -3945,7 +4207,10 @@ function act(action, el) {
       dialog.close()
       return
     case 'file':
-      popup(items(fileItems), el)
+      popup(items(scratch ? [
+        ['scratch:keep', 'SquarePlus', '转为新页'], ['export', 'Download', '导出草稿'],
+        ['nav:open', 'Map', '视野导航'], ['scratch:discard', 'Trash2', '丢弃草稿并返回'],
+      ] : fileItems), el)
       return
     case 'help':
       help()
@@ -3963,6 +4228,7 @@ function act(action, el) {
       $('#file').click()
       return
     case 'save': {
+      if (scratch) return scratchAction('save')
       try {
         const doc = project()
         validate(doc)
@@ -3983,7 +4249,9 @@ function act(action, el) {
         key = uid()
       d.assets[key] = ex.assets.poster
       sample.objects[0].src = key
+      const owner = d
       decode(key, d.assets[key]).then(() => {
+        if (d !== owner) return
         d.boards.push(sample)
         switchBoard(sample, true)
       })
@@ -4079,6 +4347,7 @@ function act(action, el) {
     case 'recent':
     case 'flow':
     case 'tool':
+      if (arg === 'hand' && el && tool === 'hand') return showNavigation()
       if (whiteboard && ['line','arrow'].includes(arg) && (dock.contains(el) || !el)) {
         if (el && drawingPreset() && activeSlot === arg) return openLineTool(arg, el)
         if (!el) {
@@ -4442,12 +4711,20 @@ window.addEventListener('keydown', (e) => {
       brushes.reset()
       return selectTool('pen')
     }
+    if (scratch && !sel.length && !polyDraft) return act('scratch:discard')
     if (whiteboard && !sel.length && ['select', 'pen', 'eraser'].includes(tool))
       return toggleWhiteboard()
     abort()
     return
   }
-  if (drag) return
+  if (drag || mapDrag) return
+  if (!ctrl && e.altKey && !pointDraft && !geometryPick && /^arrow/.test(k) &&
+      (e.shiftKey && b.infinite || !e.shiftKey && k === 'arrowleft' && !sel.length)) {
+    e.preventDefault()
+    hideMenu()
+    if (!e.repeat) act('nav:' + (e.shiftKey ? k.slice(5) : 'back'))
+    return
+  }
   if (whiteboard && !ctrl && !e.altKey) {
     const action = { e: 'tool:eraser', pageup: 'prev', pagedown: 'next' }[k]
     if (action) {

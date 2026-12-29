@@ -5,6 +5,7 @@ import { isCurve, isPlot } from './curves.js'
 import { fitQuickCurve } from './quickRange.js'
 import { graphRange, readPlot } from './plot.js'
 import { check, list, number, readCuts, record } from './validateValues.js'
+import { maxBookmarks, maxBookmarkName } from './viewTrail.js'
 import { initPhysics } from './physics.js'
 import { axisOf, constructionOrder, isVector, syncGeometry } from './construction.js'
 
@@ -245,6 +246,15 @@ function readBoard(b, assets) {
   if (b.lesson !== undefined) {
     check(record(b.lesson) && b.lesson.lesson === undefined, '课前状态格式有误')
     page.lesson = readContent(b.lesson, assets, b.infinite)
+  }
+  if (b.bookmarks !== undefined) {
+    page.bookmarks = list(b.bookmarks, maxBookmarks).map((mark) => {
+      check(record(mark))
+      const name = string(mark.name, maxBookmarkName).trim()
+      check(name && !/[\u0000-\u001f]/u.test(name), '视野书签名称无效')
+      return { name, x: number(mark.x, -1e8, 1e8), y: number(mark.y, -1e8, 1e8),
+        zoom: number(mark.zoom, 0.00001, 10) }
+    })
   }
   return page
 }

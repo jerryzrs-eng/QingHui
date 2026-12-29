@@ -102,8 +102,8 @@ try {
     Write-Host '[4/4] Checking executable'
     Invoke-Tool $python.Source @pythonArgs native\verify.py "$stage\QingHui.exe" dist\index.html
     if ($Test) {
-        Invoke-Tool "$node\node.exe" --test 'tests/physics_*.mjs' 'tests/line_*.mjs' 'tests/laser.mjs' 'tests/coordinate_*.mjs' 'tests/vector_*.mjs' 'tests/image_edits.mjs'
-        foreach ($suite in 'text','shapes','files','library','interface','connections','whiteboard','curves','gestures','quick','infinite','multitouch','pages','page_order','thumbnails','graph','graph_transform','graph_eraser','graph_markers','teaching','vectors','ink_refine','dock','long_class','drafts','protection','physics_board','pendulum_board','vector_board','line_board','mechanics_board','explain','cover','coordinate_board','coordinate_files','geometry_board','vector_files','selectionImage','lesson','image_panel') {
+        Invoke-Tool "$node\node.exe" --test 'tests/physics_*.mjs' 'tests/line_*.mjs' 'tests/laser.mjs' 'tests/coordinate_*.mjs' 'tests/vector_*.mjs' 'tests/image_edits.mjs' 'tests/view_trail.mjs'
+        foreach ($suite in 'text','shapes','files','library','interface','connections','whiteboard','curves','gestures','quick','infinite','multitouch','pages','page_order','thumbnails','graph','graph_transform','graph_eraser','graph_markers','teaching','vectors','ink_refine','dock','long_class','drafts','protection','physics_board','pendulum_board','vector_board','line_board','mechanics_board','explain','cover','coordinate_board','coordinate_files','geometry_board','vector_files','selectionImage','lesson','image_panel','navigation','mini_map','clear_view','scratch') {
             Invoke-Tool $python.Source @pythonArgs "tests\$suite.py"
         }
     }

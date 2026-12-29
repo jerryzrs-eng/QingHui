@@ -80,7 +80,7 @@ body.whiteboard {
   line-height: 1.25;
 }
 #dock .wb-tile svg { width: var(--tile-icon); height: var(--tile-icon) }
-#dock .wb-tile:is([data-act="tool:pen"],[data-act="tool:eraser"],[data-act="tool:select"],[data-act="tool:line"],[data-act="tool:arrow"],[data-act="tool:shapes:curves"],[data-act="more"])::after {
+#dock .wb-tile:is([data-act="tool:pen"],[data-act="tool:hand"],[data-act="tool:eraser"],[data-act="tool:select"],[data-act="tool:line"],[data-act="tool:arrow"],[data-act="tool:shapes:curves"],[data-act="more"])::after {
   content: ""; position: absolute; top: 8px; right: calc((var(--tile) - 36px) / 4); width: 5px; height: 5px;
   border-top: 1.5px solid var(--sub); border-right: 1.5px solid var(--sub); transform: rotate(-45deg);
 }

@@ -101,6 +101,7 @@ import {
   Focus,
   FlipHorizontal2,
   Crop, FlipVertical2, Contrast, Sun, Moon, Blend, Scan, BookMarked,
+  ArrowLeft, ArrowRight, Map as MapIcon, BookmarkPlus, Bookmark, Presentation, CornerUpLeft,
 } from 'lucide'
 import { meta, round, units } from './model'
 import { iconPath, strokeOnly } from './shapes'
@@ -213,6 +214,7 @@ const icons = {
   Focus,
   FlipHorizontal2,
   Crop, FlipVertical2, Contrast, Sun, Moon, Blend, Scan, BookMarked,
+  ArrowLeft, ArrowRight, Map: MapIcon, BookmarkPlus, Bookmark, Presentation, CornerUpLeft,
 }
 export const esc = (s) =>
   String(s)

@@ -1,0 +1,62 @@
+/* The map occupies only its own touch surface. The rest of the stage stays live. */
+#miniMap {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(clamp(192px, 18vw, 258px), 100% - 24px);
+  max-height: calc(100% - var(--dock-base, 0px) - 24px);
+  padding: 0 7px 7px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  box-shadow: 0 4px 18px #07152824;
+  background: var(--dock, white);
+  font-size: 14px;
+}
+.map-heading {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding-left: 5px;
+  gap: 7px;
+  font-weight: 600;
+}
+.map-heading > svg { color: var(--blue) }
+.map-heading span {
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.map-heading .map-close { width: 44px; height: 44px; padding: 0; margin: 0 -6px 0 auto; color: var(--sub) }
+.map-surface {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #71859d3b;
+  touch-action: none;
+  cursor: crosshair;
+}
+.map-surface canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+.map-viewport {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1px #102e5773, inset 0 0 0 1px #ffffff9e;
+  border: 2px solid #338dff;
+  border-radius: 3px;
+  background: #4598ff20;
+  cursor: grab;
+}
+.map-surface.moving, .map-surface.moving * { cursor: grabbing }
+.map-surface.moving .map-viewport { border-color: #50acf9; background: #4096ff40 }
+.whiteboard:has(> aside.open:not(.graph-left)) #miniMap { right: auto; left: 12px }
+@media (max-width: 660px) {
+  .whiteboard:has(> aside.open) #miniMap { visibility: hidden }
+}
+@media (max-height: 470px) {
+  #miniMap { top: 6px; width: min(175px, 100% - 24px) }
+}

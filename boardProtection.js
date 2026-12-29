@@ -2,9 +2,46 @@ import { clamp, unit, units } from './model.js'
 import { paintedRect } from './infinite.js'
 import { btn, esc, icon, toolName } from './ui.js'
 
+function viewCleanup(board, view) {
+  const left = board.infinite ? view.x : Math.max(view.x, 0)
+  const top = board.infinite ? view.y : Math.max(view.y, 0)
+  const right = Math.min(view.x + view.w, board.infinite ? Infinity : board.w)
+  const bottom = Math.min(view.y + view.h, board.infinite ? Infinity : board.h)
+  const protectedGroups = new Set(), groups = new Map(), references = new Map()
+  function contained(o) {
+    if (o.locked || o.hidden || !o.opacity || o.revealed) return false
+    if (o.type !== 'image' && o.fill === 'none' && (o.stroke === 'none' || !o.sw)) return false
+    const r = paintedRect(o)
+    // Unlike round joins, a rotated strokeRect can extend beyond half a pen width.
+    const angle = o.angle * Math.PI / 180
+    const extra = (o.type === 'image' || o.cover) && o.stroke !== 'none'
+      ? (Math.abs(Math.sin(angle)) + Math.abs(Math.cos(angle)) - 1) * o.sw / 2 : 0
+    return r.x - extra >= left && r.y - extra >= top &&
+      r.x + r.w + extra <= right && r.y + r.h + extra <= bottom
+  }
+  for (const o of board.objects) {
+    const id = unit(o)
+    if (o.groups.length) groups.set(o.id, id)
+    if (!protectedGroups.has(id) && !contained(o)) protectedGroups.add(id)
+    if (!o.startLink && !o.endLink && !o.construction && !o.analysis) continue
+    if (!references.has(id)) references.set(id, [])
+    for (const ref of [o.startLink?.id, o.endLink?.id, o.construction?.ref, o.analysis?.ref])
+      if (ref) references.get(id).push(ref)
+  }
+  // A retained diagram must not lose its anchors or geometry. Visit added
+  // groups too, without recursion or looping on reciprocal angle references.
+  for (const id of protectedGroups) {
+    const refs = references.get(id)
+    if (refs) for (const ref of refs) protectedGroups.add(groups.get(ref) ?? ref)
+  }
+  const keep = board.objects.filter((o) => protectedGroups.has(unit(o)))
+  return { keep, outside: false, hidden: false, count: board.objects.length - keep.length }
+}
+
 // A locked member protects the entire group, including old imported projects
 // with mixed visibility. Pen-like geometry created by smart ink is a shape.
 export function cleanupPlan(board, mode, view) {
+  if (mode === 'view') return viewCleanup(board, view)
   const protectedGroups = new Set(board.objects.filter((o) => o.locked).map(unit))
   const keep = []
   let outside = false, hidden = false

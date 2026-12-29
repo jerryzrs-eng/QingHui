@@ -121,7 +121,26 @@ export function openImagePanel(dialog, o, bitmap, bg, apply) {
     dialog.close()
     apply(next)
   }
+  // Chromium can drop the synthesized click immediately after a touch crop.
+  // Act on a completed tap and ignore its duplicate click if one arrives.
+  let tap, handled
+  panel.onpointerdown = e => {
+    const target = e.target.closest('button[data-photo]')
+    tap = e.isPrimary && e.pointerType === 'touch' && target && !target.disabled && !drag
+      ? { target, id: e.pointerId, x: e.clientX, y: e.clientY } : null
+    handled = null
+  }
+  panel.onpointercancel = () => { tap = null }
+  panel.onpointerup = e => {
+    const start = tap
+    tap = null
+    if (!start || e.pointerId !== start.id || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 14 ||
+        !start.target.contains(document.elementFromPoint(e.clientX, e.clientY))) return
+    handled = start.id
+    start.target.click()
+  }
   panel.onclick = e => {
+    if (e.pointerType === 'touch' && e.pointerId === handled) return
     const key = e.target.closest('[data-photo]')?.dataset.photo
     if (!key || drag) return
     if (key === 'apply') return submit()

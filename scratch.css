@@ -1,0 +1,14 @@
+/* A temporary board uses the page switcher's space, preserving a single dock row. */
+.scratch-tools { display: flex; gap: 4px; align-items: center; font-size: 14px }
+.scratch-tools span { font-weight: 600; margin: 0 5px; white-space: nowrap }
+.scratch-tools [data-act="scratch:keep"] { background: var(--light); color: var(--blue) }
+.scratch-tools [data-act="scratch:discard"] { color: #c23b44 }
+.whiteboard .scratch-tools [data-act="scratch:discard"] { color: #ffb8b8 }
+#dock .scratch-tools button { min-width: 44px; border-radius: 6px }
+#dock .scratch-tools span { font-size: 13px; color: #fff }
+body.scratch #dock > .wb-group:last-child > button,
+body.scratch #tabs, body.scratch footer > .add, body.scratch #saved { display: none }
+body.scratch header #doc { pointer-events: none }
+@media (max-width: 700px) {
+  .scratch-tools .keep-text { display: none }
+}
