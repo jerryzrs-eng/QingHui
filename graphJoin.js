@@ -20,7 +20,7 @@ export function joinCurve(axes, source) {
   const spec = curvePresets.find((item) => item.type === type)
   const entry = { type, stroke, sw, dash, plot: {} }
   for (const key of ['start', 'end', 'cutStart', 'cutEnd', 'markers', 'features', 'asymptotes',
-    'leftEnd', 'rightEnd', 'readout', 'reference', ...spec.coeffs.map((c) => c.key)])
+    'leftEnd', 'rightEnd', 'readout', 'reference', 'study', ...spec.coeffs.map((c) => c.key)])
     if (plot[key] !== undefined) entry.plot[key] = plot[key]
   // Legacy standalone cuts were saved in the original drawing window.
   if (source.cuts) entry.cuts = source.cuts.map((cut) => ({ range: graphRange(plot), ...cut }))

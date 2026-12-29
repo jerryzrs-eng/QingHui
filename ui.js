@@ -111,6 +111,7 @@ import { graphCurve, graphTransform, plotNumber } from './plot'
 import { lineOffset, snapAngle } from './angles'
 const icons = {
   fnPolyline: ChartLine,
+  fnPiecewise: ChartLine,
   cover: RectangleHorizontal,
   Ellipsis,
   ChartSpline, ChartLine, DraftingCompass,
@@ -351,6 +352,7 @@ function forceControls(o) {
 
 export function graphPicker() {
   return '<div class="graph-picker"><h3>添加曲线' +
+    btn('graph:piece', 'fnPiecewise', '添加分段函数', 'graph-start', '分段函数') +
     btn('graph:points', 'ChartLine', '逐点折线', 'graph-start', '逐点折线') + '</h3><div>' +
     curvePresets.map(({ type, name }) =>
       btn('graph:new:' + type, type, name, '', '<span>' + name + '</span>', 26)
@@ -364,7 +366,7 @@ function graphList(o, index) {
         aria-label="${esc(label)}" title="${esc(label)}">${content}</button>`
   const rows = curves.map(({ type, stroke, sw, dash, plot }, i) => {
     const { name, coeffs } = meta(type)
-    const values = plot.nodes ? plot.nodes.length + ' 个节点' : coeffs.map(({ key, label }) =>
+    const values = plot.pieces ? plot.pieces.length + ' 段' : plot.nodes ? plot.nodes.length + ' 个节点' : coeffs.map(({ key, label }) =>
       label.split(' ').at(-1) + '=' + plotNumber(plot, key)).join('  ')
     const sample = `<span class="graph-line" style="border-color:${stroke};border-width:${Math.min(5, Math.max(2, sw))}px;border-top-style:${{ solid: 'solid', dash: 'dashed', dot: 'dotted', dashdot: 'dashed' }[dash]}"></span>`
     return pick(i, '曲线 ' + (i + 1) + ' · ' + name + '  ' + values,
@@ -422,9 +424,11 @@ function plotControls(o, index = -1) {
     '<h3 class="graph-current">曲线 ' + (index + 1) + ' · ' + curveName + '<span class="grow"></span>' +
     btn('duplicate', 'CopyPlus', '创建曲线副本', '', '', 16) +
     btn('graph:remove', 'Trash2', '删除这条曲线', '', '', 16) + '</h3>' : ''
-  const adjust = row(btn('graph:adjust', 'SlidersHorizontal', p.nodes ? '编辑节点与端点' : '调节参数与端点',
-    'expand graph-adjust', p.nodes ? '节点' : '调参'), choice('plot:readout', '读数', !!p.readout))
-  if (p.nodes) return '<section class="plot-controls">' + heading + adjust +
+  const adjust = row(btn('graph:adjust', 'SlidersHorizontal', p.pieces ? '编辑分段函数' : p.nodes ? '编辑节点与端点' : '调节参数与端点',
+    'expand graph-adjust', p.pieces ? '分段' : p.nodes ? '节点' : '调参'),
+    btn('graph:study', 'ChartSpline', '图像定量分析', 'expand graph-adjust', '分析'),
+    choice('plot:readout', '读数', !!p.readout))
+  if (p.nodes || p.pieces) return '<section class="plot-controls">' + heading + adjust +
     curveTransformControls(o, index) + '</section>'
   // Use the short variable before an optional unit in the inspector formula.
   const display = formula.replace(/[xy]/g, (key) =>

@@ -106,7 +106,7 @@ function readObject(o, assets) {
       obj.quickCurve = true
     obj.plot = readPlot(catalog.get(o.type), o.plot)
   } else {
-    check(catalog.has(o.type) && o.type !== 'fnPolyline', '项目包含不支持的形状')
+    check(catalog.has(o.type) && o.type !== 'fnPolyline' && o.type !== 'fnPiecewise', '项目包含不支持的形状')
     if (o.type === 'polyPath') {
       obj.vertices = list(o.vertices, 2048, 2).map((point) => {
         const [x, y] = list(point, 2, 2)

@@ -1,4 +1,5 @@
 import { curveBounds } from './curves.js'
+import { withoutPeer } from './studyData.js'
 import { graphCurve, graphTransform, graphWorldFrame, setGraphTransform, insertGraphCurve } from './plot.js'
 import { rotate } from './model.js'
 
@@ -48,11 +49,16 @@ export function resizeCurve(o, index, handle, dx, dy, proportional) {
 // Copy only one function and the range needed for cross-graph pasting.
 export function copyCurve(o, index) {
   const { xMin, xMax, curves } = o.plot
-  return { owner: o.id, entry: structuredClone(curves[index]), range: { xMin, xMax } }
+  const entry = structuredClone(curves[index])
+  return { owner: o.id, entry, range: { xMin, xMax }, peer: curves[entry.plot.study?.other] }
 }
 
 export function appendCurve(o, copy, offset = 0) {
-  const plot = insertGraphCurve(o.plot, copy.entry, copy.range)
+  const entry = copy.entry
+  const study = entry.plot.study
+  const independent = study?.other != null && (copy.owner !== o.id || !copy.peer || copy.peer !== o.plot.curves?.[study.other])
+  const plot = insertGraphCurve(o.plot, independent
+    ? { ...entry, plot: { ...entry.plot, study: withoutPeer(study) } } : entry, copy.range)
   if (!offset) return plot
   return moveCurve({ ...o, plot }, plot.curves.length - 1, offset, offset * 0.65)
 }

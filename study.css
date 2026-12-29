@@ -1,0 +1,48 @@
+.study-panel { width: min(382px, 100vw - 38px); color: var(--ink) }
+.study-panel button { font-size: 14px; height: 44px; padding: 0 6px; gap: 5px }
+.study-panel .model-title { padding: 0 0 6px 3px }
+.study-panel .model-title [data-study=clear] { width: auto; padding: 0 10px }
+.study-panel .model-title svg { color: var(--blue) }
+.study-scroll {
+  max-height: min(506px, 100dvh - var(--dock-base, 32px) - 116px);
+  overflow: auto; scrollbar-width: thin; overscroll-behavior: contain;
+}
+.study-tools, .study-options { display: grid; gap: 5px }
+.study-tools { grid-template-columns: repeat(4, 1fr) }
+.study-tools button { height: 62px; flex-direction: column; gap: 3px }
+.study-tools svg { color: var(--blue) }
+.study-options { grid-template-columns: repeat(3, 1fr); padding: 8px 0; border-bottom: 1px solid var(--border) }
+.study-panel :is(.study-options, .study-tools) button { border-radius: 8px; background: var(--soft) }
+.study-panel button[aria-pressed=true] {
+  background: var(--light); color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); font-weight: 600;
+}
+.study-panel button:enabled:hover { color: var(--blue); background: var(--light) }
+.study-parameter, .study-scroll label:not([hidden]) { display: flex; gap: 10px; padding: 5px 3px; align-items: center }
+.study-parameter b { width: 18px; font-size: 16px; text-align: center; color: var(--accent) }
+.study-parameter[data-key=a] { --accent: #2674cf }
+.study-parameter[data-key=b] { --accent: #ba5514 }
+.whiteboard .study-parameter[data-key=a] { --accent: #80c1ff }
+.whiteboard .study-parameter[data-key=b] { --accent: #ffaf6d }
+.study-parameter input[type=range] {
+  flex: 1; width: 1px; height: 42px; accent-color: var(--accent); margin: 0; touch-action: none; cursor: pointer;
+}
+.study-parameter input[type=number], .study-scroll select {
+  background: var(--soft); color: var(--ink); border-radius: 7px; height: 40px;
+  width: 31%; padding: 0 5px; text-align: center; font-size: 15px; font-variant-numeric: tabular-nums;
+}
+.study-parameter input::-webkit-inner-spin-button { appearance: none }
+.study-scroll select { flex: 1; text-align: left; padding: 0 12px }
+.study-panel input:focus-visible { outline: 2px solid var(--blue) }
+.study-tip:not(:empty) { padding: 5px; color: var(--sub); font-size: 13px; text-align: center }
+.study-result:not(:empty) { border-top: 1px solid var(--border); padding: 6px 4px 0; font-size: 14px }
+.study-result div { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 3px 0 }
+.study-result span { color: var(--sub); flex-shrink: 0 }
+.study-result b { text-align: right; white-space: normal; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.study-result p { margin: 4px 0; color: #b44124 }
+.whiteboard .study-result p { color: #ffb993 }
+.graph-picker h3 .graph-start { padding: 0 8px; height: 44px }
+.graph-picker h3 .graph-start:first-child { margin-left: auto }
+@media (max-width: 400px) {
+  .graph-picker h3 { padding: 0; gap: 3px }
+  .graph-picker h3 .graph-start svg { display: none }
+}

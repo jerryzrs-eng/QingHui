@@ -1,10 +1,12 @@
-import { curveParamError, curvePresets, isAxesOnly, polylineSpec } from './curves.js'
+import { curveParamError, curvePresets, isAxesOnly, piecewiseSpec, polylineSpec } from './curves.js'
 import { readCuts, record } from './validateValues.js'
 import { readReference } from './graphReference.js'
+import { readStudy } from './studyData.js'
 
 const limit = 100000
 const maxCurves = 128
 const maxMarkers = 256
+export const maxPieces = 16
 const ends = [['start', 'xMin', 'cutStart'], ['end', 'xMax', 'cutEnd']]
 const inWindow = (p, x) => Math.max(p.xMin, Math.min(p.xMax, x))
 const identity = { x: 0, y: 0, sx: 1, sy: 1 }
@@ -24,7 +26,7 @@ function fitCurve(current, next, from = current, to = next) {
 function fitGraph(current, next) {
   if (!current.curves || (current.xMin === next.xMin && current.xMax === next.xMax)) return
   next.curves = current.curves.map((curve) => {
-    if (curve.type === 'fnPolyline') return curve
+    if (curve.type === 'fnPolyline' || curve.type === 'fnPiecewise') return curve
     const plot = { ...curve.plot }
     fitCurve(curve.plot, plot, current, next)
     return { ...curve, plot }
@@ -156,6 +158,40 @@ function readPolyline(source) {
   return { nodes, ...pointOptions(source, true) }
 }
 
+// Piece intervals, like manually placed nodes, are independent of the axes'
+// visible range. Never turn a clipped boundary into a mathematical endpoint.
+function readPieces(source) {
+  if (!Array.isArray(source.pieces) || !source.pieces.length || source.pieces.length > maxPieces)
+    throw Error('分段函数需要 1 至 ' + maxPieces + ' 段')
+  let previous, frequency = 0
+  const pieces = Array.from(source.pieces, (piece, i) => {
+    const name = '第 ' + (i + 1) + ' 段'
+    if (!record(piece) || !record(piece.plot) || Object.keys(piece).some(key => !['type', 'plot'].includes(key)))
+      throw Error(name + '格式无效')
+    const { type, plot: p } = piece
+    const spec = curvePresets.find(item => item.type === type)
+    if (!spec || type === 'fnHyperbola') throw Error(name + '需要单值函数')
+    const plot = { start: coordinate(p.start), end: coordinate(p.end), leftEnd: p.leftEnd, rightEnd: p.rightEnd }
+    if (!['open', 'solid'].includes(p.leftEnd) || !['open', 'solid'].includes(p.rightEnd))
+      throw Error(name + '需要指定空心或实心端点')
+    if (plot.start >= plot.end) throw Error(name + '的起点应小于终点')
+    if (previous && previous.end > plot.start) throw Error(name + '的起点不能小于上一段的终点')
+    if (previous?.end === plot.start && previous.rightEnd === 'solid' && plot.leftEnd === 'solid')
+      throw Error(name + '与上一段的连接处最多保留一个实心端点')
+    for (const { key } of spec.coeffs) plot[key] = p[key]
+    if (Object.keys(p).some(key => !Object.hasOwn(plot, key))) throw Error(name + '的参数无效')
+    const error = curveParamError(type, { ...plot, xMin: plot.start, xMax: plot.end })
+    if (error) throw Error(name + '的' + error)
+    if (plot.w) frequency += Math.abs(plot.w) * (plot.end - plot.start)
+    if (frequency > 128 * Math.PI + 1e-6) throw Error('周期过密，请缩短分段区间或降低角频率')
+    previous = plot
+    return { type, plot }
+  })
+  const result = { pieces }
+  if (source.readout !== undefined) result.readout = pointOptions(source).readout
+  return result
+}
+
 // Store coefficients, trim and markers. The window belongs to the axes.
 function readCurve(spec, source, frame) {
   const { xMin, xMax } = frame
@@ -200,13 +236,16 @@ function readTransform(value) {
 function readGraphCurve(frame, curve, { source = frame, previous } = {}) {
   if (!record(curve) || !record(curve.plot)) throw Error('无效的函数曲线设置')
   const { type, stroke, sw, dash } = curve
-  const spec = type === 'fnPolyline' ? polylineSpec : curvePresets.find((item) => item.type === type)
+  const spec = type === 'fnPolyline' ? polylineSpec : type === 'fnPiecewise' ? piecewiseSpec :
+    curvePresets.find((item) => item.type === type)
   if (!spec) throw Error('未知的函数曲线')
   if (typeof stroke !== 'string' || !/^#(?:[a-f\d]{6}|[a-f\d]{3}|[a-f\d]{8})$/i.test(stroke))
     throw Error('无效的曲线颜色')
   if (!Number.isFinite(sw) || sw < 1 || sw > 500 || !['solid', 'dash', 'dot', 'dashdot'].includes(dash))
     throw Error('无效的曲线线条设置')
-  const plot = type === 'fnPolyline' ? readPolyline(curve.plot) : readCurve(spec, curve.plot, source)
+  const plot = type === 'fnPolyline' ? readPolyline(curve.plot) :
+    type === 'fnPiecewise' ? readPieces(curve.plot) : readCurve(spec, curve.plot, source)
+  if (curve.plot.study !== undefined) plot.study = readStudy(curve.plot.study)
   const result = { type, stroke, sw, dash, plot }
   if (curve.transform !== undefined) result.transform = readTransform(curve.transform)
   // Range edits reuse immutable masks. Importing or copying a curve always
@@ -218,10 +257,11 @@ function readGraphCurve(frame, curve, { source = frame, previous } = {}) {
     throw Error('无效的曲线属性')
   if (!result.transform) delete result.transform
   // Pasting across graphs uses the same trim rules as moving the origin.
-  if (type !== 'fnPolyline' && (source.xMin !== frame.xMin || source.xMax !== frame.xMax)) {
+  if (type !== 'fnPolyline' && type !== 'fnPiecewise' && (source.xMin !== frame.xMin || source.xMax !== frame.xMax)) {
     const fitted = { ...plot }
     fitCurve(plot, fitted, source, frame)
     result.plot = readCurve(spec, fitted, frame)
+    if (plot.study) result.plot.study = plot.study
   }
   return result
 }
@@ -243,10 +283,15 @@ export function readPlot(spec, source, previous) {
   }
   if (!isAxesOnly(spec.type)) {
     if ('curves' in source) throw Error('函数曲线不能嵌套')
+    if (source.study !== undefined) {
+      plot.study = readStudy(source.study)
+      if (plot.study.other != null) throw Error('交点需要同一坐标系内的另一条曲线')
+    }
     return { ...plot, ...readCurve(spec, source, plot) }
   }
   if ('markers' in source) throw Error('请将标记添加到函数曲线上')
-  if ('reference' in source || 'nodes' in source) throw Error('请将图线添加到坐标系内')
+  if ('study' in source) throw Error('请选择要分析的曲线')
+  if ('reference' in source || 'nodes' in source || 'pieces' in source) throw Error('请将图线添加到坐标系内')
   if (!plot.axes || typeof source.labels !== 'boolean' || !['O', '0', 'none'].includes(source.origin))
     throw Error('无效的直角坐标系设置')
   plot.labels = source.labels
@@ -256,6 +301,10 @@ export function readPlot(spec, source, previous) {
     if (source.curves.length > maxCurves) throw Error('每个坐标系最多添加 ' + maxCurves + ' 条曲线')
     plot.curves = Array.from(source.curves, (curve, i) =>
       readGraphCurve(plot, curve, { previous: previous?.curves?.[i] }))
+    plot.curves.forEach(({ plot: child }, i) => {
+      const other = child.study?.other
+      if (other === i || other >= plot.curves.length) throw Error('交点的对比曲线无效')
+    })
   }
   return plot
 }
@@ -421,7 +470,7 @@ export function editGraphCurve(parent, index, changes) {
 
 export function trimGraphCurve(o, index, key, delta) {
   const curve = graphCurve(o, index)
-  if (!curve || curve.type === 'fnPolyline') return o.plot
+  if (!curve || curve.type === 'fnPolyline' || curve.type === 'fnPiecewise') return o.plot
   const plot = trimPlot(curve, key, delta)
   return plot === curve.plot ? o.plot : editGraphCurve(o.plot, index, { [key]: plot[key] })
 }

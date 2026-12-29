@@ -1,5 +1,6 @@
 import { capsule, center, inkBounds, inkPadding, meta, render, rotate } from './model.js'
 import { graphCurve, graphRange } from './plot.js'
+import { removeTrace } from './studyData.js'
 
 // Reuse a small strip aligned with the pointer movement. Rendering the actual
 // object catches thin strokes, dashed lines, text overflow, holes and prior
@@ -48,7 +49,7 @@ function touches({ source, index }, a, b, r, ordered) {
 
 function candidate(source, radius, index) {
   // Projection dashes are an annotation, never a second eraser target.
-  if (source.plot?.markers?.length || source.plot?.readout || source.plot?.reference)
+  if (source.plot?.markers?.length || source.plot?.readout || source.plot?.reference || source.plot?.study)
     source = { ...source, eraseProbe: true }
   const { x, y, w, h } = inkBounds(source, index !== undefined)
   const pad = radius + inkPadding(source)
@@ -146,13 +147,12 @@ export function createEraser(objects, mode, radius, nearby = objects) {
       }
       // Lock this gesture to one curve per graph. Removing the last trace
       // must never expose the axes to the remainder of the same drag.
-      const curves = o.plot.curves.slice()
+      const curves = pixel ? o.plot.curves.slice() : removeTrace(o.plot.curves, c.index)
       if (pixel) {
         if (list.length > 1) candidates.set(o.id, [c])
         curves[c.index] = erasePixels(curves[c.index], c, last, p, radius)
       } else {
         candidates.delete(o.id)
-        curves.splice(c.index, 1)
       }
       const plot = { ...o.plot, curves }
       if (!curves.length) delete plot.curves

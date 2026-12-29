@@ -24,6 +24,10 @@ export const polylineSpec = {
   type: 'fnPolyline', name: '逐点折线', category: '函数曲线', params: [], coeffs: [], strokeOnly: true,
 }
 
+export const piecewiseSpec = {
+  type: 'fnPiecewise', name: '分段函数', category: '函数曲线', params: [], coeffs: [], strokeOnly: true,
+}
+
 export const curvePresets = [
   curve('fnLinear', '直线', '一次函数 正比例 斜率 截距 匀速', 'y = ax + b',
     [coeff('a', '斜率 a', 1), coeff('b', '截距 b', 0)], [-4, 4, -3, 3], 'M2 19L22 5'),
@@ -186,10 +190,12 @@ function build(type, p, width, height, segment) {
     })
     return result()
   }
-  if (curveParamError(type, p)) return result()
-  branches(type, p, (left, right, fn, reverse, branch) => {
-    left = Math.max(left, start, xMin)
-    right = Math.min(right, end, xMax)
+  // Restrict every monotone branch to its *own* interval before sampling.
+  // Start a fresh subpath at each change of formula, including shared ends.
+  let from = start, to = end
+  function trace(left, right, fn, reverse, branch) {
+    left = Math.max(left, from, xMin)
+    right = Math.min(right, to, xMax)
     if (!(left < right)) return
     let lo = fn(left), hi = fn(right)
     if (Math.min(lo, hi) > yMax || Math.max(lo, hi) < yMin) return
@@ -248,7 +254,16 @@ function build(type, p, width, height, segment) {
       else path.lineTo(pixelX(x1), y1)
     }
     sample(left, y0, right, y1, 0)
-  })
+  }
+  if (type === 'fnPiecewise') {
+    for (const piece of p.pieces) {
+      from = piece.plot.start
+      to = piece.plot.end
+      if (from >= xMax || to <= xMin) continue
+      penX = penY = undefined
+      branches(piece.type, piece.plot, trace)
+    }
+  } else if (!curveParamError(type, p)) branches(type, p, trace)
   return result()
 }
 
@@ -281,6 +296,26 @@ export function curveVisible(type, plot) {
 // window, including parked trim tabs, must not imply a new domain endpoint.
 export function curveEndpoints(o) {
   const p = o.plot, points = []
+  if (o.type === 'fnPiecewise') {
+    const { xMin, xMax, yMin, yMax } = p
+    for (const { type, plot } of p.pieces) {
+      const part = { type, plot: { ...plot, xMin, xMax, yMin, yMax }, w: o.w, h: o.h }
+      // A radical may become defined strictly inside its assigned interval.
+      // In that case the interval's open left boundary does not exclude h.
+      if ((type === 'fnRoot' || (type === 'fnPower' && plot.n > 0 && !Number.isInteger(plot.n))) &&
+          plot.start < plot.h && plot.h <= plot.end)
+        part.plot.leftEnd = plot.h === plot.end ? plot.rightEnd : 'solid'
+      for (const point of curveEndpoints(part)) {
+        if (point.x < 0 || point.x > o.w) continue
+        // At a continuous join the included endpoint takes precedence.
+        const last = points.at(-1)
+        if (last && point.x === last.x && Math.abs(point.y - last.y) < 1e-8) {
+          if (point.style === 'solid') last.style = 'solid'
+        } else points.push(point)
+      }
+    }
+    return points
+  }
   function add(point, style) {
     if (point && !points.some(q => q.x === point.x && q.y === point.y && q.style === style))
       points.push({ ...point, style })
@@ -322,7 +357,7 @@ export function markerPoint(o, marker) {
 // Inspect the very same clipped segments we draw. A vertical lookup alone
 // cannot distinguish the two branches or handle a nearly vertical tangent.
 export function nearestMarker(o, x, y) {
-  if (o.type === 'fnPolyline') return null
+  if (o.type === 'fnPolyline' || o.type === 'fnPiecewise') return null
   const p = o.plot, sx = o.w / (p.xMax - p.xMin), sy = o.h / (p.yMax - p.yMin)
   let best, distance = Infinity
   build(o.type, p, o.w, o.h, (a, ay, b, by, fn, branch) => {

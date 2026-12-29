@@ -40,7 +40,12 @@ import { strokeOnly, hitGraphCurve } from './shapes'
 import { isAxesOnly, isCurve, isPlot, curveVisible } from './curves'
 import { changePlot, trimPlot, plotOrigin, moveOrigin, plotNumber,
   graphCurve, addGraphCurve, editGraphCurve, trimGraphCurve, graphTransform, setGraphTransform } from './plot'
-import { insertGraphCurve, mapGraphPoint } from './plot'
+import { insertGraphCurve, mapGraphPoint, unmapGraphPoint } from './plot'
+import { openPiecewise } from './piecewise'
+import { addStudyHandles, linkedTraces, studyChanges, traceAt } from './study'
+import { removeTrace, withoutPeer } from './studyData'
+import { functionDomain } from './graphMath'
+import { studyPanel } from './studyPanel'
 import { drawDraft, drawNodes, pickNode, draftBar, nodePanel } from './graphNodes'
 import { graphPanel } from './graphPanel'
 import { snapshotReference } from './graphReference'
@@ -1109,7 +1114,7 @@ function draw() {
   const curveFrame = curve && curveBox(curve, z, whiteboard)
   const adjustable = tool === 'select' || (whiteboard && continuousTool())
   const adjusting = drag?.moved && ['create','move','linePoint','resize','rotate','trim','curveMove','curveResize','origin'].includes(drag.mode)
-  if (adjusting || menu.firstElementChild?.previewing) {
+  if (adjusting || menu.firstElementChild?.previewing && !menu.firstElementChild.classList.contains('study-panel')) {
     const target = drag?.mode === 'create' ? drag.o : list.length === 1 ? curve || list[0] : null
     if (target && isCurve(target.type)) {
       const { x, y, w, h, angle } = target
@@ -1146,6 +1151,8 @@ function draw() {
   }
   if (curve?.plot?.nodes && tool === 'select' && !copySource && (!drag || drag.mode === 'graphNode'))
     drawNodes(ctx,list[0],curveIndex(list[0]),handles,curveFocus.slot,!!drag,z,graphArea)
+  if (!drag && tool === 'select' && !copySource && list.length === 1 && list[0].plot && !list[0].groups.length)
+    addStudyHandles(list[0],curveIndex(list[0]),handles,whiteboard)
   if (polyDraft || drag?.mode === 'poly') drawPolyDraft()
   quickBounds = placeQuickBar(quickBar, !drag && adjustable ? list : [], handles, nearby,
     { W, H, ox, oy, z, whiteboard, drawing: whiteboard && tool !== 'select', copying: !!copySource, curveFrame, curveIndex: list.length === 1 ? curveIndex(list[0]) : -1 })
@@ -1385,7 +1392,7 @@ function trimHandles(o, c, origin) {
   ctx.restore()
 }
 function cursor(handle, inFrame = false) {
-  if (handle === 'graphNode' || drag?.mode === 'graphNode' || handle === 'linePoint' || drag?.mode === 'linePoint' || handle === 'model' || drag?.mode === 'model') return drag ? 'grabbing' : 'grab'
+  if (handle === 'study' || drag?.mode === 'study' || handle === 'graphNode' || drag?.mode === 'graphNode' || handle === 'linePoint' || drag?.mode === 'linePoint' || handle === 'model' || drag?.mode === 'model') return drag ? 'grabbing' : 'grab'
   if (drag?.mode === 'marker') return 'grabbing'
   if (drag?.mode === 'trim' || handle === 'start' || handle === 'end') return 'ew-resize'
   if (drag?.mode === 'pan' || drag?.mode === 'origin') return 'grabbing'
@@ -2044,6 +2051,12 @@ surface.onpointerdown = (e) => {
     return geometryPreview(e,true)
   } else if (pointDraft) {
     drag = { ...state,mode:'draftPoint',tip:draftPoint(e) }
+  } else if (k === 'study' && tool === 'select') {
+    const owner = selected()[0]
+    const { index, key } = handle
+    const settings = traceAt(owner,index).plot.study
+    drag = { ...state,mode:'study',owner,index,key,settings,domain:functionDomain(owner,index),
+      originalObjects:b.objects,sourceSelection:sel }
   } else if (k === 'graphNode' && curveFocus) {
     const list = selected()
     curveFocus = { ...curveFocus,slot:handle.slot }
@@ -2219,6 +2232,7 @@ surface.onpointermove = (e) => {
     return draw()
   }
   if (drag?.mode === 'graphNode') return drag.id === e.pointerId && moveNode(e)
+  if (drag?.mode === 'study') return drag.id === e.pointerId && moveStudy(e)
   if (drag?.mode === 'laser') return laser.move(e)
   if (drag?.coverTap && drag.id === e.pointerId &&
       Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy) > (drag.kind === 'touch' ? 9 : 4)) drag.coverTap = null
@@ -2488,6 +2502,12 @@ surface.onpointerup = (e) => {
     return finishGeometry()
   }
   if (drag.mode === 'draftPoint') return addPoint(e)
+  if (drag.mode === 'study') {
+    moveStudy(e)
+    const { moved } = drag
+    drag = null
+    return moved ? commit() : draw()
+  }
   if (drag.mode === 'graphNode') {
     moveNode(e)
     const {moved} = drag
@@ -3381,9 +3401,67 @@ function moveNode(e) {
   draw()
 }
 
+function moveStudy(e) {
+  const { owner,index,key,settings,domain:[lo,hi],sx,sy,originalObjects } = drag
+  if (!drag.moved && Math.hypot(e.clientX-sx,e.clientY-sy) < (drag.kind === 'touch' ? 6 : 2)) return
+  const p = pos(e)
+  const u = unmapGraphPoint(owner,-1,p.x,p.y).x
+  // Snap close to integer abscissas. Alt or the numeric fields allow exact placement.
+  const snap = Math.abs(Math.round(u)-u)*owner.w*z/(owner.plot.xMax-owner.plot.xMin) < 5
+  const x = clamp(!e.altKey && snap ? Math.round(u) : +u.toPrecision(8),lo,hi)
+  if (drag.last === x) return
+  drag.last = x
+  drag.moved = true
+  replace(studyChanges(originalObjects,owner,index,{...settings,[key]:x}))
+  invalidateTiles()
+  draw()
+}
+
+function openStudy(o,anchor) {
+  const index = curveIndex(o)
+  if (o.groups.length || !o.plot || index < 0 && !isCurve(o.type)) return
+  let base = b.objects, owner = o
+  const contents = studyPanel(o,index,{
+    update(settings,live) {
+      const changed = studyChanges(base,owner,index,settings)
+      replace(changed)
+      if (live) {
+        invalidateTiles()
+        draw()
+      } else {
+        owner = changed[0]
+        commit()
+        base = b.objects
+      }
+      return changed[0]
+    },
+    cancel() {
+      b.objects = base
+      invalidateTiles()
+      draw()
+      return owner
+    },
+    peers:() => linkedTraces(b.objects).filter(p => p.owner.id !== o.id || p.index !== index),
+    close:hideMenu,
+  })
+  showGraphPanel(o,anchor,contents)
+}
+
+function editPieces(o,index) {
+  hideMenu()
+  closeProps()
+  openPiecewise(dialog,o,index,graphColor(o),plot => {
+    replace([{...o,plot}])
+    curveFocus = {id:o.id,index:index < 0 ? plot.curves.length-1 : index}
+    copySource = null
+    commit()
+  })
+}
+
 function openGraphControls(o,anchor) {
   const index = curveIndex(o)
   const curve = focusedCurve(o) || o
+  if (curve.plot?.pieces && !o.groups.length) return editPieces(o,index)
   if (o.groups.length || (!curve.plot?.nodes && !isCurve(curve.type))) return
   let base = o, pending = false
   // Do not build later previews on an already rescaled or trimmed preview.
@@ -3428,6 +3506,9 @@ function openGraphControls(o,anchor) {
   const contents = curve.plot.nodes
     ? nodePanel(o,index,Math.min(curveFocus.slot || 0,curve.plot.nodes.length-1),change,select,hideMenu)
     : graphPanel({curve, anchor, bottom:dockHeight(), preview:patch=>apply(patch,true), commit:change, cancel, close:hideMenu})
+  showGraphPanel(o,anchor,contents)
+}
+function showGraphPanel(o,anchor,contents) {
   popup(contents,anchor)
   // A projection screen usually has spare space on one side. Keep the
   // controls there even as a change in amplitude moves the quick bar.
@@ -3436,7 +3517,10 @@ function openGraphControls(o,anchor) {
     const right = ox + (o.x+o.w)*z, left = ox + o.x*z
     const bottom = innerHeight - dockHeight()
     menu.style.maxHeight = Math.max(100,bottom-16)+'px'
-    const w = menu.offsetWidth, h = menu.offsetHeight
+    const w = menu.offsetWidth
+    // Reserve the result rows so toggling readouts never moves a slider
+    // under the user's hand or pushes the analysis panel over the dock.
+    const h = contents.classList.contains('study-panel') ? 590 : menu.offsetHeight
     const x = W-right > left ? r.right-w-8 : r.left+8
     menu.style.left = clamp(x,8,innerWidth-w-8)+'px'
     menu.style.top = Math.max(8, (bottom-h)/2)+'px'
@@ -3445,7 +3529,9 @@ function openGraphControls(o,anchor) {
 
 function graphAction(o, action, value, anchor) {
   if (action === 'adjust') return openGraphControls(o,anchor)
+  if (action === 'study') return openStudy(o,anchor)
   if (!isAxesOnly(o?.type) || o.groups.length) return
+  if (action === 'piece') return editPieces(o,-1)
   if (action === 'points') return startPoints(o)
   if (action === 'add') return popup(graphPicker(), anchor)
   let index = curveIndex(o)
@@ -3464,7 +3550,7 @@ function graphAction(o, action, value, anchor) {
     return commit()
   } else if (action === 'remove') {
     if (index < 0) return
-    const curves = o.plot.curves.filter((_, i) => i !== index)
+    const curves = removeTrace(o.plot.curves,index)
     o.plot = { ...o.plot, curves }
     if (!curves.length) delete o.plot.curves
     index = -1
@@ -4524,9 +4610,12 @@ function act(action, el) {
           break
         }
       }
+      if (entry && !isCurve(entry.entry.type)) return toast('请选中直角坐标系后粘贴这条曲线')
       const src = cmd === 'paste' ? clipboard : list
       if (!src.length) return
       const copy = cloneList(src, 20)
+      if (entry && copy[0].plot.study?.other != null)
+        copy[0].plot = { ...copy[0].plot, study: withoutPeer(copy[0].plot.study) }
       if (entry && copy.some((o) => o.w < 0.01 || o.h < 0.01 || o.w > 1e7 || o.h > 1e7))
         return toast('曲线尺寸超出范围，请选中坐标系后粘贴')
       const r = box(copy), area = workArea()

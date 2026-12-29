@@ -1,0 +1,64 @@
+dialog.piece-modal {
+  width: min(1060px, 100vw - 28px);
+  height: min(660px, 100dvh - 28px);
+  max-width: none; max-height: none; overflow: hidden; padding: 0;
+}
+.piece-panel {
+  display: grid; height: 100%;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) clamp(412px, 48%, 512px);
+}
+.piece-panel button { height: 46px; min-width: 44px; border-radius: 8px; touch-action: manipulation }
+.piece-heading, .piece-actions {
+  grid-column: 1 / -1; display: flex; align-items: center; padding: 10px 18px; gap: 10px;
+}
+.piece-heading { border-bottom: 1px solid var(--border) }
+.piece-heading h2 { margin: 0 }
+.piece-heading > svg, .piece-title b { color: var(--blue) }
+.piece-heading > span { color: var(--sub) }
+.piece-heading button { margin-left: auto; color: var(--blue); background: var(--light); padding: 0 16px }
+.piece-preview { background: var(--soft); overflow: hidden }
+.piece-preview canvas { display: block; width: 100%; height: 100% }
+.piece-list { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 18px }
+.piece-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 15px 0 19px }
+.piece-row + .piece-row { border-top: 1px solid var(--border) }
+.piece-title { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px }
+.piece-title b { min-width: 18px; font-size: 16px; text-align: center }
+.piece-title select { width: 128px; height: 46px; margin: 0; border-color: var(--border); font-size: 16px }
+.piece-title span { font: italic 18px Cambria, 'Segoe UI', serif; overflow-wrap: anywhere }
+.piece-title button { color: var(--sub); margin-left: auto }
+.piece-panel button:disabled { opacity: .4 }
+.piece-panel [data-piece=delete]:enabled:hover { background: #d9344714; color: #de4056 }
+.piece-field > span { color: var(--sub); display: block; margin: 0 0 5px 2px }
+.piece-field > div {
+  display: flex; align-items: center; overflow: hidden;
+  background: var(--soft); border: 1px solid var(--border); border-radius: 8px;
+}
+.piece-field > div:focus-within { border-color: var(--blue) }
+.piece-field input { width: 100%; height: 46px; padding: 0 3px; font-size: 17px; text-align: center }
+.piece-field input::-webkit-inner-spin-button { appearance: none }
+.piece-field button { color: var(--blue); padding: 0; width: 46px }
+.piece-field button:enabled:hover { background: var(--light) }
+.piece-field [data-piece-end] { border-left: 1px solid var(--border); border-radius: 0 8px 8px 0 }
+.piece-field circle { fill: none; stroke: currentColor; stroke-width: 2 }
+.piece-field [aria-pressed=true] circle { fill: currentColor }
+.piece-actions { border-top: 1px solid var(--border) }
+.piece-actions button { min-width: 94px }
+.piece-actions button.primary { height: 46px }
+.piece-actions span { margin-right: auto; color: var(--sub); font-size: 14px }
+.piece-actions .invalid { color: #c22a40 }
+.whiteboard .piece-actions .invalid { color: #ffafb6 }
+@media (max-height: 640px) {
+  .piece-heading, .piece-actions { padding: 5px 14px }
+  .piece-row { gap: 6px 10px; padding: 10px 0 15px }
+}
+@media (max-width: 730px) {
+  .piece-panel { grid-template: auto min(30vh, 200px) minmax(0, 1fr) auto / minmax(0, 1fr) }
+  .piece-list { padding: 0 10px }
+  .piece-heading, .piece-actions { padding: 5px 10px }
+  .piece-title { gap: 6px }
+  .piece-title select { width: 105px; font-size: 14px }
+  .piece-title span { font-size: 15px }
+  .piece-actions button { min-width: 62px }
+  .piece-row { column-gap: 7px }
+  .piece-field input { font-size: 15px }
+}

@@ -17,7 +17,7 @@ export function capsule(ax, ay, bx, by, radius) {
 export function inkPadding(o, pad = o.sw + (o.arrowSize ?? 16)) {
   if (!o.plot) return pad
   function include({ plot, sw }) {
-    const points = plot.markers?.length || plot.features || plot.nodes || plot.leftEnd || plot.rightEnd || plot.readout
+    const points = plot.markers?.length || plot.features || plot.nodes || plot.pieces || plot.leftEnd || plot.rightEnd || plot.readout
     pad = Math.max(pad, sw / 2 + (points ? 6 : 0))
     if (plot.reference) pad = Math.max(pad, plot.reference.entry.sw / 2 + 1)
     if (plot.readout && (o.w < 96 || o.h < 38)) pad = Math.max(pad, 48)

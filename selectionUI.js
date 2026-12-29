@@ -87,8 +87,10 @@ function populateBar(bar, list, curveIndex, whiteboard) {
       (photo ? btn('imageEdit', 'Crop', '裁剪与调色') : '') +
       graphButtons +
       (graph && !curve ? btn('graph:points', 'ChartLine', '逐点折线', 'graph-start', '折线') : '') +
-      (adjustableGraph ? btn('graph:adjust', 'SlidersHorizontal', curve?.plot.nodes ? '编辑节点与端点' : '函数调参、对比与读数',
-        'graph-adjust', curve?.plot.nodes ? '节点' : '调参') : '') +
+      (adjustableGraph ? btn('graph:adjust', 'SlidersHorizontal', curve?.plot.pieces ? '编辑分段函数' :
+        curve?.plot.nodes ? '编辑节点与端点' : '函数调参、对比与读数',
+        'graph-adjust', curve?.plot.pieces ? '分段' : curve?.plot.nodes ? '节点' : '调参') +
+        btn('graph:study', 'ChartSpline', '图像定量分析', 'graph-adjust', '分析') : '') +
       (cover ? btn('toggle:revealed', cover === 'open' ? 'EyeOff' : 'Eye',
         cover === 'open' ? '重新遮住' : '揭示内容') : '') +
       (style ? btn('lineStyle', 'Settings2', '线条与箭头样式') : '') +
@@ -107,6 +109,8 @@ function populateBar(bar, list, curveIndex, whiteboard) {
     bar.innerHTML = force ? '<span class="force-grip" title="拖动快捷栏"></span><div>' + forceButtons() + '</div><div>' + actions + '</div>' : actions
   }
   // Preserve the active menu's anchor and keyboard focus during redraws.
+  if (adjustableGraph) bar.querySelector('[data-act="graph:study"]').setAttribute('aria-pressed',
+    !!(curve || list[0]).plot.study)
   if (diagram) bar.querySelector('[data-act=diagram]').setAttribute('aria-pressed',
     list.some(o=>!!(o.analysis || o.construction || o.vector)))
   if (circle) bar.querySelector('[data-act="toggle:showCenter"]').setAttribute('aria-pressed', !!list[0].showCenter)
@@ -259,7 +263,7 @@ export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, wh
   // Accumulate visible ink extents without allocating arrays for each edge.
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
   for (const o of list) {
-    const r = curveFrame ? inkBounds(curveFrame) : inkBounds(o)
+    const r = curveFrame && !o.plot.curves[curveIndex].plot.study ? inkBounds(curveFrame) : inkBounds(o)
     left = Math.min(left, ox + z * r.x)
     top = Math.min(top, oy + z * r.y)
     right = Math.max(right, ox + z * (r.x + r.w))

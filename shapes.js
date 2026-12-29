@@ -1,7 +1,8 @@
 import { drawTrace, tracePath, hitTrace, drawCenterMarker, hitCenter } from './lineGeometry.js'
 import { categories, presets, presetIcon, presetPaths } from './shapePresets.js'
 import { drawCurveGuides } from './curveGuides.js'
-import { axesPreset, curvePresets, polylineSpec, curvePath, curveEndpoints, isAxesOnly, isCurve, isPlot } from './curves.js'
+import { axesPreset, curvePresets, polylineSpec, piecewiseSpec, curvePath, curveEndpoints, isAxesOnly, isCurve, isPlot } from './curves.js'
+import { drawStudies, drawStudyAreas } from './studyPaint.js'
 import { drawAxes, hitAxes } from './curveAxes.js'
 import { drawMarkers } from './curveMarkers.js'
 import { drawReferences } from './graphReference.js'
@@ -94,6 +95,7 @@ export const catalog = new Map(shapes.map((s) => [s.type, s]))
 // Multi-segment paths are created with the line tool, outside the preset gallery.
 catalog.set('polyPath', { type: 'polyPath', name: '折线', category: '折线', strokeOnly: true, params: [] })
 catalog.set(polylineSpec.type, polylineSpec)
+catalog.set(piecewiseSpec.type, piecewiseSpec)
 export const lineType = (type) => catalog.get(type)?.category === '线条与连接符'
 export const strokeOnly = (type) => type === 'pen' || lineType(type) || isPlot(type) || !!catalog.get(type)?.strokeOnly
 const tau = Math.PI * 2
@@ -168,7 +170,7 @@ function geometry(o) {
     for (const [x, y] of o.vertices) path.lineTo(x * o.w, y * o.h)
     return { path }
   }
-  if (o.type === 'fnPolyline' || isCurve(o.type)) return { path: curvePath(o) }
+  if (o.type === 'fnPolyline' || o.type === 'fnPiecewise' || isCurve(o.type)) return { path: curvePath(o) }
   const w = Math.max(0, o.w),
     h = Math.max(0, o.h)
   const cx = w / 2,
@@ -377,7 +379,7 @@ export function shapePath(o, includeDetails = true) {
 
 const endpointRadius = (curve) => 4.5 + curve.sw / 2
 function hitEndpoint(curve, x, y) {
-  if (!curve.plot.leftEnd && !curve.plot.rightEnd) return false
+  if (!curve.plot.pieces && !curve.plot.leftEnd && !curve.plot.rightEnd) return false
   return curveEndpoints(curve).some(p => Math.hypot(x - p.x, y - p.y) <= endpointRadius(curve))
 }
 
@@ -478,7 +480,10 @@ function strokeWithEndpoints(ctx, o, path) {
 }
 
 export function drawShape(ctx, o, offset) {
-  if (!offset && !o.eraseProbe && o.plot) drawReferences(ctx, o)
+  if (!offset && !o.eraseProbe && o.plot) {
+    drawStudyAreas(ctx, o)
+    drawReferences(ctx, o)
+  }
   if (o.trace) {
     ctx.save()
     applyCuts(ctx, o)
@@ -503,6 +508,7 @@ export function drawShape(ctx, o, offset) {
     ctx.restore()
     o.plot.curves?.forEach((_, i) => drawShape(ctx, graphCurve(o, i), graphLocalFrame(o, i)))
     drawMarkers(ctx, o)
+    if (!o.eraseProbe) drawStudies(ctx, o)
     return
   }
   const { path, head, lines } = geometry(o)
@@ -526,7 +532,7 @@ export function drawShape(ctx, o, offset) {
     if (o.vector || o.analysis) drawVector(ctx, o)
     if (o.force != null) drawForce(ctx, o)
     ctx.setLineDash(dashPattern(o))
-    if (o.plot?.leftEnd || o.plot?.rightEnd) strokeWithEndpoints(ctx, o, path)
+    if (o.plot?.pieces || o.plot?.leftEnd || o.plot?.rightEnd) strokeWithEndpoints(ctx, o, path)
     else ctx.stroke(path)
     if (lines) ctx.stroke(lines)
     if (head) {
@@ -537,6 +543,7 @@ export function drawShape(ctx, o, offset) {
   if (o.showCenter) drawCenterMarker(ctx, o)
   ctx.restore()
   if (!offset && !o.eraseProbe && (o.plot?.markers?.length || o.plot?.readout)) drawMarkers(ctx, o)
+  if (!offset && !o.eraseProbe && o.plot?.study) drawStudies(ctx, o)
 }
 
 // Hand-fitted 24 × 24 outlines remain legible in the shape picker at 16 px.

@@ -293,7 +293,7 @@ export function inkBounds(o, tightCurve = false) {
   }
   // Only a per-trace eraser probe needs the smaller frame. Standalone
   // plots keep their complete window for selection and whole-page exports.
-  if (tightCurve && (isCurve(o.type) || o.type === 'fnPolyline') && !o.plot.axes) {
+  if (tightCurve && (isCurve(o.type) || o.type === 'fnPolyline' || o.type === 'fnPiecewise') && !o.plot.axes && !o.plot.study) {
     const rect = curveBounds(o)
     if (rect) return bounds(graphWorldFrame(o, rect))
   }
