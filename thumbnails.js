@@ -9,7 +9,9 @@ const pending = new Set()
 let running = false
 
 async function drawImage(ctx, o, source, scale, signal) {
-  if (images.has(o.src)) return paint(ctx, o)
+  // Use a temporary effect buffer so opening the list never evicts a board
+  // image or caches a variant for an already closed thumbnail bitmap.
+  if (images.has(o.src)) return paint(ctx, o, images.get(o.src), 'thumbnail')
   if (!source?.startsWith('data:image/')) return
   // Only local, embedded rasters reach this path. The temporary bitmap is
   // owned by this draw, independent of the main canvas's decoded images.
@@ -17,12 +19,12 @@ async function drawImage(ctx, o, source, scale, signal) {
   const blob = await response.blob()
   if (signal.aborted) return
   const image = await createImageBitmap(blob, {
-    resizeWidth: Math.max(1, Math.min(width * 2, Math.ceil(o.w * scale))),
-    resizeHeight: Math.max(1, Math.min(height * 2, Math.ceil(o.h * scale))),
+    resizeWidth: Math.max(1, Math.min(width * 4, Math.ceil(o.w * scale / (o.crop?.w || 1)))),
+    resizeHeight: Math.max(1, Math.min(height * 4, Math.ceil(o.h * scale / (o.crop?.h || 1)))),
     resizeQuality: 'medium',
   })
   try {
-    if (!signal.aborted) paint(ctx, o, image)
+    if (!signal.aborted) paint(ctx, o, image, 'thumbnail')
   } finally {
     image.close()
   }
@@ -89,34 +91,42 @@ async function flush() {
   }
 }
 
+// Use the same bounded decode queue for the single lesson preview. Discard
+// the canvas and any pending decode as soon as the dialog changes.
+export function queueThumbnail(canvas, page, area, assets) {
+  const scale = Math.min(width / area.w, height / area.h)
+  canvas.width = Math.max(1, Math.round(area.w * scale))
+  canvas.height = Math.max(1, Math.round(area.h * scale))
+  const job = { canvas, page, area, scale, assets, controller: new AbortController() }
+  pending.add(job)
+  if (!running) {
+    running = true
+    requestAnimationFrame(flush)
+  }
+  return () => {
+    pending.delete(job)
+    job.controller.abort()
+    canvas.width = canvas.height = 0
+  }
+}
+
 export function pageThumbnails(list, doc, previewArea) {
   const pages = new WeakMap(), visible = new Map()
   let closed = false
   function show(row) {
     if (visible.has(row)) return
     const page = pages.get(row), area = previewArea(page)
-    const scale = Math.min(width / area.w, height / area.h)
     const canvas = document.createElement('canvas')
     canvas.className = 'wb-thumbnail'
-    canvas.width = Math.max(1, Math.round(area.w * scale))
-    canvas.height = Math.max(1, Math.round(area.h * scale))
     row.querySelector('.wb-preview').append(canvas)
-    const job = { canvas, page, area, scale, assets: doc.assets, controller: new AbortController() }
-    visible.set(row, job)
-    pending.add(job)
-    if (!running) {
-      running = true
-      requestAnimationFrame(flush)
-    }
+    visible.set(row, { canvas, page, dispose: queueThumbnail(canvas, page, area, doc.assets) })
   }
   function release(row) {
     const job = visible.get(row)
     if (!job) return
     visible.delete(row)
-    pending.delete(job)
-    job.controller.abort()
+    job.dispose()
     job.canvas.remove()
-    job.canvas.width = job.canvas.height = 0
   }
   // Observe the transformed rows themselves so dragging and edge scrolling
   // work even while the list's DOM order differs from its visible order.

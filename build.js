@@ -22,7 +22,7 @@ fs.mkdirSync('dist', { recursive: true })
 fs.writeFileSync(
   'dist/index.html',
   '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>轻绘</title><style>' +
-    read('style.css') + read('whiteboard.css') + read('quickStyles.css') + read('physics.css') + read('lineMenu.css') + read('lineMath.css') + read('graphPanel.css') + read('graphNodes.css') + read('geometryTools.css') +
+    read('style.css') + read('whiteboard.css') + read('quickStyles.css') + read('physics.css') + read('lineMenu.css') + read('lineMath.css') + read('graphPanel.css') + read('graphNodes.css') + read('geometryTools.css') + read('imagePanel.css') +
     '</style><body><!--' +
     read(path.join(lucide, 'LICENSE')) +
     '--><script>' +

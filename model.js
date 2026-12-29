@@ -1,4 +1,5 @@
 import { hitCover, paintCover } from './cover.js'
+import { paintImage } from './imageEdits.js'
 import { traceBounds } from './lineGeometry.js'
 import poster from './poster.webp'
 import { catalog, drawShape, hitShape, lineType } from './shapes.js'
@@ -161,7 +162,7 @@ function penPath(o) {
   o.points.forEach(([x, y]) => p.lineTo(x * o.w, y * o.h))
   return p
 }
-export function paint(ctx, o, bitmap) {
+export function paint(ctx, o, bitmap, target) {
   const { w, h } = o
   ctx.save()
   ctx.globalAlpha = o.opacity / 100
@@ -203,7 +204,7 @@ export function paint(ctx, o, bitmap) {
     })
   } else if (o.type === 'image') {
     const img = bitmap || images.get(o.src)
-    if (img) ctx.drawImage(img, 0, 0, w, h)
+    if (img) paintImage(ctx, o, img, target)
     if (o.sw && o.stroke !== 'none') {
       ctx.strokeStyle = o.stroke
       ctx.lineWidth = o.sw
@@ -233,7 +234,7 @@ export async function renderExport(ctx, page, assets) {
     if (o.type !== 'image') paint(ctx, o)
     else {
       const source = sources.get(o.src)
-      paint(ctx, o, typeof source === 'string' ? await readBitmap(source) : source)
+      paint(ctx, o, typeof source === 'string' ? await readBitmap(source) : source, 'export')
     }
   }
 }

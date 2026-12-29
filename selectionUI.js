@@ -64,6 +64,7 @@ function populateBar(bar, list, curveIndex, whiteboard) {
     (list[0].physics ? 'interactive' : meta(list[0].type)?.category === '物理' && meta(list[0].type).params.length ? 'static' : '')
   const text = keys.includes('format'), line = list.some((o) => strokeOnly(o.type))
   const single = list.length === 1 && !list[0].groups.length && !force
+  const photo = single && list[0].type === 'image'
   const style = single && (['line', 'arrow', 'polyPath'].includes(list[0].type) || !!list[0].quickCurve)
   const math = single && !!list[0].quickCurve
   const direct = o => !o.groups.length && !o.trace &&
@@ -74,7 +75,7 @@ function populateBar(bar, list, curveIndex, whiteboard) {
   const adjustableGraph = single && (curve || isCurve(list[0].type))
   const circle = single && hasCircleCenter(list[0])
   const cover = list.every(o => o.cover) ? (list.every(o => o.revealed) ? 'open' : 'closed') : ''
-  const layout = [whiteboard, diagram, cover, style, math, !!adjustableGraph, circle, model, extra, line, ...keys, force, graph, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
+  const layout = [whiteboard, photo, diagram, cover, style, math, !!adjustableGraph, circle, model, extra, line, ...keys, force, graph, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
   if (bar.dataset.layout !== layout) {
     bar.dataset.layout = layout
     const graphButtons = graph ? btn('graph:add', 'ChartSpline', '添加曲线', 'graph-add', icon('Plus', 12)) +
@@ -82,6 +83,8 @@ function populateBar(bar, list, curveIndex, whiteboard) {
         curve ? String(curveIndex + 1) : '', 16) : '') : ''
     bar.classList.toggle('force-bar', force)
     const actions = btn('copy', 'Copy', curve ? '复制这条曲线' : graph ? '复制整个坐标系' : '复制') +
+      btn('copyImage', 'FileImage', '复制为图片') +
+      (photo ? btn('imageEdit', 'Crop', '裁剪与调色') : '') +
       graphButtons +
       (graph && !curve ? btn('graph:points', 'ChartLine', '逐点折线', 'graph-start', '折线') : '') +
       (adjustableGraph ? btn('graph:adjust', 'SlidersHorizontal', curve?.plot.nodes ? '编辑节点与端点' : '函数调参、对比与读数',

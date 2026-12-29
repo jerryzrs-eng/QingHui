@@ -145,7 +145,7 @@ export function fitDock(dock) {
   document.body.style.setProperty('--dock-base', Math.ceil(dock.getBoundingClientRect().height) + 16 + 'px')
 }
 
-export function boardMenu(d, zoom) {
+export function boardMenu(d, zoom, lesson) {
   return '<div class="wb-file"><div class="wb-title"><strong>' + esc(d.name) + '</strong>' +
     btn('renameDoc', 'FilePenLine', '重命名工程') + '</div>' +
     '<div class="save-labels"><span></span><span></span></div>' +
@@ -154,7 +154,10 @@ export function boardMenu(d, zoom) {
       ['save', 'Save', '保存工程'], ['export', 'Download', '导出'],
       ['boardSetup', 'Settings2', '画布设置'], ['sample', 'LayoutTemplate', '示例'],
       ['help', 'CircleHelp', '帮助'], ['whiteboard', 'PanelsTopLeft', '编辑布局', '返回编辑布局  F11'],
-    ]) + '<hr><div class="wb-row wb-manage">' +
+    ]) + '<hr>' +
+    btn('lesson', 'BookMarked', '课前状态', 'wb-wide lesson-entry',
+      '课前状态<span class="grow"></span><span>' + (lesson ? '恢复或更新' : '设定本页') + '</span>' + icon('ChevronRight', 16)) +
+    '<div class="wb-row wb-manage">' +
     btn('previousDraft', 'Undo2', '上一份草稿', '', '上一份草稿') +
     btn('manageLocks', 'LockKeyhole', '管理锁定内容', '', '管理锁定内容') +
     '</div><hr><div class="wb-row">' +

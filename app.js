@@ -49,9 +49,13 @@ import { joinCurve, joinTarget, drawJoinTarget } from './graphJoin'
 import { editMarker, markerAt, pickMarker } from './markerEdit'
 import { hitOrigin } from './curveAxes'
 import { exportImage, validateSize } from './export'
+import { copySelectionImage } from './selectionImage'
+import { openImagePanel } from './imagePanel'
 import { validate } from './validate'
 import { openDrafts, readDraft, writeDraft, forgetPrevious } from './drafts'
 import { cleanupPlan, lockPicker } from './boardProtection'
+import { pageContent, classroomName, collectImages } from './lesson'
+import { queueThumbnail } from './thumbnails'
 import { createEraser } from './eraser'
 import { beginInk } from './ink'
 import { createBrushes, penRail } from './brushes'
@@ -225,7 +229,7 @@ function dockHeight() {
 // keeps its original editor camera while the board initially fits the sheet.
 function view() {
   if (!whiteboard || b.infinite) return b
-  if (!boardViews.has(b.id)) boardViews.set(b.id, { zoom: 0, ox: 0, oy: 0 })
+  if (!boardViews.has(b.id)) boardViews.set(b.id, { zoom: 0, ox: 0, oy: 0, ...b.boardView })
   return boardViews.get(b.id)
 }
 // Merely viewing an empty page must not resize it or mark the project dirty.
@@ -327,7 +331,7 @@ const cacheAssets = () => {
   // Only retain bitmaps reachable from the document, object clipboard or undo history.
   const keep = new Set(clipboard.map((o) => o.src))
   // A short-lived recovery may outlast the bounded undo stack.
-  if (removedPage) for (const o of removedPage.board.objects) if (o.src) keep.add(o.src)
+  if (removedPage) collectImages(removedPage.board, (src) => keep.add(src))
   for (const item of [...past, current, ...future]) {
     if (item.assets) for (const src of item.assets) keep.add(src)
   }
@@ -382,8 +386,7 @@ function setDirty(v) {
 }
 function project() {
   const assets = {}
-  for (const board of d.boards)
-    for (const o of board.objects) if (o.type === 'image') assets[o.src] = d.assets[o.src]
+  for (const board of d.boards) collectImages(board, (src) => { assets[src] = d.assets[src] })
   return { ...d, assets }
 }
 function localProject() {
@@ -436,7 +439,18 @@ function history(state, stayOnPage = false) {
     if (stayOnPage) old.active = b.id
     if (removedPage && old.boards.some((v) => v.id === removedPage.board.id)) dismissRecovery()
     const cameras = new Map(d.boards.filter((v) => v.infinite).map(({ id, zoom, ox, oy }) => [id, { zoom, ox, oy }]))
-    for (const board of old.boards) if (board.infinite) Object.assign(board, cameras.get(board.id))
+    // Ordinary undo stays at the current camera. Restoring a lesson explicitly
+    // moves it, so that one history entry must also undo the camera change.
+    const jump = step.lessonJump
+    if (jump) {
+      const page = d.boards.find((p) => p.id === jump.id)
+      current.lessonJump = { id: jump.id, view: boardViews.get(jump.id) ?? page.boardView }
+      if (jump.view) boardViews.set(jump.id, jump.view)
+      else boardViews.delete(jump.id)
+      delete step.lessonJump
+    }
+    for (const board of old.boards)
+      if (board.infinite && board.id !== jump?.id) Object.assign(board, cameras.get(board.id))
     other.push(current)
     d = old
     current = step
@@ -452,7 +466,7 @@ function history(state, stayOnPage = false) {
   persist()
   refresh()
 }
-function commit({ orderOnly = false, stroke, incremental = false } = {}) {
+function commit({ orderOnly = false, stroke, incremental = false, lessonJump } = {}) {
   invalidateTiles()
   // The first mark on an adapted finite page also changes the page itself.
   if (stroke && stroke.type === 'pen' && b.id !== previewId && b.objects.at(-1) === stroke &&
@@ -473,7 +487,8 @@ function commit({ orderOnly = false, stroke, incremental = false } = {}) {
   if (b.objects.length) applyPageSize()
   syncConnections(b)
   const next = checkpoint(d)
-  if (!sameCheckpoint(next, current)) {
+  if (lessonJump || !sameCheckpoint(next, current)) {
+    if (lessonJump) current.lessonJump = lessonJump
     past.push(current)
     future = []
     trimHistory(past)
@@ -593,7 +608,7 @@ async function switchProject(doc, source, savedView) {
     return toast('图片解码失败，保留当前工程')
   }
   const changed = source === 'recover'
-  const previous = d.boards.some((page) => page.objects.length) || d.boards.length > 1 || dirty
+  const previous = d.boards.some((page) => page.objects.length || page.lesson) || d.boards.length > 1 || dirty
     ? localProject() : null
   switching = true
   clearTimeout(saveTimer)
@@ -649,7 +664,7 @@ async function init() {
       draftSaved()
       // Previous releases and drafts last edited in the desktop layout store
       // their camera directly on the page. Keep zoomed-in work in view.
-      return draft.boardView ?? (b.zoom && b.objects.length ? b : null)
+      return draft.boardView ?? b.boardView ?? (b.zoom && b.objects.length ? b : null)
     }
   } catch {
     protectDraft = true
@@ -2551,6 +2566,7 @@ surface.ondblclick = (e) => {
   if (pointDraft || geometryPick || tool !== 'select') return
   const o = at(pos(e))
   if (o?.type === 'text' && !edit) editor(o)
+  if (o?.type === 'image' && !edit && selected()[0] === o) act('imageEdit')
 }
 surface.onwheel = (e) => {
   e.preventDefault()
@@ -2728,6 +2744,8 @@ function help() {
         ] : []),
         [whiteboard ? '适应窗口 / 属性' : '适应窗口 / 收起侧栏', 'Ctrl + 0 / Tab'],
         ['编辑文字 / 完成', '双击 / Ctrl + Enter'],
+        ['裁剪与调色', '用选择工具双击图片'],
+        ['课前状态', whiteboard ? '左下角菜单' : '文件菜单'],
         ['组合 / 取消组合', 'Ctrl + G / Ctrl + Shift + G'],
         ...(whiteboard ? [] : [['上移 / 下移一层', 'Ctrl + ] / ['], ['置顶 / 置底', 'Ctrl + Shift + ] / [']]),
         ['复制一份 / 全选', 'Ctrl + D / Ctrl + A'],
@@ -2825,6 +2843,8 @@ async function importFiles(files, p, replaceId) {
       if (old) {
         old.src = src
         old.name = file.name
+        // A different source starts with its full frame in the existing box.
+        for (const key of ['crop', 'effects', 'flipX', 'flipY']) delete old[key]
         commit()
         return
       }
@@ -3458,6 +3478,7 @@ const fileItems = [
   ['renameDoc', 'FilePenLine', '重命名工程'],
   null,
   ['add', 'Plus', '新建画布', 'Ctrl+T'],
+  ['lesson', 'BookMarked', '课前状态'],
   ['sample', 'LayoutTemplate', '插入示例画布'],
   ['export', 'Download', '导出当前画布', 'Ctrl+E'],
   null,
@@ -3515,6 +3536,7 @@ function contextMenu(e) {
     const actions = [
       ['cut', 'Scissors', '剪切曲线', 'Ctrl+X'],
       ['copy', 'Copy', '复制曲线', 'Ctrl+C'],
+      ['copyImage', 'FileImage', '复制为图片'],
       ['duplicate', 'CopyPlus', '创建曲线副本', 'Ctrl+D'],
       ['graph:reset', 'RefreshCw', '还原位置和缩放'],
       null,
@@ -3528,6 +3550,8 @@ function contextMenu(e) {
     ? [
         ['cut', 'Scissors', '剪切', 'Ctrl+X'],
         ['copy', 'Copy', '复制', 'Ctrl+C'],
+        ['copyImage', 'FileImage', '复制为图片'],
+        ...(list.length === 1 && list[0].type === 'image' ? [['imageEdit', 'Crop', '裁剪与调色']] : []),
         ['duplicate', 'CopyPlus', '创建副本', 'Ctrl+D'],
         null,
         ...(n > 1
@@ -3605,6 +3629,91 @@ function manageLocks() {
     toast('已解锁，可重新选择')
   })
   if (!opened) toast('本页没有锁定内容')
+}
+function restoreLesson(name) {
+  const original = structuredClone(b.lesson)
+  const lessonJump = { id: b.id, view: boardViews.get(b.id) ?? b.boardView }
+  if (name) {
+    const copy = { ...pageContent(sheet(), view()), id: uid(), name, objects: cloneList(b.objects) }
+    if (b.infinite !== undefined) copy.infinite = b.infinite
+    d.boards.splice(d.boards.indexOf(b) + 1, 0, copy)
+  }
+  // Retain the current page's name, identity, order and immutable lesson.
+  Object.assign(b, original)
+  previewId = null
+  boardViews.delete(b.id)
+  customized.add(b.id)
+  curveFocus = hover = copySource = vertex = activeSlot = null
+  sel = []
+  closeProps()
+  laser.clear()
+  if (whiteboard) {
+    previousMode = { tool: 'pen' }
+    brushes.reset()
+    tool = 'pen'
+  } else tool = 'select'
+  commit({ lessonJump })
+  toast(name ? '已恢复课前状态，课堂副本在下一页' : '已恢复课前状态，可撤销')
+}
+function lessonDialog(action) {
+  const ready = !!b.lesson
+  const page = b
+  if (action === 'remove') {
+    modal('移除课前状态？', '<p>本页内容和已有课堂副本都会保留。</p>', '移除', () => {
+      delete page.lesson
+      commit()
+      toast('已移除课前状态，可撤销')
+    })
+    dialog.querySelector('.primary').classList.add('destructive')
+    dialog.querySelector('[data-act=cancel]').focus()
+    return
+  }
+  const setting = !ready || action === 'update'
+  const state = setting ? pageContent(sheet(), view()) : b.lesson
+  const summary = '<div class="lesson-summary"><canvas aria-label="课前预览"></canvas><div><strong>' +
+    esc(b.name) + '</strong><span>' + state.objects.length + ' 个对象 · ' +
+    (state.objects.filter(o => o.locked).length + ' 个已锁定') + '</span></div></div>'
+  if (setting) {
+    modal(ready ? '更新课前状态？' : '设定课前状态', summary + '<p class="lesson-note">' +
+      (ready ? '用本页当前内容和视野替换原课前状态。已有课堂副本不变。' :
+        '记住本页内容、锁定状态和视野。下个班上课前，可在这里恢复并保留本班板书。') +
+      '</p>', ready ? '更新' : '设定', () => {
+        page.lesson = structuredClone(state)
+        commit()
+        toast(ready ? '已更新本页课前状态' : '已设定本页课前状态')
+      })
+  } else {
+    const name = classroomName(d.boards, b.name)
+    const note = '恢复本页内容和视野，当前板书留在下一页。'
+    modal('恢复课前状态', summary +
+      '<p class="lesson-note" id="lessonNote">' + note + '</p>' +
+      '<label class="lesson-option"><input type="checkbox" id="keepLesson" checked>保留课堂副本</label>' +
+      '<input type="text" id="lessonName" aria-label="课堂副本名称" maxlength="80" value="' + esc(name) + '">' +
+      '<div class="lesson-tools">' +
+      btn('lesson:update', 'RefreshCw', '更新课前状态', '', '更新课前状态', 16) +
+      btn('lesson:remove', 'Trash2', '移除课前状态', '', '移除课前状态', 16) + '</div>', '恢复', () => {
+        if (page !== b) return
+        if ($('#keepLesson').checked && d.boards.length >= 4096) {
+          $('#lessonNote').textContent = '已达画布数量上限，请先腾出一页或取消保留副本。'
+          return false
+        }
+        restoreLesson($('#keepLesson').checked ? $('#lessonName').value.trim() || name : '')
+      })
+    $('#keepLesson').onchange = (e) => {
+      const keep = e.target.checked
+      $('#lessonName').disabled = !keep
+      $('#lessonNote').textContent = keep ? note : '当前板书将被课前内容替换，不保留副本。'
+      dialog.querySelector('.primary').classList.toggle('destructive', !keep)
+    }
+  }
+  const area = previewArea({ ...state, infinite: b.infinite, id: b.id })
+  const canvas = dialog.querySelector('canvas')
+  const release = queueThumbnail(canvas, state, area, d.assets)
+  dialog.addEventListener('close', function cleanup() {
+    if (canvas.isConnected && dialog.open) return
+    dialog.removeEventListener('close', cleanup)
+    release()
+  })
 }
 function clearPage(mode) {
   const page = b
@@ -3726,12 +3835,16 @@ function act(action, el) {
       web?.postMessage(cmd)
       return
     case 'boardMenu':
-      popup(boardMenu(d, z), el)
+      popup(boardMenu(d, z, b.lesson), el)
       updateSaveLabels()
       positionBoardMenu()
       return
     case 'previousDraft':
       previousDialog()
+      return
+    case 'lesson':
+      if (arg) dialog.close()
+      lessonDialog(arg)
       return
     case 'manageLocks':
       manageLocks()
@@ -4069,6 +4182,37 @@ function act(action, el) {
       tool = 'select'
       refresh()
       return
+    case 'imageEdit': {
+      if (list.length !== 1 || a.type !== 'image') return
+      const src = a.src
+      const open = (bitmap) => {
+        if (dialog.open || exitPrompt || drag || selected()[0] !== a || a.src !== src) return
+        openImagePanel(dialog, a, bitmap, b.bg, (next) => {
+          if (selected()[0] !== a) return
+          replace([next])
+          commit()
+        })
+      }
+      // The editor layer list can select a picture outside the tile cache.
+      if (images.has(src)) open(images.get(src))
+      else readBitmap(d.assets[src]).then(open).catch(() => toast('图片无法读取'))
+      return
+    }
+    case 'copyImage': {
+      if (!list.length) return
+      const prior = clipboard
+      const curve = list.length === 1 && focusedCurve(a)
+      copySource = null
+      draw()
+      copySelectionImage(curve ? [curve] : list, d.assets).then(({ file, system }) => {
+        if (prior !== clipboard) return
+        clipboard = [file]
+        curveClipboard = null
+        if (whiteboard) sidebar()
+        toast(system ? '已复制为图片' : '系统剪贴板不可用，可在轻绘中点「粘贴」')
+      }).catch(error => toast(error.message))
+      return
+    }
     case 'copy':
       if (copySource === sel) {
         copySource = null
@@ -4088,6 +4232,7 @@ function act(action, el) {
       return
     case 'duplicate':
     case 'paste': {
+      if (cmd === 'paste' && clipboard[0] instanceof File) return importFiles(clipboard)
       const index = list.length === 1 ? curveIndex(a) : -1
       const entry = cmd === 'paste' ? curveClipboard : index < 0 ? null : copyCurve(a, index)
       if (entry) {

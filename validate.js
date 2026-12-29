@@ -1,4 +1,5 @@
 import { readTrace, hasCircleCenter } from './lineGeometry.js'
+import { readImageEdits } from './imageEdits.js'
 import { catalog, lineType } from './shapes.js'
 import { isCurve, isPlot } from './curves.js'
 import { fitQuickCurve } from './quickRange.js'
@@ -92,6 +93,7 @@ function readObject(o, assets) {
   } else if (o.type === 'image') {
     obj.src = assetKey(o.src)
     check(Object.hasOwn(assets, obj.src), '项目缺少引用的图片')
+    readImageEdits(o, obj)
   } else if (o.type === 'pen') {
     obj.points = list(o.points, 1_000_000, 1).map((point) => {
       const [x, y] = list(point, 2, 2)
@@ -189,7 +191,7 @@ function readObject(o, assets) {
   return obj
 }
 
-function readBoard(b, assets) {
+function readContent(b, assets, infinite) {
   check(record(b))
   const objects = list(b.objects, 50_000).map((o) => readObject(o, assets))
   const byId = new Map(objects.map((o) => [o.id, o]))
@@ -216,17 +218,35 @@ function readBoard(b, assets) {
     syncGeometry(objects)
   }
   return {
-    id: id(b.id),
-    name: string(b.name),
-    ...(b.infinite === undefined ? {} : { infinite: bool(b.infinite) }),
     w: number(b.w, 64, 20000),
     h: number(b.h, 64, 20000),
     bg: color(b.bg),
     zoom: number(b.zoom, 0, 10),
-    ox: b.infinite ? number(b.ox, -1e8, 1e8) : number(b.ox),
-    oy: b.infinite ? number(b.oy, -1e8, 1e8) : number(b.oy),
+    ox: infinite ? number(b.ox, -1e8, 1e8) : number(b.ox),
+    oy: infinite ? number(b.oy, -1e8, 1e8) : number(b.oy),
+    ...(!infinite && b.boardView !== undefined ? { boardView: readView(b.boardView) } : {}),
     objects,
   }
+}
+
+function readView(v) {
+  check(record(v))
+  return { zoom: number(v.zoom, 0, 10), ox: number(v.ox), oy: number(v.oy) }
+}
+
+function readBoard(b, assets) {
+  check(record(b))
+  const page = {
+    id: id(b.id),
+    name: string(b.name),
+    ...(b.infinite === undefined ? {} : { infinite: bool(b.infinite) }),
+    ...readContent(b, assets, b.infinite),
+  }
+  if (b.lesson !== undefined) {
+    check(record(b.lesson) && b.lesson.lesson === undefined, '课前状态格式有误')
+    page.lesson = readContent(b.lesson, assets, b.infinite)
+  }
+  return page
 }
 
 // Rebuild the known fields only. Never merge untrusted JSON into app state.

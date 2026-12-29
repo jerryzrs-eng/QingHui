@@ -100,6 +100,7 @@ import {
   CopyPlus,
   Focus,
   FlipHorizontal2,
+  Crop, FlipVertical2, Contrast, Sun, Moon, Blend, Scan, BookMarked,
 } from 'lucide'
 import { meta, round, units } from './model'
 import { iconPath, strokeOnly } from './shapes'
@@ -211,6 +212,7 @@ const icons = {
   CopyPlus,
   Focus,
   FlipHorizontal2,
+  Crop, FlipVertical2, Contrast, Sun, Moon, Blend, Scan, BookMarked,
 }
 export const esc = (s) =>
   String(s)
@@ -595,7 +597,8 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
         colors('stroke'),
     )
   if (single && a.type === 'image')
-    s += section('图片', btn('replace', 'Replace', '替换图片', 'outline', '替换图片'))
+    s += section('图片', row(btn('imageEdit', 'Crop', '裁剪与调色', 'outline', '裁剪与调色'),
+      btn('replace', 'Replace', '替换图片', 'outline', '替换图片')))
   s += section(
     '排列',
     (boardColors ? '' : row(
