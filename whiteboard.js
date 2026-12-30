@@ -245,13 +245,13 @@ export function selectionMenu(tool) {
     btn('tool:lasso', 'Lasso', '套索  Q', tool === 'lasso' ? 'active' : '', '套索', 22) + '</div><hr>' +
     btn('manageLocks', 'LockKeyholeOpen', '管理锁定内容', 'wb-wide', '管理锁定内容') + '</div>'
 }
-export function penMenu(brushes, auto, smart) {
+export function penMenu(brushes, auto, smart, level) {
   const brush = brushes.current
   return '<div class="wb-pen" data-slot="' + brush.id + '"><div class="brushes">' +
     brushChoices(brushes, brush.id, auto, true) + '</div><hr>' +
     boardColors('ink', brush.color || auto, false, brush.id) + '<hr>' +
     sizes('penSize',brush.widths,brush.width,false) + '<hr>' +
-    (brush.normal ? inkToggle(smart) + '<hr>' : '') +
+    (brush.normal ? inkToggle(smart,level) + '<hr>' : '') +
     '<div class="ink-option"><button role="switch" aria-checked="' + brushes.floating +
     '" data-act="railToggle" class="switch">' + icon('Palette',17) +
     '浮动画笔栏<span class="grow"></span><b></b></button></div></div>'

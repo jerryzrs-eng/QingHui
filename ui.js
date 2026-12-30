@@ -1,3 +1,4 @@
+import { inkLevels } from './ink.js'
 import {
   Ellipsis,
   ChartSpline, ChartLine, ChartScatter, DraftingCompass,
@@ -330,7 +331,14 @@ const colorPresets = (k) =>
   '</div>'
 const toggle = (k, n, i, v, action = 'switch') =>
   `<button role="switch" aria-checked="${v}" data-act="${action}:${k}" class="switch">${icon(i, 17)}${n}<span class="grow"></span><b></b></button>`
-export const inkToggle = (enabled) => '<div class="ink-option">' +
+function inkSetting(level) {
+  return '<div class="ink-level" role="group" aria-label="书写防抖"><span>书写防抖</span>' +
+    Object.entries(inkLevels).map(([key,item]) =>
+      '<button type="button" data-act="inkLevel:'+key+'" aria-pressed="'+(key===level)+'">'+item.title+'</button>'
+    ).join('') + '</div>'
+}
+export const inkToggle = (enabled,level) => '<div class="ink-option">' +
+  inkSetting(level) +
   toggle('smart', '智能书写', 'WandSparkles', enabled, 'inkOption') +
   '<div class="ink-example">' + icon('line', 16) + icon('ellipse', 16) + icon('rect', 16) +
   '<span>停笔规整，蓝点出现后拖动调整</span></div></div>'
@@ -462,7 +470,7 @@ export const presets = [
   ['794x1123', 'A4  竖向'],
   ['1123x794', 'A4  横向'],
 ]
-export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots, curveIndex = -1) {
+export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots, curveIndex = -1, level) {
   const color = boardColors || colorField
   const colors = boardColors ? () => '' : colorPresets
   if (!list.length)
@@ -481,7 +489,7 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
         '辅助设置',
         toggle('snap', '智能吸附', 'Magnet', d.snap) +
           toggle('guides', '对齐参考线', 'ScanLine', d.guides) +
-          toggle('grid', '显示点阵', 'Grip', showDots),
+          toggle('grid', '显示点阵', 'Grip', showDots) + inkSetting(level),
       )
     )
   const n = units(list).length,

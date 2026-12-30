@@ -402,8 +402,7 @@ def exercise(page):
     assert (obj["type"], obj["w"], obj["h"]) == ("fnAxes", 440, 330)
     assert (obj["stroke"], obj["sw"]) == ("#ffcf45", 7)
     assert obj["plot"]["origin"] == "O" and not obj["plot"]["labels"]
-    expect(page.locator('#dock [data-act="tool:pen"]')).to_have_attribute('aria-pressed', 'true')
-    key("v")
+    expect(page.locator('#dock [data-act="tool:select"]')).to_have_attribute('aria-pressed', 'true')
     drag(520, 350, 304, 512)
     quadrant, = save()["boards"][-1]["objects"]
     assert quadrant == dict(obj, plot={**obj["plot"], "xMin": 0, "xMax": 8, "yMin": 0, "yMax": 6})

@@ -1,9 +1,16 @@
+// Preview density is independent of the stored stroke and final canvas.
+export const inkLevels = {
+  fast:     { title:'流畅', density:1.25, strength:.28, radius:.8 },
+  balanced: { title:'均衡', density:1.75, strength:.44, radius:1 },
+  stable:   { title:'稳定', density:2,    strength:.5,  radius:1.35 },
+}
+
 // Use screen pixels so the same hand motion feels consistent at every zoom.
 // Keep the tip under the pointer. Once its next neighbour arrives, settle the
-// previous point with a 1:2:1 filter that fades out at deliberate corners.
-export function beginInk(o, { p, sx, sy, kind }, zoom) {
+// previous point with a three-point filter that fades out at deliberate corners.
+export function beginInk(o, { p, sx, sy, kind }, zoom, level = inkLevels.balanced) {
   const spacing = kind === 'touch' ? 1.25 : 0.5
-  const radius = kind === 'pen' ? 3 : 4
+  const radius = (kind === 'pen' ? 3 : 4) * level.radius
   const points = [{ x: sx, y: sy }]
   let previous, left = sx, top = sy, right = sx, bottom = sy
   // A tap still leaves a round dot.
@@ -15,7 +22,7 @@ export function beginInk(o, { p, sx, sy, kind }, zoom) {
     if (previous) {
       const dx = (previous.x + x) / 2 - last.x
       const dy = (previous.y + y) / 2 - last.y
-      const weight = Math.max(0, Math.min(1, 2 - Math.hypot(dx, dy) / radius)) / 2
+      const weight = Math.max(0, Math.min(1, 2 - Math.hypot(dx, dy) / radius)) * level.strength
       const settled = { x: last.x + dx * weight, y: last.y + dy * weight }
       points[points.length - 1] = settled
       // Only settled samples permanently enlarge the bounds.

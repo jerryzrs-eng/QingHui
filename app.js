@@ -70,7 +70,7 @@ import { createViewTrail, centeredView, nextScreen, maxBookmarks, maxBookmarkNam
 import { navigationPanel } from './navigation'
 import { createMiniMap } from './miniMap'
 import { createEraser } from './eraser'
-import { beginInk } from './ink'
+import { beginInk, inkLevels } from './ink'
 import { createBrushes, penRail } from './brushes'
 import { createLaser } from './laser'
 import { initCover, coverAt, drawCoverTabs } from './cover'
@@ -192,6 +192,7 @@ const brushes = createBrushes()
 const floatingPen = penRail(brushes,dockHeight)
 const laser = createLaser(surface)
 let smartInk = true
+let inkLevel = 'balanced'
 let modelSnap = true
 const linePresets = {}
 // A preset can temporarily replace the active tool in the same dock slot.
@@ -199,12 +200,15 @@ const linePresets = {}
 const pins = new Map()
 const pinned = (kind) => pins.get(kind) ?? (kind === 'line')
 let previousMode = { tool: 'pen' }
+let returnAfterInsert = false
 let activeSlot = null, polyDraft = null, vertex = null
 const drawingPreset = () => whiteboard && activeSlot && lineTypeFor(linePresets[activeSlot].kind) === tool
   ? linePresets[activeSlot] : null
 const snapLines = (family) => linePresets[family]?.snap ?? d.snap
 const lineFamilyOf = (o) => o?.type === 'arrow' ? 'arrow' : 'line'
 try {
+  const level = localStorage.getItem('qinghui.inkLevel')
+  if (Object.hasOwn(inkLevels,level)) inkLevel = level
   smartInk = localStorage.getItem('qinghui.smartInk') !== 'off'
 } catch {
   // Keep the toggle available in a storage-disabled browser.
@@ -453,6 +457,7 @@ function history(state, stayOnPage = false) {
   const list = state === 'undo' ? past : future,
     other = list === past ? future : past
   if (!list.length) return
+  if (returnAfterInsert) returnToDrawing()
   const step = list.pop()
   mapChanged = true
   if (step.ink) {
@@ -748,7 +753,7 @@ function sidebar() {
       aside.classList.toggle('graph-right', axes && !left)
     }
     const markup = (whiteboard ? selectionTools(list.length, clipboard.length) : '') +
-      inspector(d, page, list, ratio, whiteboard ? boardColors : null, stylePresets, showDots(page), index)
+      inspector(d, page, list, ratio, whiteboard ? boardColors : null, stylePresets, showDots(page), index, inkLevel)
     // A change event on blur precedes the next control's click. Keep that node alive.
     if (preserveInspector && list.length === preserveInspector.count) {
       const updated = document.createElement('div')
@@ -986,9 +991,10 @@ inkLayer.id = 'inkLayer'
 inkLayer.hidden = true
 surface.after(inkLayer)
 const live = inkLayer.getContext('2d')
-function paintStroke(target, o) {
+let previousInkBounds
+function paintStroke(target, o, matrix = ctx.getTransform()) {
   target.save()
-  target.setTransform(ctx.getTransform())
+  target.setTransform(matrix)
   if (!b.infinite) {
     target.beginPath()
     target.rect(0, 0, b.w, b.h)
@@ -999,18 +1005,32 @@ function paintStroke(target, o) {
 }
 function previewStroke() {
   if (!drag.incremental) return draw()
-  if (inkLayer.width !== surface.width || inkLayer.height !== surface.height) {
-    inkLayer.width = surface.width
-    inkLayer.height = surface.height
-  }
+  // Scale only the transient canvas. Use its actual rounded dimensions to
+  // keep both canvases aligned at fractional display scales and view zooms.
+  const density = inkLevels[inkLevel].density
+  const w = Math.min(surface.width, Math.round(W*density))
+  const h = Math.min(surface.height, Math.round(H*density))
+  if (!w || !h) return
+  if (inkLayer.width !== w || inkLayer.height !== h) {
+    inkLayer.width = w
+    inkLayer.height = h
+  } else if (previousInkBounds) live.clearRect(...previousInkBounds)
+  const matrix = new DOMMatrix().scaleSelf(w/surface.width,h/surface.height).multiplySelf(ctx.getTransform())
+  const o = drag.o
+  const left = (o.x-o.sw/2)*matrix.a+matrix.e
+  const top = (o.y-o.sw/2)*matrix.d+matrix.f
+  // Include round caps and antialiasing. The next preview can be a different
+  // stroke, so clear the old bounds even after cancellation or a view change.
+  previousInkBounds = [Math.floor(left)-2, Math.floor(top)-2,
+    Math.ceil((o.w+o.sw)*matrix.a)+5, Math.ceil((o.h+o.sw)*matrix.d)+5]
   inkLayer.hidden = false
-  live.clearRect(0, 0, inkLayer.width, inkLayer.height)
-  paintStroke(live, drag.o)
+  paintStroke(live, o, matrix)
 }
 function draw() {
   if (!b) return
   inkLayer.hidden = true
   if (drag?.incremental) drag.incremental = false
+  if (!whiteboard || tool !== 'select' || !sel.length || edit) returnAfterInsert = false
   if (copySource !== sel || edit || tool !== 'select') copySource = null
   showAngle(angleBadge, drag?.hint || drag?.degrees, drag?.pointer, whiteboard)
   W = stage.clientWidth
@@ -1555,7 +1575,7 @@ function continuousTool() {
 }
 
 function rememberMode() {
-  if (!whiteboard || !continuousTool()) return
+  if (!whiteboard || returnAfterInsert || !continuousTool()) return
   const preset = drawingPreset()
   previousMode = preset ? { tool, slot: activeSlot, preset: { ...preset } } : { tool }
 }
@@ -1579,12 +1599,28 @@ function finishDrawing() {
     if (tool !== 'pen') tool = 'select'
     return
   }
-  if (continuousTool()) {
-    rememberMode()
-    // Keep the force label and projection shortcuts, but never expose a
-    // resize handle at its tail when another force can start there.
-    if (tool !== 'force') sel = []
-  } else resumeMode()
+  if (continuousTool()) rememberMode()
+  // Writing, consecutive straight lines and forces need the next contact
+  // immediately, even when it coincides with an old endpoint.
+  if (tool === 'pen' || continuousTool() && tool === 'line' && (!activeSlot || drawingPreset()?.kind === 'line')) {
+    sel = []
+    return
+  }
+  if (tool === 'force') return
+  if (tool === 'cover') return resumeMode()
+  returnAfterInsert = previousMode.tool !== 'select'
+  activeSlot = null
+  tool = 'select'
+}
+
+function returnToDrawing() {
+  returnAfterInsert = false
+  sel = []
+  curveFocus = copySource = hover = null
+  resumeMode()
+  toolbar()
+  sidebar()
+  draw()
 }
 
 function openLineTool(slot, el) {
@@ -1705,6 +1741,7 @@ function openLineStyle(o, el, focusLabel = false) {
 function selectTool(t, slot = null, fromPreset = false) {
   laser.clear()
   if (!fromPreset) rememberMode()
+  returnAfterInsert = false
   if (t !== 'polyPath') polyDraft = null
   activeSlot = slot
   vertex = null
@@ -1823,11 +1860,11 @@ function showRubber(p) {
 }
 const touches = boardTouch(surface, {
   busy: () => !!drag,
-  remember: () => ({ sel, ratio, copySource, tool, curveFocus }),
+  remember: () => ({ sel, ratio, copySource, tool, curveFocus, returnAfterInsert, activeSlot }),
   rewind(before, keepPan) {
     if (keepPan && drag?.mode === 'pan') touchStartView = drag.from
     rewindDrag(keepPan)
-    ;({ sel, ratio, copySource, tool, curveFocus } = before)
+    ;({ sel, ratio, copySource, tool, curveFocus, returnAfterInsert, activeSlot } = before)
     if (!keepPan) refresh()
   },
   begin(at) {
@@ -2052,11 +2089,23 @@ surface.onpointerdown = (e) => {
   if (whiteboard && touches.down(e)) return
   if (drag) return
   surface.focus({ preventScroll: true })
-  const p = pos(e), handle = knob(p), k = handle?.k
+  const p = pos(e), handle = knob(p)
   const state = { p, sx: e.clientX, sy: e.clientY, id: e.pointerId, kind: e.pointerType, moved: false }
   connectionHint = null
   guides = []
   surface.setPointerCapture(e.pointerId)
+  if (returnAfterInsert && !space && e.button === 0 && !handle && !labDraft && !pointDraft &&
+      !geometryPick && !e.shiftKey && !e.ctrlKey && !e.metaKey && !insideFrame(p) && !at(p)) {
+    // A tap must leave neither a dot nor a default-size shape. Retain the
+    // original contact so a drag can start at that exact position.
+    drag = { ...state, mode:'resume', down:e }
+    return
+  }
+  startCanvasGesture(e,state,handle)
+}
+
+function startCanvasGesture(e,state,handle) {
+  const {p} = state, k = handle?.k
   if (tool === 'hand' || space || e.button === 1) {
     laser.clear()
     drag = { ...state, mode: 'pan', x: view().ox, y: view().oy, from: cameraState() }
@@ -2140,7 +2189,7 @@ surface.onpointerdown = (e) => {
         }
         drag.coverTap = coverAt(nearby,p,z,hit)
       } else Object.assign(o,penStyle)
-      drag.ink = beginInk(o, state, z)
+      drag.ink = beginInk(o, state, z, inkLevels[inkLevel])
       drag.incremental = whiteboard && !sel.length && !previewId && !aside.classList.contains('open')
       if (whiteboard && sel.length) {
         sel = []
@@ -2239,9 +2288,22 @@ surface.onpointerdown = (e) => {
   if (drag?.ink) return previewStroke()
   draw()
 }
+function resumeContact(e, released) {
+  const {down,mode,...state} = drag
+  const tap = Math.hypot(e.clientX-state.sx,e.clientY-state.sy) < (state.kind === 'touch' ? 4 : 2)
+  if (!released && tap) return false
+  drag = null
+  returnToDrawing()
+  if (tap) return false
+  startCanvasGesture(down,state)
+  if (released && drag?.mode === 'create' && !drag.ink) movePointer(e)
+  return !!drag
+}
+
 surface.onpointermove = (e) => {
   if (!b) return
   if (whiteboard && touches.update(e)) return
+  if (drag?.mode === 'resume' && (drag.id !== e.pointerId || !resumeContact(e,false))) return
   if (geometryPick && (!drag || drag.mode==='geometry')) {
     if (!drag || drag.id===e.pointerId) geometryPreview(e)
     return
@@ -2516,6 +2578,7 @@ function defaultSize(type) {
 surface.onpointerup = (e) => {
   if (whiteboard && touches.end(e)) return
   if (!drag || drag.id !== e.pointerId) return
+  if (drag.mode === 'resume' && !resumeContact(e,true)) return
   clearTimeout(drag.hold)
   if (drag.mode === 'geometry') {
     geometryPreview(e)
@@ -2712,8 +2775,9 @@ function rewindDrag(keepPan) {
 }
 function abort() {
   if (touches.active) return touches.reset()
+  if (!drag && returnAfterInsert) return returnToDrawing()
   const cancelInsert = whiteboard && !continuousTool() && !['hand', 'eraser', 'lasso'].includes(tool)
-  const keepTool = drag?.mode === 'laser' || drag?.ink || drag?.originalObjects || ['geometry', 'lab', 'graphNode', 'draftPoint', 'model', 'poly', 'linePoint', 'curveMove', 'curveResize', 'marker'].includes(drag?.mode)
+  const keepTool = drag?.mode === 'laser' || drag?.ink || drag?.originalObjects || ['resume', 'geometry', 'lab', 'graphNode', 'draftPoint', 'model', 'poly', 'linePoint', 'curveMove', 'curveResize', 'marker'].includes(drag?.mode)
   rewindDrag(false)
   if (keepTool) return refresh()
   sel = []
@@ -3913,7 +3977,7 @@ window.onblur = () => {
   laser.clear()
   space = false
   touches.reset()
-  if (drag?.mode === 'laser' || drag?.ink || drag?.mark || drag?.joinable || ['geometry', 'lab', 'graphNode', 'draftPoint', 'model', 'poly', 'linePoint', 'origin', 'curveMove', 'curveResize', 'lasso'].includes(drag?.mode) || (whiteboard && drag?.kind === 'pen')) {
+  if (drag?.mode === 'laser' || drag?.ink || drag?.mark || drag?.joinable || ['resume', 'geometry', 'lab', 'graphNode', 'draftPoint', 'model', 'poly', 'linePoint', 'origin', 'curveMove', 'curveResize', 'lasso'].includes(drag?.mode) || (whiteboard && drag?.kind === 'pen')) {
     rewindDrag(false)
     refresh()
   }
@@ -4325,6 +4389,7 @@ function act(action, el) {
       setProp('dash', arg)
       return
     case 'boardSetup':
+      if (returnAfterInsert) returnToDrawing()
       sel = []
       draw()
       closeProps()
@@ -4357,7 +4422,7 @@ function act(action, el) {
     }
     case 'brush':
       if (floatingPen.rail.contains(el) && tool === 'pen' && arg === brushes.current.id)
-        return popup(penMenu(brushes,autoColor(sheet().bg),smartInk),el)
+        return popup(penMenu(brushes,autoColor(sheet().bg),smartInk,inkLevel),el)
       brushes.use(arg)
       sel = []
       sidebar()
@@ -4374,6 +4439,12 @@ function act(action, el) {
     case 'penSize':
       brushes.setWidth(Number(arg))
       toolbar()
+      return
+    case 'inkLevel':
+      if (!Object.hasOwn(inkLevels,arg)) return
+      inkLevel = arg
+      try { localStorage.setItem('qinghui.inkLevel',arg) } catch {}
+      sidebar()
       return
     case 'inkOption':
       smartInk = !smartInk
@@ -4556,8 +4627,9 @@ function act(action, el) {
       }
       if (whiteboard && !el && arg === 'pen') brushes.reset()
       if (el && arg === tool && arg === 'pen')
-        return popup(whiteboard ? penMenu(brushes,autoColor(sheet().bg),smartInk) : inkToggle(smartInk), el)
+        return popup(whiteboard ? penMenu(brushes,autoColor(sheet().bg),smartInk,inkLevel) : inkToggle(smartInk,inkLevel), el)
       if (whiteboard && arg === tool && el && arg === 'eraser') return popup(eraserMenu(eraseMode, eraseSize), el)
+      if (returnAfterInsert && arg === 'select') return selectTool('select')
       if (whiteboard && arg === 'select' && dock.contains(el) && ['select', 'lasso'].includes(tool))
         return popup(selectionMenu(tool), el)
       if (cmd === 'more' || arg === 'shapes') {

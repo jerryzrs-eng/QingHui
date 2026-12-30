@@ -79,7 +79,7 @@ def exercise(page):
     active('pen')
     press('tool:arrow')
     drag((150,170),(340,170))
-    active('pen')
+    active('select')
     drag((160,255),(300,265))
     assert [o['type'] for o in objects()] == ['arrow','pen']
     press('tool:select')
@@ -95,13 +95,15 @@ def exercise(page):
     drag((720,185),(1030,185))
     press('tool:arrow')
     drag((730,285),(960,285))
+    active('select')
+    mouse.click(78,88)
     active('line')
     assert [o['type'] for o in objects()[-3:]] == ['line','line','arrow']
     press('tool:line')
     pick('[data-kind=fnQuadratic]')
     expect(menu.locator('[data-pin]')).to_have_attribute('aria-pressed','false')
     drag((130,320),(470,520))
-    active('line')
+    active('select')
     expect(find('#quickBar [data-act=lineMath]')).to_be_visible()
     drag((800,480),(1060,480))
     assert [o['type'] for o in objects()[-2:]] == ['fnQuadratic','line']
@@ -116,6 +118,8 @@ def exercise(page):
     find('#shapeSearch').fill('滑动变阻器')
     press('tool:phyRheostat','#shapeLibrary')
     mouse.click(820,360)
+    active('select')
+    mouse.click(80,90)
     active('line')
     resistor = objects()[-1]
     x, y = resistor['x'] + resistor['w']/2, resistor['y']
@@ -129,6 +133,8 @@ def exercise(page):
     press('tool:force','#menu')
     key('r')
     drag((380,220),(580,380))
+    active('select')
+    mouse.click(75,80)
     active('force')
     for i, end in enumerate([(480,535),(480,110),(220,300)]):
         drag((480,300),end)
@@ -142,6 +148,8 @@ def exercise(page):
     active('force')
     press('tool:arrow')
     drag((690,250),(975,250))
+    active('select')
+    mouse.click(75,80)
     active('force')
     assert 'force' not in objects()[-1]
     key('Control+t')
@@ -443,6 +451,8 @@ def exercise(page):
     touch('Start',(120,230))
     touch('Move',(400,230))
     touch('End')
+    active('select')
+    page.touchscreen.tap(75,80)
     active('pen')
     assert [o['type'] for o in objects()] == ['fnSin','arrow']
     print('PASS rapid tool switch after touch drawing, missing click and no duplicate menu')

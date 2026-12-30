@@ -577,7 +577,12 @@ h3 small {
 .switch[aria-checked='true'] b:after {
   margin-left: auto;
 }
-.ink-option { min-width: 214px }
+.ink-option { min-width: 244px }
+.ink-level { display:flex; gap:3px; align-items:center; padding:4px 2px; font-size:14px }
+.ink-level span { padding:0 5px; white-space:nowrap }
+.ink-level button { flex:1; min-width:0; padding:0; height:34px; font-size:14px }
+.whiteboard .ink-level button { height:44px; font-size:15px }
+.ink-level button[aria-pressed=true] { background:var(--light); color:var(--blue); font-weight:600 }
 .ink-option .switch { padding: 0 8px; font-size: 14px }
 .ink-example {
   display: flex;

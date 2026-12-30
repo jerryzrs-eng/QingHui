@@ -123,8 +123,7 @@ def exercise(page):
     expect(find("#quickBar")).to_be_visible()
     shapes = active()["objects"]
     assert shapes[-1]["type"] == "rect"
-    expect(tool("pen")).to_have_attribute("aria-pressed", "true")
-    key("v")
+    expect(tool("select")).to_have_attribute("aria-pressed", "true")
     touch("Start", (590, 390))
     touch("Move", (660, 460))
     touch("Start", (660, 460), (860, 460))
@@ -139,7 +138,7 @@ def exercise(page):
     assert active()["objects"] == objects
     print("PASS rollback of erasure and object move, selected object and tool preserved")
 
-    tool("pen").tap()
+    expect(tool("pen")).to_have_attribute("aria-pressed", "true")
     stylus("Pressed", 180, 390)
     stylus("Moved", 220, 390)
     touch("Start", (400, 400), (610, 400))
