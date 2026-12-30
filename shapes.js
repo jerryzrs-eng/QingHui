@@ -1,6 +1,7 @@
 import { drawTrace, tracePath, hitTrace, drawCenterMarker, hitCenter } from './lineGeometry.js'
 import { categories, presets, presetIcon, presetPaths } from './shapePresets.js'
 import { drawCurveGuides } from './curveGuides.js'
+import { paintMath, hitMath } from './mathPaint.js'
 import { axesPreset, curvePresets, polylineSpec, piecewiseSpec, curvePath, curveEndpoints, isAxesOnly, isCurve, isPlot } from './curves.js'
 import { drawStudies, drawStudyAreas } from './studyPaint.js'
 import { drawLab, hitLab } from './labPaint.js'
@@ -97,6 +98,12 @@ export const catalog = new Map(shapes.map((s) => [s.type, s]))
 catalog.set('polyPath', { type: 'polyPath', name: '折线', category: '折线', strokeOnly: true, params: [] })
 catalog.set(polylineSpec.type, polylineSpec)
 catalog.set(piecewiseSpec.type, piecewiseSpec)
+for (const [type,name,icon] of [
+  ['mathFigure','几何作图','M2 20 12 3l10 17ZM12 3v17'],
+  ['mathAxis','数轴','M2 13h20l-4-4m4 4-4 4M6 13V9m6 4V6'],
+  ['mathGrid','网格纸','M3 3h18v18H3ZM9 3v18m6-18v18M3 9h18M3 15h18'],
+  ['mathFormula','公式','M3 7h11L6 14l8 7H3M16 6q2-6 5-2t-5 6h6'],
+]) catalog.set(type,{type,name,icon,category:'数学',strokeOnly:true,params:[]})
 // New insertions use the circular trace editor. Keep the catalog paths for
 // old projects whose connectors store a percentage Bézier bend.
 export const arcConnectors = new Set(['arcConnector','arcArrow','arcDoubleArrow'])
@@ -438,6 +445,7 @@ export function hitGraphCurve(ctx, o, x, y, radius, preferred = -1) {
 // Avoid the implicit closing edge of an open connector when hit testing.
 export function hitShape(ctx, o, x, y, radius = ctx.lineWidth / 2) {
   if (o.plot?.curves?.length && hitGraphCurve(ctx, o, x, y, radius) >= 0) return true
+  if (o.math) return hitMath(ctx,o,x,y,radius)
   if (erasedAt(ctx, o, x, y)) return false
   if (o.showCenter && hitCenter(o, x, y, radius)) return true
   if (o.trace) return hitTrace(ctx, o, x, y)
@@ -491,6 +499,7 @@ function strokeWithEndpoints(ctx, o, path) {
 }
 
 export function drawShape(ctx, o, offset) {
+  if (o.math) return paintMath(ctx,o,dashPattern(o))
   if (!offset && !o.eraseProbe && o.plot) {
     drawStudyAreas(ctx, o)
     drawReferences(ctx, o)

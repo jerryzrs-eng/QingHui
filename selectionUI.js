@@ -11,9 +11,10 @@ import { hasCircleCenter } from './lineGeometry.js'
 function quickTools(list) {
   if (list.every((o) => o.type === 'text')) return ['fill', 'size', 'format']
   if (list.some((o) => o.type === 'text' || o.cover)) return []
+  if (list.some(o=>o.type==='mathFormula')) return ['stroke']
   const keys = ['stroke', 'sw']
   if (list.every((o) => o.type !== 'image' && !strokeOnly(o.type))) keys.unshift('fill')
-  if (list.every((o) => o.type !== 'image' && o.type !== 'pen')) keys.push('dash')
+  if (list.every((o) => !['image','pen','mathGrid','mathAxis'].includes(o.type))) keys.push('dash')
   return keys
 }
 
@@ -75,7 +76,8 @@ function populateBar(bar, list, curveIndex, whiteboard) {
   const adjustableGraph = single && (curve || isCurve(list[0].type))
   const circle = single && hasCircleCenter(list[0])
   const cover = list.every(o => o.cover) ? (list.every(o => o.revealed) ? 'open' : 'closed') : ''
-  const layout = [whiteboard, photo, diagram, cover, style, math, !!adjustableGraph, circle, model, extra, line, ...keys, force, graph, !!list[0]?.plot?.lab, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
+  const teaching = single && list[0].math && list[0].type
+  const layout = [whiteboard, teaching, photo, diagram, cover, style, math, !!adjustableGraph, circle, model, extra, line, ...keys, force, graph, !!list[0]?.plot?.lab, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
   if (bar.dataset.layout !== layout) {
     bar.dataset.layout = layout
     const graphButtons = graph ? btn('graph:add', 'ChartSpline', '添加曲线', 'graph-add', icon('Plus', 12)) +
@@ -86,6 +88,8 @@ function populateBar(bar, list, curveIndex, whiteboard) {
       btn('copyImage', 'FileImage', '复制为图片') +
       (curve ? '' : btn('materials:save', 'BookmarkPlus', '收藏为素材')) +
       (photo ? btn('imageEdit', 'Crop', '裁剪与调色') : '') +
+      (teaching ? btn('math:edit',teaching==='mathFormula'?'Type':'DraftingCompass','编辑数学对象','graph-start',
+        ({mathFormula:'公式',mathGrid:'网格',mathAxis:'数轴'})[teaching] || '作图') : '') +
       graphButtons +
       (graph && !curve ? btn('lab:edit','ChartScatter','实验数据','graph-start','数据') +
         (list[0].plot.lab ? btn('lab:fit','ChartSpline','拟合与显示','graph-start','拟合') : '') : '') +

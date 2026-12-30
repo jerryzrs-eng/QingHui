@@ -1,6 +1,7 @@
 import { readTrace, hasCircleCenter } from './lineGeometry.js'
 import { readImageEdits } from './imageEdits.js'
 import { catalog, lineType } from './shapes.js'
+import { readMath } from './mathFigure.js'
 import { isCurve, isPlot } from './curves.js'
 import { fitQuickCurve } from './quickRange.js'
 import { graphRange, readPlot } from './plot.js'
@@ -100,6 +101,9 @@ function readObject(o, assets) {
       const [x, y] = list(point, 2, 2)
       return [number(x, 0, 1), number(y, 0, 1)]
     })
+  } else if (catalog.get(o.type)?.category === '数学') {
+    check(obj.fill === 'none' && obj.stroke !== 'none' && obj.sw > 0 && o.cuts === undefined, '无效的作图样式')
+    obj.math = readMath(o.type,o.math)
   } else if (isPlot(o.type)) {
     check(obj.fill === 'none' && obj.stroke !== 'none' && obj.sw > 0, '无效的函数线条设置')
     if (o.quickCurve === true && ['fnQuadratic', 'fnSin', 'fnReciprocal', 'fnHyperbola'].includes(o.type))

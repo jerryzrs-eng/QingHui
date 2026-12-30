@@ -1,0 +1,72 @@
+dialog.math-modal {
+  padding: 0;
+  width: min(620px, 96vw);
+  max-height: min(94dvh, 820px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 16px;
+}
+.math-panel { padding: 15px 22px 21px; font-size: 15px }
+.math-panel button { height: 44px; border-radius: 9px; min-width: 44px }
+.math-panel button:is(:focus-visible,[aria-pressed=true]) { color: var(--blue); background: var(--light) }
+.math-panel button.primary { color: white; background: #2463d6 }
+.mp-head, .mp-end { display:flex; align-items:center; gap:8px }
+.mp-head { justify-content:space-between; margin-bottom:12px }
+.mp-head h2 { margin:0; font-size:19px; letter-spacing:.02em }
+.mp-head button { margin-right:-8px; color:var(--sub) }
+.mp-home h3 { color:var(--sub); font-size:14px; margin:19px 0 8px; font-weight:500 }
+.mp-home > div { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:8px }
+.mp-home .mp-basic { grid-template-columns:repeat(3, minmax(0,1fr)) }
+.mp-home button { flex-direction:column; height:85px; background:var(--soft); font-size:14px; gap:9px }
+.mp-basic button { flex-direction:row; height:62px; background:var(--light); font-size:16px }
+.mp-home svg, .mp-home em { color:var(--blue) }
+.mp-home em { font:italic 30px Cambria,serif }
+.math-panel canvas { display:block; width:100%; height:auto; background:#f8fafc; border:1px solid var(--border); border-radius:10px; margin:0 auto 14px }
+.math-panel canvas.dark { background:#101d29 }
+.mp-options, .mp-presets { display:flex; flex-wrap:wrap; gap:8px }
+.mp-options label { display:flex; flex-direction:column; gap:6px; flex:1 1 92px; color:var(--sub); font-size:14px }
+.mp-options label>input { border:1px solid var(--border); border-radius:8px; font-size:16px; padding:0 9px; width:100%; height:44px; color:var(--ink) }
+.mp-options button, .mp-keys button, .mp-presets button { background:var(--soft); padding:0 12px }
+.mp-options button[data-shape] { flex:1 }
+.mp-options button svg { color:var(--blue) }
+.mp-options button[aria-pressed=false] svg { visibility:hidden }
+.mp-options hr { margin:0; flex-basis:100%; border:0 }
+.math-panel input#formulaSource { user-select:text; width:100%; height:47px; padding:0 12px; border:1px solid var(--border); border-radius:9px; font-size:18px; margin-bottom:9px; color:var(--ink) }
+.math-panel input:focus { outline:2px solid var(--blue) }
+.mp-keys { display:grid; grid-template-columns:repeat(12, minmax(0,1fr)); gap:4px }
+.mp-keys button { display:block; font:21px Cambria,serif; min-width:0; padding:0 }
+.mp-keys button[data-snippet] { background:var(--light) }
+.mp-frac { font:italic 16px/1 Cambria,serif; display:inline-block; min-width:16px }
+.mp-frac span { display:block; border-top:1px solid }
+.mp-presets { margin-top:10px; gap:5px }
+.mp-presets button { font-size:14px; padding:0 10px }
+.mp-end { margin-top:18px }
+.mp-end span { flex:1; font-size:14px; color:#c13a2a }
+.whiteboard .mp-end span { color:#ffaaa1 }
+.mp-end button { min-width:84px }
+@media(max-width:560px) {
+  .math-panel { padding:10px 12px 14px }
+  .mp-home > div { grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px }
+  .mp-keys { grid-template-columns:repeat(8,minmax(0,1fr)) }
+  .mp-basic button { flex-direction:column; height:80px }
+}
+@media(max-height:740px) {
+  .math-panel canvas { max-height:125px; object-fit:contain }
+  .mp-end { margin-top:10px }
+}
+#mathTool { position:absolute; inset:0; pointer-events:none; z-index:3; touch-action:none }
+.mt-face { position:absolute; top:0; left:0; transform-origin:0 0; overflow:visible; stroke:#204e6e; stroke-width:1.25 }
+.mt-face text { font:600 13px 'Segoe UI',sans-serif; fill:#123d60; stroke:none; text-anchor:middle; dominant-baseline:middle }
+.mt-glass { fill:#bae2ffb5; stroke:#5899ca; pointer-events:fill; cursor:move }
+.mt-joint { fill:#357bce; stroke:white; stroke-width:3; pointer-events:fill; cursor:move }
+.mt-arm { stroke:#739ac1; stroke-width:13; stroke-linecap:round }
+.mt-edge { stroke:#1a7efc; stroke-width:2.5 }
+.mt-guide { fill:none; stroke:var(--blue); stroke-dasharray:7 5; stroke-width:2 }
+.mt-sweep { fill:#227df655; stroke:#1a7efc }
+#mathTool div[data-grip] { position:absolute; transform:translate(-50%,-50%); width:44px; height:44px; pointer-events:auto; cursor:grab }
+#mathTool div[data-grip]::after { content:""; position:absolute; inset:12px; border-radius:50%; background:#2864e4; border:2px solid white; box-shadow:0 1px 5px #10274366 }
+#mathTool div[data-grip=angle]::after { background:#ed8225 }
+#mathTool div[data-grip=move]::after { background:white; border:5px solid #2864e4 }
+.mt-bar { display:flex; align-items:center; position:absolute; padding:4px; pointer-events:auto; background:var(--dock,white); color:var(--ink); border:1px solid var(--border); border-radius:10px; box-shadow:0 3px 18px #0a172339 }
+.mt-bar button { min-width:44px; height:44px }
+.mt-bar output { padding:0 6px; white-space:nowrap; font-size:15px }

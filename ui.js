@@ -595,14 +595,16 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
   const filled = list.find((o) => !o.cover && meta(o.type) && !strokeOnly(o.type))
   if (filled) s += section('填充', color('fill', filled.fill) + colors('fill'))
   const stroke = curveIndex >= 0 ? graphCurve(a, curveIndex) : list.find((o) => !o.cover && o.type !== 'text')
-  if (stroke)
+  if (single && a.type==='mathFormula')
+    s += section('公式颜色',color('stroke',a.stroke,false)+colors('stroke'))
+  else if (stroke)
     s += section(
       curveIndex >= 0 ? '曲线样式' : single && isAxesOnly(a.type) ? '坐标轴样式' : strokeOnly(stroke.type) ? '线条' : '边框',
       color('stroke', stroke.stroke, !strokeOnly(stroke.type)) +
         (boardColors ? stylePresets('sw', stroke.sw) : '') +
         row(
           field('sw', '粗细', stroke.sw, curveIndex >= 0 ? 1 : 0, 500),
-          same && ['pen', 'image'].includes(a.type)
+          same && ['pen', 'image','mathGrid','mathAxis'].includes(a.type)
             ? ''
             : dropdown('dash', stroke.dash, [
                 ['solid', '实线'],

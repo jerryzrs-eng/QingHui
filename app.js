@@ -73,6 +73,10 @@ import { createEraser } from './eraser'
 import { beginInk, inkLevels } from './ink'
 import { createBrushes, penRail } from './brushes'
 import { createLaser } from './laser'
+import { mathType, mathHandles, dragMathHandle } from './mathFigure'
+import { formulaBox, textScript } from './formula'
+import { openMath } from './mathPanel'
+import { mathTools, traceInstrument } from './mathTools'
 import { initCover, coverAt, drawCoverTabs } from './cover'
 import { checkpoint, recordView, sameCheckpoint, restoreCheckpoint, appendStroke, replayStroke, trimHistory } from './boardHistory'
 import { recognizeInk, refineInk } from './smartInk'
@@ -105,6 +109,7 @@ const surface = $('#surface'),
   panel = $('#panel'),
   menu = $('#menu'),
   dialog = $('dialog')
+const instruments = mathTools(stage,pos,traceOnBoard)
 const web = window.chrome?.webview
 let d,
   b,
@@ -1054,6 +1059,7 @@ function draw() {
   }
   ox = (W - page.w * z) / 2 + camera.ox
   oy = (H - inset - page.h * z) / 2 + camera.oy
+  instruments.update({page:page.id,z,ox,oy,W,H:H-dockHeight()})
   updateMap()
   const paper = $('#paper')
   paper.classList.toggle('framed', !page.infinite && whiteboard && (!full || z !== fit || camera.ox || camera.oy))
@@ -1474,6 +1480,7 @@ function updateOrigin(e) {
     field.value = plotNumber(edited, field.dataset.plot)
 }
 function lineGrips(o) {
+  if (o.math) return mathHandles(o)
   if (o.trace) return traceControls(o)
   if (o.quickCurve) return mathControls(o)
   if (o.vertices) return polyGrips(o, z, vertex)
@@ -1775,6 +1782,14 @@ function editor(o) {
   }
   el.onkeydown = (e) => {
     if (e.isComposing) return
+    if (e.ctrlKey && e.code==='Equal' && el.selectionEnd>el.selectionStart) {
+      e.preventDefault()
+      const text = textScript(el.value.slice(el.selectionStart,el.selectionEnd),e.shiftKey)
+      if (text==null) return toast('文字上下标支持数字和 + − = ( )，其他内容可用「数学 → 公式」')
+      el.setRangeText(text,el.selectionStart,el.selectionEnd,'select')
+      el.oninput()
+      return
+    }
     if (e.key === 'Escape' || (e.key === 'Enter' && e.ctrlKey)) {
       e.preventDefault()
       el.blur()
@@ -2412,7 +2427,8 @@ function movePointer(e) {
     if (grip.remove) return
     const target = { x: grip.x + dx / z, y: grip.y + dy / z }
     const snap = snapLines(lineFamilyOf(original)) && !e.altKey
-    if (original.quickCurve) replace([dragMath(original, grip.id, target, snap)])
+    if (original.math) replace([dragMathHandle(original,grip.id,target,e.altKey?0:(whiteboard?8:5)/z)])
+    else if (original.quickCurve) replace([dragMath(original, grip.id, target, snap)])
     else if (original.trace) replace([dragTrace(original, grip.id, target, snap)])
     else {
       const vs = polyPoints(original)
@@ -2807,6 +2823,7 @@ surface.ondblclick = (e) => {
   const o = at(pos(e))
   if (o?.type === 'text' && !edit) editor(o)
   if (o?.type === 'image' && !edit && selected()[0] === o) act('imageEdit')
+  if (o?.math && !edit && selected()[0] === o) act('math:edit')
 }
 surface.onwheel = (e) => {
   e.preventDefault()
@@ -3273,7 +3290,7 @@ function rememberStyle(o, key) {
     if (['stroke','sw'].includes(key)) preset[key] = o[key]
     return
   }
-  const category = o.force != null ? 'force' : meta(o.type)?.category
+  const category = o.force != null ? 'force' : o.math ? o.type : meta(o.type)?.category
   if (!category) return
   const style = shapeStyles.get(category) ?? {}
   style[key] = o[key]
@@ -3391,6 +3408,72 @@ function graphColor(o) {
   const curves = o.plot.curves || []
   const used = new Set([o.stroke, ...curves.map((c) => c.stroke)].map((c) => c.toLowerCase()))
   return colors.find((c) => !used.has(c)) || colors[curves.length % colors.length]
+}
+
+function traceOnBoard(t) {
+  if (drag || dialog.open || edit) return
+  const items = traceInstrument(t,autoColor(sheet().bg))
+  if (items.length+b.objects.length>50000 || items.some(item=>!validFrame(item)))
+    return toast('请检查画布位置或新建一页')
+  b.objects.push(...items)
+  choose([])
+  commit()
+}
+
+function validFrame({x,y,w,h}) {
+  return Math.max(Math.abs(x),Math.abs(y),w,h)<=1e7 && Math.min(w,h)>=.01
+}
+
+function mathAction(owner) {
+  hideMenu()
+  openMath(dialog,{
+    owner,stroke:type=>owner?.stroke || shapeStyles.get(type)?.stroke || autoColor(sheet().bg),dark:darkPaper(sheet().bg),
+    instrument(kind) {
+      closeProps()
+      curveFocus = copySource = null
+      choose([])
+      draw()
+      instruments.show(kind)
+    },
+    apply(math) {
+      if (!owner && b.objects.length>=50000) throw Error('本页对象已满，请先新建画布')
+      const type = mathType(math.kind), area = workArea()
+      let w = Math.min(area.w*.65,area.h*.87,780/z), h = w/(type==='mathAxis'?5.5:1.65)
+      if (owner) ({w,h}=owner)
+      if (type==='mathFormula') {
+        ctx.save()
+        const box = formulaBox(ctx,math.source)
+        ctx.restore()
+        let scale = Math.min(area.w*.78/box.w,area.h*.44/box.h,55/z)
+        if (owner) {
+          ctx.save()
+          const old = formulaBox(ctx,owner.math.source)
+          ctx.restore()
+          scale = Math.min(owner.w/old.w,owner.h/old.h)
+        }
+        w = box.w*scale
+        h = box.h*scale
+      }
+      const x = owner?owner.x+(owner.w-w)/2:area.x+(area.w-w)/2
+      const y = owner?owner.y+(owner.h-h)/2:area.y+(area.h-h)/2-(whiteboard ? .035*area.h : 0)
+      const style = shapeStyles.get(type)
+      const target = owner?{...owner,math,x,y,w,h}:make(type,x,y,w,h,
+        {math,fill:'none',stroke:autoColor(sheet().bg),sw:type==='mathGrid'?1.5:2.6,
+          ...style,...(style?.stroke?{}:{autoInk:true})})
+      if (!validFrame(target)) throw Error('请检查对象尺寸或画布位置')
+      if (owner) replace([target])
+      else if (type==='mathGrid') b.objects.unshift(target)
+      else b.objects.push(target)
+      closeProps()
+      curveFocus = copySource = null
+      layers = false
+      choose([target])
+      const resume = returnAfterInsert
+      selectTool('select')
+      if (whiteboard) returnAfterInsert = owner?resume:previousMode.tool!=='select'
+      commit()
+    }
+  })
 }
 
 function labAction(o, action, anchor) {
@@ -4311,6 +4394,10 @@ function act(action, el) {
         }, hideMenu), el)
       }
       return
+    case 'math':
+      if (arg==='open') mathAction(null)
+      else if (list.length===1 && a.math && !a.groups.length) mathAction(a)
+      return
     case 'lab':
       if (arg === 'new' || list.length === 1) labAction(a,arg,el)
       return
@@ -4953,6 +5040,10 @@ window.addEventListener('keydown', (e) => {
       act(k === 's' ? 'save' : 'export')
     }
     return
+  }
+  if (instruments.active && !drag && k==='escape') {
+    e.preventDefault()
+    return instruments.hide()
   }
   if (labDraft && !drag && k==='escape') {
     e.preventDefault()
