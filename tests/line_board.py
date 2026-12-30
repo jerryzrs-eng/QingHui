@@ -91,8 +91,9 @@ def exercise(page):
     active('select')
     key('l')
     drag((720,120),(1030,120))
-    active('line')
+    active('select')
     drag((720,185),(1030,185))
+    active('select')
     press('tool:arrow')
     drag((730,285),(960,285))
     active('select')
@@ -168,6 +169,9 @@ def exercise(page):
     one, two = objects()
     assert (one['sw'], one['stroke'], one['dash']) == (5, '#ff615f', 'dashdot')
     assert one['w'] == two['w'] == 420
+    active('select')
+    mouse.click(82,95)
+    active('line')
     press('tool:line')
     pick('[data-pin]')
     pick('[data-snap]')
@@ -236,7 +240,12 @@ def exercise(page):
 
     key('Control+t')
     for slot, kind, y in [('line','arc',170), ('line','semi',400), ('line','free',530), ('arrow','arcArrow',210)]:
-        choose(slot, kind)
+        if kind == 'arcArrow':
+            press('more')
+            find('#shapeSearch').fill('弧形箭头连接符')
+            press('tool:arcArrow','#shapeLibrary')
+        else:
+            choose(slot, kind)
         x = 760 if kind == 'arcArrow' else 130
         drag((x, y), (x + 320, y))
         assert objects()[-1]['trace']['kind'] == kind

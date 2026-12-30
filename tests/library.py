@@ -344,7 +344,15 @@ def exercise(page):
     raw = download(save)
     doc = json.loads(raw)
     objects = doc["boards"][0]["objects"]
-    assert [o["type"] for o in objects] == types
+    circular = {'arcConnector': ('line', 0), 'arcArrow': ('arrow', 1), 'arcDoubleArrow': ('arrow', 2)}
+    assert len(objects) == len(types)
+    for kind, obj in zip(types, objects):
+        if kind in circular:
+            base, heads = circular[kind]
+            assert obj['type'] == base and obj.get('heads', 0) == heads
+            assert obj['trace']['kind'] == ('arcArrow' if heads else 'arc')
+        else:
+            assert obj['type'] == kind
     page.locator('footer [data-act="add"]').click()
     expect(tabs).to_have_count(2)
     page.locator("#file").set_input_files({

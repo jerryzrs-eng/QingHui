@@ -588,7 +588,7 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
     s += section(
       '形状参数',
       meta(a.type)
-        .params.filter((p) => p.key !== 'heads' || !list.some((o) => o.force != null || o.trace?.kind === 'dimension'))
+        .params.filter((p) => p.key !== 'heads' || !list.some((o) => o.force != null || o.midArrow || o.trace?.kind === 'dimension'))
         .map((p) => row(field(p.key, p.label, a[p.key] ?? p.default, p.min, p.max, p.step)))
         .join(''),
     )

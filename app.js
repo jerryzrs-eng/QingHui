@@ -35,7 +35,7 @@ import { visibleObjects, invalidateTiles, contentBounds } from './infinite'
 import { findConnection } from './connectionSites'
 import { keepSpringPins, handleLink, lineEnds, setEnds, syncConnections, relatedLines, detachStandalone } from './connections'
 import { shapeLibrary, rememberShape } from './library'
-import { strokeOnly, hitGraphCurve } from './shapes'
+import { arcConnectors, strokeOnly, hitGraphCurve } from './shapes'
 import { isAxesOnly, isCurve, isPlot, curveVisible } from './curves'
 import { changePlot, trimPlot, plotOrigin, moveOrigin, plotNumber,
   graphCurve, addGraphCurve, editGraphCurve, trimGraphCurve, graphTransform, setGraphTransform } from './plot'
@@ -85,7 +85,7 @@ import { lineMenu } from './lineMenu'
 import { initialLine, lineState, lineTypeFor, previewTools, startLine, modifyLine } from './lineTools'
 import { fitQuickCurve } from './quickRange'
 import { drawCurveGuides } from './curveGuides'
-import { drawTraceGuides, traceControls, dragTrace, traceFields, hitLabel } from './lineGeometry'
+import { createTrace, drawTraceGuides, traceControls, dragTrace, traceFields, hitLabel } from './lineGeometry'
 import { mathControls, dragMath, mathPanel } from './lineMath'
 import { polyPoints, polyGrips, fitPoly, editPoly, nextButton, controlDisc } from './polyline'
 import { boardTouch } from './boardTouch'
@@ -1600,9 +1600,8 @@ function finishDrawing() {
     return
   }
   if (continuousTool()) rememberMode()
-  // Writing, consecutive straight lines and forces need the next contact
-  // immediately, even when it coincides with an old endpoint.
-  if (tool === 'pen' || continuousTool() && tool === 'line' && (!activeSlot || drawingPreset()?.kind === 'line')) {
+  // Keep uninterrupted writing and the dedicated common-origin force tool.
+  if (tool === 'pen') {
     sel = []
     return
   }
@@ -2167,6 +2166,11 @@ function startCanvasGesture(e,state,handle) {
     if (tool === 'cover') initCover(o,page.bg)
     const preset = drawingPreset()
     if (preset) startLine(o, preset, autoColor(page.bg))
+    if (arcConnectors.has(tool)) {
+      o.type = shape.heads ? 'arrow' : 'line'
+      o.trace = createTrace(shape.heads ? 'arcArrow' : 'arc')
+      if (shape.heads) o.heads = shape.heads
+    }
     if (shape?.category === '物理') {
       const stroke = darkPaper(page.bg) ? '#ecf4ff' : '#203452'
       if (!shapeStyles.get(shape.category)?.stroke) o.stroke = stroke
@@ -2569,7 +2573,7 @@ function defaultSize(type) {
   if (isAxesOnly(type)) return [440, 330]
   if (isCurve(type)) return [440, 300]
   if (type === 'text') return [330, 58]
-  if (type === 'line' || type === 'arrow') return [210, 0.01]
+  if (type === 'line' || type === 'arrow' || arcConnectors.has(type)) return [210, 0.01]
   if (lineType(type)) return [210, 104]
   const aspect = meta(type)?.aspect
   if (aspect) return aspect > 1 ? [210, 210 / aspect] : [168 * aspect, 168]
@@ -2731,7 +2735,7 @@ surface.onpointerup = (e) => {
       return
     }
     if (isPhysics(o)) initPhysics(o, meta(tool))
-    if (meta(tool) && !o.trace) rememberShape(tool)
+    if (meta(tool) && (!o.trace || arcConnectors.has(tool))) rememberShape(tool)
     finishDrawing()
     commit({ stroke: o, incremental })
   } else if (mode === 'pan') {

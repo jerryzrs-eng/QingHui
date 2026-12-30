@@ -95,6 +95,8 @@ def run(page, n, layout):
             for _ in range(50):
                 page.keyboard.press('Control+y')
             assert save(page) == final
+            # Ctrl+S completes the download separately from the debounced draft.
+            expect(page.locator('#saved')).to_have_text('已自动保存')
             page.reload()
             expect(page.locator('#dock')).to_be_visible()
             assert save(page) == final

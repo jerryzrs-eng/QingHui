@@ -2,13 +2,13 @@ import { esc, icon } from './ui.js'
 import { centerTrace } from './lineGeometry.js'
 
 const lines = ['line', 'poly', 'arc', 'fnQuadratic', 'fnSin', 'free', 'fnReciprocal', 'semi']
-const arrows = ['arrow', 'double', 'arcArrow', 'dimension']
-const straight = ['line', 'arrow', 'double']
+const arrows = ['arrow', 'double', 'ray', 'dimension']
+const straight = ['line', 'arrow', 'double', 'ray']
 const switches = ['snap', 'pin', 'guides', 'showCenter']
 const labels = {
   line: '直线', poly: '折线', arc: '圆弧', fnQuadratic: '抛物线', fnSin: '正弦曲线',
   free: '自由曲线', fnReciprocal: '反比例函数与双曲线', semi: '半圆',
-  arrow: '单向箭头', double: '双向箭头', arcArrow: '弧形箭头', dimension: '尺寸标注',
+  arrow: '单向箭头', double: '双向箭头', ray: '光路箭头', dimension: '尺寸标注',
 }
 const samples = {
   line: 'M6 23L42 5',
@@ -20,7 +20,7 @@ const samples = {
   fnReciprocal: 'M3 16Q20 16 21 26M27 2Q28 12 45 12',
   semi: 'M6 23A18 18 0 0 1 42 23',
   arrow: 'M4 14H40', double: 'M8 14H40',
-  arcArrow: 'M4 21A22 22 0 0 1 42 17',
+  ray: 'M3 14H45',
   dimension: 'M8 14H15M33 14H40',
 }
 const dashNames = { solid: '实线', dash: '虚线', dot: '点线', dashdot: '点划线' }
@@ -48,7 +48,7 @@ function mark(kind, dash = 'solid', width = 2, size = 8, dock = false) {
   const shaft = '<path d="' + path + '" stroke-width="' + width + '"' + style + '/>'
   const tip = (x, y, a) => '<path transform="translate(' + x + ' ' + y + ') rotate(' + a + ') scale(' + size +
     ')" stroke="none" fill="currentColor" d="M0 0L-1 -.48V.48Z"/>'
-  if (kind === 'arcArrow') return shaft + tip(44, 21, 62)
+  if (kind === 'ray') return shaft + tip(24 + size/2, 14, 0)
   if (!arrows.includes(kind)) return shaft
   return shaft + tip(46, 14, 0) + (kind !== 'arrow' ? tip(2, 14, 180) : '') +
     (kind === 'dimension' ? '<path d="M30 5l-4 17M27 17c3-8-7-9-8-1s6 7 8 1"/>' : '')
@@ -122,7 +122,7 @@ export function lineMenu(initial, onChange, close, options = {}) {
       : (arrows.includes(state.kind) ? arrows : lines)
     root.innerHTML = expanded ? colorGrid :
       (kinds.length ? presets(kinds) : '') + dashes + widths + colorRow +
-      (arrows.includes(state.kind) ? heads : '') + (state.kind === 'dimension' ? dimensions : '') +
+      (arrows.includes(state.kind) || state.kind === 'arcArrow' ? heads : '') + (state.kind === 'dimension' ? dimensions : '') +
       fields.map(field).join('') +
       row('bottom', button('data-snap', '几何吸附', icon('Magnet', 22)) +
         (centerTrace(state.kind) ? button('data-show-center', '显示圆心', icon('centerDot', 22)) : '') +

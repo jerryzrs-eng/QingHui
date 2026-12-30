@@ -97,6 +97,9 @@ export const catalog = new Map(shapes.map((s) => [s.type, s]))
 catalog.set('polyPath', { type: 'polyPath', name: '折线', category: '折线', strokeOnly: true, params: [] })
 catalog.set(polylineSpec.type, polylineSpec)
 catalog.set(piecewiseSpec.type, piecewiseSpec)
+// New insertions use the circular trace editor. Keep the catalog paths for
+// old projects whose connectors store a percentage Bézier bend.
+export const arcConnectors = new Set(['arcConnector','arcArrow','arcDoubleArrow'])
 export const lineType = (type) => catalog.get(type)?.category === '线条与连接符'
 export const strokeOnly = (type) => type === 'pen' || lineType(type) || isPlot(type) || !!catalog.get(type)?.strokeOnly
 const tau = Math.PI * 2
@@ -159,6 +162,13 @@ function linePaths(o, w, h, params) {
     polygon(head, [px, py, bx + dy * half, by - dx * half, bx - dy * half, by + dx * half])
     const d = dir * Math.max(0, size - Math.min(size * 0.1, sw * 0.4))
     return [px + dx * d, py + dy * d]
+  }
+  if (o.midArrow) {
+    // Keep the complete shaft and centre the triangle along the directed chord.
+    line.moveTo(x, y)
+    line.lineTo(x2, y2)
+    base((x + x2 + dx * size) / 2, (y + y2 + dy * size) / 2, -1)
+    return { path: line, head }
   }
   line.moveTo(...(params.heads === 2 ? base(x, y, 1) : [x, y]))
   line.lineTo(...base(x2, y2, -1))
@@ -562,6 +572,9 @@ const icons = {
   polyPath: 'M2 18L8 5L15 16L22 6',
   line: 'M4 20L20 4',
   arrow: 'M4 20L20 4M10 4H20V14',
+  arcConnector: 'M2 17A11 11 0 0 1 22 17',
+  arcArrow: 'M2 17A11 11 0 0 1 22 17M16 15L22 17L23 11',
+  arcDoubleArrow: 'M1 11L2 17L8 15M2 17A11 11 0 0 1 22 17M16 15L22 17L23 11',
   blockArrow: 'M2 9H13V4L22 12L13 20V15H2Z',
   doubleArrow: 'M2 12L8 5V9H16V5L22 12L16 19V15H8V19Z',
   parallelogram: 'M2 19L7 5H22L17 19Z',
@@ -579,6 +592,6 @@ const icons = {
 }
 export function iconPath(type) {
   const spec = catalog.get(type)
-  if (spec?.body) return presetIcon(spec)
+  if (spec?.body && !arcConnectors.has(type)) return presetIcon(spec)
   return `<path d="${spec?.icon || icons[type] || icons.rect}" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"/>`
 }

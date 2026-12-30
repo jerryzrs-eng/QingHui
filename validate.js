@@ -120,6 +120,10 @@ function readObject(o, assets) {
       obj.trace = readTrace(o.trace)
     }
     if (o.showCenter !== undefined && hasCircleCenter(obj)) obj.showCenter = bool(o.showCenter)
+    if (o.midArrow !== undefined) {
+      check(o.type === 'arrow' && !o.trace && o.force === undefined && (o.heads ?? 1) === 1, '光路箭头格式有误')
+      if (bool(o.midArrow)) obj.midArrow = true
+    }
     if (o.type === 'arrow' && o.force !== undefined) {
       obj.force = string(o.force, 12)
       if (o.components !== undefined) obj.components = bool(o.components)

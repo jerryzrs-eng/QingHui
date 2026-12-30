@@ -2,7 +2,7 @@ import { createTrace, editTrace, centerTrace } from './lineGeometry.js'
 import { initMath } from './lineMath.js'
 import { dockIcon } from './lineMenu.js'
 
-const arrows = ['arrow', 'double', 'arcArrow', 'dimension']
+const arrows = ['arrow', 'double', 'ray', 'arcArrow', 'dimension']
 export const lineFamily = (kind) => arrows.includes(kind) ? 'arrow' : 'line'
 export const lineTypeFor = (kind) => kind === 'poly' ? 'polyPath'
   : kind.startsWith('fn') ? kind : lineFamily(kind)
@@ -26,7 +26,7 @@ export function previewTools(dock, presets) {
 }
 
 export function lineState(o, snap) {
-  const kind = o.trace?.kind || (o.type === 'polyPath' ? 'poly'
+  const kind = o.trace?.kind || (o.midArrow ? 'ray' : o.type === 'polyPath' ? 'poly'
     : o.type === 'arrow' && o.heads === 2 ? 'double'
     : o.type === 'fnHyperbola' ? 'fnReciprocal' : o.type)
   return { ...initialLine(kind), stroke: o.autoInk ? 'auto' : o.stroke, sw: o.sw,
@@ -38,8 +38,10 @@ export function lineState(o, snap) {
 // geometry, endpoints or links, even when converting one straight line type.
 export function modifyLine(source, patch, auto) {
   let o = { ...source }
-  if (patch.kind && ['line', 'arrow', 'double'].includes(patch.kind)) {
+  if (patch.kind && ['line', 'arrow', 'double', 'ray'].includes(patch.kind)) {
     o.type = lineTypeFor(patch.kind)
+    if (patch.kind === 'ray') o.midArrow = true
+    else delete o.midArrow
     if (o.type === 'arrow') {
       o.arrowSize = patch.arrowSize ?? o.arrowSize ?? 16
       o.heads = patch.kind === 'double' ? 2 : 1
