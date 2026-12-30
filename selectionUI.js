@@ -75,7 +75,7 @@ function populateBar(bar, list, curveIndex, whiteboard) {
   const adjustableGraph = single && (curve || isCurve(list[0].type))
   const circle = single && hasCircleCenter(list[0])
   const cover = list.every(o => o.cover) ? (list.every(o => o.revealed) ? 'open' : 'closed') : ''
-  const layout = [whiteboard, photo, diagram, cover, style, math, !!adjustableGraph, circle, model, extra, line, ...keys, force, graph, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
+  const layout = [whiteboard, photo, diagram, cover, style, math, !!adjustableGraph, circle, model, extra, line, ...keys, force, graph, !!list[0]?.plot?.lab, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
   if (bar.dataset.layout !== layout) {
     bar.dataset.layout = layout
     const graphButtons = graph ? btn('graph:add', 'ChartSpline', '添加曲线', 'graph-add', icon('Plus', 12)) +
@@ -87,6 +87,8 @@ function populateBar(bar, list, curveIndex, whiteboard) {
       (curve ? '' : btn('materials:save', 'BookmarkPlus', '收藏为素材')) +
       (photo ? btn('imageEdit', 'Crop', '裁剪与调色') : '') +
       graphButtons +
+      (graph && !curve ? btn('lab:edit','ChartScatter','实验数据','graph-start','数据') +
+        (list[0].plot.lab ? btn('lab:fit','ChartSpline','拟合与显示','graph-start','拟合') : '') : '') +
       (graph && !curve ? btn('graph:points', 'ChartLine', '逐点折线', 'graph-start', '折线') : '') +
       (adjustableGraph ? btn('graph:adjust', 'SlidersHorizontal', curve?.plot.pieces ? '编辑分段函数' :
         curve?.plot.nodes ? '编辑节点与端点' : '函数调参、对比与读数',

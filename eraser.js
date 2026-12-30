@@ -119,6 +119,7 @@ export function createEraser(objects, mode, radius, nearby = objects) {
     if (pixel && (o.physics || (meta(o.type)?.category === '物理' && meta(o.type).params.length))) continue
     // Curves can extend beyond the axes. Probe each in its own world frame.
     const curves = o.plot?.curves
+    if (pixel && o.plot?.lab && !curves?.length) continue
     candidates.set(o.id, curves?.length
       ? curves.map((_, i) => candidate(graphCurve(o, i), radius, i))
       : [candidate(o, radius)])

@@ -43,7 +43,11 @@ function printInk(o) {
   const copy = { ...o, stroke: onPaper(o.stroke) }
   if (o.type === 'text' || !o.sw || o.stroke === 'none') copy.fill = onPaper(o.fill)
   if (o.effects?.dark) copy.effects = { ...o.effects, dark: false, white: true }
-  if (o.plot?.curves) copy.plot = { ...o.plot, curves: o.plot.curves.map(c => ({ ...c, stroke: onPaper(c.stroke) })) }
+  if (o.plot?.lab) {
+    const lab = o.plot.lab
+    copy.plot = { ...o.plot, lab: { ...lab, color: onPaper(lab.color), fitColor: onPaper(lab.fitColor) } }
+  }
+  if (o.plot?.curves) copy.plot = { ...copy.plot, curves: o.plot.curves.map(c => ({ ...c, stroke: onPaper(c.stroke) })) }
   return copy
 }
 

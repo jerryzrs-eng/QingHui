@@ -24,7 +24,7 @@ fs.writeFileSync(
   '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>轻绘</title><style>' +
     read('style.css') + read('whiteboard.css') + read('quickStyles.css') + read('physics.css') + read('lineMenu.css') + read('lineMath.css') + read('graphPanel.css') + read('graphNodes.css') + read('geometryTools.css') + read('imagePanel.css') +
     read('navigation.css') + read('miniMap.css') + read('scratch.css') +
-    read('study.css') + read('piecewise.css') +
+    read('labPanel.css') + read('labTools.css') + read('study.css') + read('piecewise.css') +
     read('print.css') + read('pdfImport.css') + read('materials.css') + read('recovery.css') +
     '</style><body><!--' +
     read(path.join(lucide, 'LICENSE')) +

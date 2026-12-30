@@ -3,6 +3,7 @@ import { categories, presets, presetIcon, presetPaths } from './shapePresets.js'
 import { drawCurveGuides } from './curveGuides.js'
 import { axesPreset, curvePresets, polylineSpec, piecewiseSpec, curvePath, curveEndpoints, isAxesOnly, isCurve, isPlot } from './curves.js'
 import { drawStudies, drawStudyAreas } from './studyPaint.js'
+import { drawLab, hitLab } from './labPaint.js'
 import { drawAxes, hitAxes } from './curveAxes.js'
 import { drawMarkers } from './curveMarkers.js'
 import { drawReferences } from './graphReference.js'
@@ -433,7 +434,7 @@ export function hitShape(ctx, o, x, y, radius = ctx.lineWidth / 2) {
   if (customInk(o)) return hitModel(ctx, o, x, y)
   if ((o.vector || o.analysis) && hitVector(o, x, y, radius)) return true
   if (o.force != null && hitForce(ctx, o, x, y)) return true
-  if (isAxesOnly(o.type)) return hitAxes(ctx, o, x, y)
+  if (isAxesOnly(o.type)) return hitAxes(ctx, o, x, y) || (!!o.plot.lab && hitLab(ctx, o, x, y, radius))
   if (isCurve(o.type) && (hitEndpoint(o, x, y) || hitAxes(ctx, o, x, y))) return true
   const { path, head, lines } = geometry(o)
   return !!(
@@ -505,6 +506,7 @@ export function drawShape(ctx, o, offset) {
     ctx.save()
     applyCuts(ctx, o)
     drawAxes(ctx, o, dashPattern(o))
+    if (o.plot.lab) drawLab(ctx, o)
     ctx.restore()
     o.plot.curves?.forEach((_, i) => drawShape(ctx, graphCurve(o, i), graphLocalFrame(o, i)))
     drawMarkers(ctx, o)

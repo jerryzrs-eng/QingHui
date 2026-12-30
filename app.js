@@ -45,6 +45,9 @@ import { addStudyHandles, linkedTraces, studyChanges, traceAt } from './study'
 import { removeTrace, withoutPeer } from './studyData'
 import { functionDomain } from './graphMath'
 import { studyPanel } from './studyPanel'
+import { openLab } from './labPanel'
+import { labPlot } from './labData'
+import { labHint, labMenu, manualLab, drawLabHandles } from './labTools'
 import { drawDraft, drawNodes, pickNode, draftBar, nodePanel } from './graphNodes'
 import { graphPanel } from './graphPanel'
 import { snapshotReference } from './graphReference'
@@ -139,6 +142,8 @@ let preserveInspector = false
 // This is a property target within a selected object, never a canvas layer.
 const geometryBar = pickBar()
 let geometryPick = null
+let labDraft = null
+const labBar = labHint()
 const pointBar = draftBar()
 let pointDraft = null, pointSnap = true
 let curveFocus = null
@@ -585,7 +590,7 @@ function installDoc(doc, decoded, changed = false, saved = false) {
   decoded.forEach((v, k) => images.set(k, v))
   d = doc
   stopGeometry()
-  pointDraft = null
+  pointDraft = labDraft = null
   pointBar.hidden = true
   pointSnap = d.snap
   modelSnap = d.snap
@@ -1128,6 +1133,8 @@ function draw() {
       ctx.restore()
     } else if (target) drawTraceGuides(ctx, target, z)
   }
+  if (labDraft && (list.length !== 1 || list[0].id !== labDraft || tool !== 'select')) labDraft = null
+  labBar.hidden = !labDraft || !!drag
   if (!pointDraft && list.length && drag?.mode !== 'create') {
     if (list.length > 1) list.forEach((o) => outline(modelFrame(o), false))
     const rotatingGroup = drag?.mode === 'rotate' && list.length > 1
@@ -1155,8 +1162,11 @@ function draw() {
     drawNodes(ctx,list[0],curveIndex(list[0]),handles,curveFocus.slot,!!drag,z,graphArea)
   if (!drag && tool === 'select' && !copySource && list.length === 1 && list[0].plot && !list[0].groups.length)
     addStudyHandles(list[0],curveIndex(list[0]),handles,whiteboard)
+  if (list.length === 1 && list[0].plot?.lab && !curve && !list[0].groups.length &&
+      tool === 'select' && !copySource && (!drag && !labDraft || drag?.mode === 'lab'))
+    drawLabHandles(ctx,list[0],handles,z,whiteboard)
   if (polyDraft || drag?.mode === 'poly') drawPolyDraft()
-  quickBounds = placeQuickBar(quickBar, !drag && adjustable ? list : [], handles, nearby,
+  quickBounds = placeQuickBar(quickBar, !labDraft && !drag && adjustable ? list : [], handles, nearby,
     { W, H, ox, oy, z, whiteboard, drawing: whiteboard && tool !== 'select', copying: !!copySource, curveFrame, curveIndex: list.length === 1 ? curveIndex(list[0]) : -1 })
   if (list[0]?.physics && !quickBar.hidden)
     quickBar.querySelector('[data-act="modelSnap"]')?.setAttribute('aria-pressed', modelSnap)
@@ -1394,6 +1404,8 @@ function trimHandles(o, c, origin) {
   ctx.restore()
 }
 function cursor(handle, inFrame = false) {
+  if (labDraft) return 'crosshair'
+  if (handle === 'labHandle' || drag?.mode === 'lab') return drag ? 'grabbing' : 'grab'
   if (handle === 'study' || drag?.mode === 'study' || handle === 'graphNode' || drag?.mode === 'graphNode' || handle === 'linePoint' || drag?.mode === 'linePoint' || handle === 'model' || drag?.mode === 'model') return drag ? 'grabbing' : 'grab'
   if (drag?.mode === 'marker') return 'grabbing'
   if (drag?.mode === 'trim' || handle === 'start' || handle === 'end') return 'ew-resize'
@@ -2048,6 +2060,12 @@ surface.onpointerdown = (e) => {
   if (tool === 'hand' || space || e.button === 1) {
     laser.clear()
     drag = { ...state, mode: 'pan', x: view().ox, y: view().oy, from: cameraState() }
+  } else if (labDraft || k === 'labHandle' && tool === 'select') {
+    const [owner] = selected()
+    const start = labDraft && pickNode(owner,-1,p,z,d.snap && !e.altKey,[],true)
+    if (labDraft && !start) return toast('请从坐标系内起笔')
+    drag = { ...state,mode:'lab',list:[owner],related:[],slot:start ? 1 : handle.slot,start }
+    return draw()
   } else if (geometryPick) {
     drag = { ...state,mode:'geometry' }
     return geometryPreview(e,true)
@@ -2233,6 +2251,7 @@ surface.onpointermove = (e) => {
     else if (drag.id === e.pointerId) drag.tip = draftPoint(e)
     return draw()
   }
+  if (drag?.mode === 'lab') return drag.id === e.pointerId && moveLab(e)
   if (drag?.mode === 'graphNode') return drag.id === e.pointerId && moveNode(e)
   if (drag?.mode === 'study') return drag.id === e.pointerId && moveStudy(e)
   if (drag?.mode === 'laser') return laser.move(e)
@@ -2503,6 +2522,7 @@ surface.onpointerup = (e) => {
     drag = null
     return finishGeometry()
   }
+  if (drag.mode === 'lab') return moveLab(e,true)
   if (drag.mode === 'draftPoint') return addPoint(e)
   if (drag.mode === 'study') {
     moveStudy(e)
@@ -2693,7 +2713,7 @@ function rewindDrag(keepPan) {
 function abort() {
   if (touches.active) return touches.reset()
   const cancelInsert = whiteboard && !continuousTool() && !['hand', 'eraser', 'lasso'].includes(tool)
-  const keepTool = drag?.mode === 'laser' || drag?.ink || drag?.originalObjects || ['geometry', 'graphNode', 'draftPoint', 'model', 'poly', 'linePoint', 'curveMove', 'curveResize', 'marker'].includes(drag?.mode)
+  const keepTool = drag?.mode === 'laser' || drag?.ink || drag?.originalObjects || ['geometry', 'lab', 'graphNode', 'draftPoint', 'model', 'poly', 'linePoint', 'curveMove', 'curveResize', 'marker'].includes(drag?.mode)
   rewindDrag(false)
   if (keepTool) return refresh()
   sel = []
@@ -2715,7 +2735,7 @@ surface.onpointercancel = surface.onlostpointercapture = (e) => {
   refresh()
 }
 surface.ondblclick = (e) => {
-  if (pointDraft || geometryPick || tool !== 'select') return
+  if (labDraft || pointDraft || geometryPick || tool !== 'select') return
   const o = at(pos(e))
   if (o?.type === 'text' && !edit) editor(o)
   if (o?.type === 'image' && !edit && selected()[0] === o) act('imageEdit')
@@ -3305,6 +3325,81 @@ function graphColor(o) {
   return colors.find((c) => !used.has(c)) || colors[curves.length % colors.length]
 }
 
+function labAction(o, action, anchor) {
+  if (action === 'new') o = null
+  else if (!isAxesOnly(o?.type) || o.groups.length) return
+  const data = o?.plot.lab
+  if (action === 'edit' || action === 'new') {
+    hideMenu()
+    return openLab(dialog, {owner:o, dark:darkPaper(sheet().bg), apply(lab,autoRange) {
+      if (!o && b.objects.length >= 50000) throw Error('本页对象已满，请先新建画布')
+      const plot = labPlot(lab,o,autoRange)
+      let target
+      if (o) {
+        target = {...o,plot}
+        replace([target])
+      } else {
+        const area = workArea()
+        const w = Math.min(area.w*.72,area.h*1.01,960/z), h = w/1.6
+        const x = area.x+(area.w-w)/2, y = area.y+(area.h-h)/2-(whiteboard ? .035*area.h : 0)
+        if (Math.max(Math.abs(x),Math.abs(y),w,h)>1e7 || h<.01) throw Error('请先将视野移回画布中心')
+        target = make('fnAxes',x,y,w,h,{plot,stroke:autoColor(sheet().bg),sw:2,autoInk:true})
+        b.objects.push(target)
+      }
+      closeProps()
+      curveFocus = copySource = null
+      layers = false
+      choose([target])
+      selectTool('select')
+      if (lab?.kind === 'manual' && !lab.manual) labDraft = target.id
+      commit()
+    }})
+  }
+  if (!data) return
+  if (action === 'fit') return popup(labMenu(data),anchor)
+  if (action === 'draw' || action === 'manual' && !data.manual) {
+    closeProps()
+    curveFocus = copySource = null
+    selectTool('select')
+    labDraft = o.id
+    return refresh()
+  }
+  const next = action === 'connect' || action === 'equation' ? {...data,[action]:!data[action]} : {...data,kind:action}
+  try {
+    replace([{...o,plot:labPlot(next,o,false)}])
+    commit()
+  } catch (error) { toast(error.message) }
+}
+
+function moveLab(e, finish = false) {
+  const length = Math.hypot(e.clientX-drag.sx,e.clientY-drag.sy)
+  if (length < (drag.start ? 8 : 2)) {
+    if (finish) {
+      if (drag.start) toast('请在坐标系内拖画一条直线')
+      rewindDrag(false)
+      draw()
+    }
+    return
+  }
+  try {
+    replace([manualLab(drag,pos(e),z,d.snap && !e.altKey)])
+  } catch (error) {
+    if (finish) {
+      rewindDrag(false)
+      toast(error.message)
+      draw()
+    }
+    return
+  }
+  drag.moved = true
+  if (finish) {
+    drag = labDraft = null
+    return commit()
+  }
+  invalidateTiles()
+  draw()
+}
+
 function startPoints(o) {
   if (o.plot.curves?.length >= 128) return toast('每个坐标系最多添加 128 条曲线')
   hideMenu()
@@ -3818,7 +3913,7 @@ window.onblur = () => {
   laser.clear()
   space = false
   touches.reset()
-  if (drag?.mode === 'laser' || drag?.ink || drag?.mark || drag?.joinable || ['geometry', 'graphNode', 'draftPoint', 'model', 'poly', 'linePoint', 'origin', 'curveMove', 'curveResize', 'lasso'].includes(drag?.mode) || (whiteboard && drag?.kind === 'pen')) {
+  if (drag?.mode === 'laser' || drag?.ink || drag?.mark || drag?.joinable || ['geometry', 'lab', 'graphNode', 'draftPoint', 'model', 'poly', 'linePoint', 'origin', 'curveMove', 'curveResize', 'lasso'].includes(drag?.mode) || (whiteboard && drag?.kind === 'pen')) {
     rewindDrag(false)
     refresh()
   }
@@ -4068,6 +4163,11 @@ function clearPage(mode) {
 function act(action, el) {
   preserveInspector = false
   if (!b || drag || mapDrag) return
+  if (labDraft && !['zoom','homeView','fit','plus','minus'].includes(action.split(':')[0])) {
+    labDraft = null
+    draw()
+    if (action === 'lab:cancel') return
+  }
   if (geometryPick) {
     if (action==='geometry:horizontal') return finishGeometry(true)
     stopGeometry()
@@ -4142,6 +4242,9 @@ function act(action, el) {
           }
         }, hideMenu), el)
       }
+      return
+    case 'lab':
+      if (arg === 'new' || list.length === 1) labAction(a,arg,el)
       return
     case 'graph':
       if (list.length === 1) graphAction(a, arg, val, el)
@@ -4774,6 +4877,10 @@ window.addEventListener('keydown', (e) => {
       act(k === 's' ? 'save' : 'export')
     }
     return
+  }
+  if (labDraft && !drag && k==='escape') {
+    e.preventDefault()
+    return act('lab:cancel')
   }
   if (geometryPick && !drag && !inputActive() && k==='escape') {
     e.preventDefault()

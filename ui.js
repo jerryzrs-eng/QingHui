@@ -1,6 +1,6 @@
 import {
   Ellipsis,
-  ChartSpline, ChartLine, DraftingCompass,
+  ChartSpline, ChartLine, ChartScatter, DraftingCompass,
   Fullscreen, Minimize, Menu, Eraser, CirclePlus, ChevronLeft, ChevronRight, PenLine,
   MousePointerSquareDashed,
   Lasso,
@@ -114,7 +114,7 @@ const icons = {
   fnPiecewise: ChartLine,
   cover: RectangleHorizontal,
   Ellipsis,
-  ChartSpline, ChartLine, DraftingCompass,
+  ChartSpline, ChartLine, ChartScatter, DraftingCompass,
   Fullscreen, Minimize, Menu, Eraser, CirclePlus, ChevronLeft, ChevronRight, PenLine,
   MousePointerSquareDashed,
   Lasso,
@@ -415,9 +415,11 @@ function plotControls(o, index = -1) {
   if (isAxesOnly(curve.type)) {
     const origin = ['O', '0', 'none'].map((v) =>
       choice('origin:' + v, v === 'none' ? '隐藏' : v, p.origin === v)).join('')
-    return '<section class="plot-controls">' + graphList(o, -1) + range + '<div class="plot-axes">' +
+    return '<section class="plot-controls">' + graphList(o, -1) +
+      row(btn('lab:edit','ChartScatter','实验数据','expand graph-adjust',p.lab ? '编辑数据' : '实验数据'),
+        p.lab ? btn('lab:fit','ChartSpline','拟合与显示','expand graph-adjust','拟合') : '') + range + '<div class="plot-axes">' +
       '<div class="row plot-origin" role="group" aria-label="原点"><span>原点</span>' + origin + '</div>' +
-      row(choice('plot:labels', '轴名', p.labels), marks()) + (p.labels ? names() : '') +
+      row(choice('plot:labels', '轴名', p.labels), marks()) + (p.labels && !p.lab ? names() : '') +
       '</div></section>'
   }
   const { formula, coeffs, name: curveName } = meta(curve.type)

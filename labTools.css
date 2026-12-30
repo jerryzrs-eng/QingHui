@@ -1,0 +1,28 @@
+.library-head .lab-entry {
+  flex: none; height: 34px; padding: 0 11px; gap: 6px;
+  background: var(--soft); color: var(--ink); border: 1px solid var(--border)
+}
+.library-head .lab-entry svg,.lab-tools svg,#labHint > svg { color:var(--blue) }
+.library-head .lab-entry:hover { background:var(--light) }
+.library-head label { min-width:0; flex-shrink:1 }
+.whiteboard .library-head .lab-entry { height:44px; font-size:15px; padding:0 14px }
+.lab-tools { width:min(308px,100vw - 38px); padding:2px }
+.lab-tools > div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px }
+.lab-tools .lab-options { border-top:1px solid var(--border); margin-top:7px; padding-top:7px }
+.lab-tools button { height:60px; flex-direction:column; gap:3px; font-size:14px; padding:0 }
+.lab-tools button b { font:italic 17px/22px Cambria,serif; color:var(--blue) }
+.lab-tools button[aria-pressed=true] { color:var(--blue); background:var(--light); font-weight:600 }
+.lab-options button { height:46px; flex-direction:row; gap:6px }
+.lab-tools > button { width:100%; margin-top:5px; height:44px; flex-direction:row; gap:6px }
+#labHint {
+  position:absolute; top:10px; left:50%; transform:translateX(-50%); padding-left:14px;
+  border-radius:10px; box-shadow:0 4px 16px #0002; background:white; color:var(--ink);
+  align-items:center; gap:9px; font-size:15px; white-space:nowrap; z-index:3
+}
+#labHint:not([hidden]) { display:flex }
+.whiteboard #labHint { background:#25313d }
+#labHint button { height:44px; width:44px }
+@media (max-width:550px) {
+  .library-head .lab-entry { font-size:0 !important; gap:0; padding:0 10px }
+  .library-head b { white-space:nowrap }
+}

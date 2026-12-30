@@ -108,6 +108,11 @@ function layout(ctx, o) {
     const overlaps = (r) =>
       left < r.right + 3 && right > r.left - 3 && top < r.bottom + 2 && bottom > r.top - 2
     if (labels.some(overlaps)) return
+    if (!force && plot.lab?.points.some(([u,v]) => {
+      const px = (u-xMin)*w/(xMax-xMin), py = (yMax-v)*h/(yMax-yMin)
+      const margin = Math.max(4,size*.38)
+      return px > left-margin && px < right+margin && py > top-margin && py < bottom+margin
+    })) return
     // Prefer the other side of the axis to printing a digit across a stroke.
     // Probe in local units so the same label positions survive zoom and export.
     if (path && !force && [0.18, 0.5, 0.82].some((f) => ctx.isPointInStroke(path, left + width * f, cy))) return

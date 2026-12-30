@@ -1,6 +1,7 @@
 import { curveParamError, curvePresets, isAxesOnly, piecewiseSpec, polylineSpec } from './curves.js'
 import { readCuts, record } from './validateValues.js'
 import { readReference } from './graphReference.js'
+import { readLab } from './labValidate.js'
 import { readStudy } from './studyData.js'
 
 const limit = 100000
@@ -282,6 +283,7 @@ export function readPlot(spec, source, previous) {
     plot[key] = text.trim()
   }
   if (!isAxesOnly(spec.type)) {
+    if ('lab' in source) throw Error('实验数据需要独立直角坐标系')
     if ('curves' in source) throw Error('函数曲线不能嵌套')
     if (source.study !== undefined) {
       plot.study = readStudy(source.study)
@@ -296,6 +298,7 @@ export function readPlot(spec, source, previous) {
     throw Error('无效的直角坐标系设置')
   plot.labels = source.labels
   plot.origin = source.origin
+  if (source.lab !== undefined) plot.lab = source.lab === previous?.lab ? source.lab : readLab(source.lab)
   if (source.curves !== undefined) {
     if (!Array.isArray(source.curves)) throw Error('无效的曲线列表')
     if (source.curves.length > maxCurves) throw Error('每个坐标系最多添加 ' + maxCurves + ' 条曲线')

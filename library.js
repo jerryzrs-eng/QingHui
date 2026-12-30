@@ -75,6 +75,7 @@ export function shapeLibrary() {
   root.innerHTML = `
     <div class="library-head">
       <b>形状库</b>
+      ${btn('lab:new','ChartScatter','实验数据','lab-entry','实验数据',19)}
       ${whiteboard ? '' : btn('shortcut:force', 'phyForce', '受力分析', '', '受力分析')}
       <label>${icon('Search', 16)}
         <input type="search" id="shapeSearch" placeholder="搜索形状" aria-label="搜索形状" autocomplete="off">
