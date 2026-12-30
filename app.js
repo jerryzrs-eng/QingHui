@@ -9,7 +9,6 @@ import {
   initial,
   decode,
   readBitmap,
-  renderExport,
   inkBounds,
   images,
   render,
@@ -32,7 +31,7 @@ import { axisOf, throughPoint } from './construction'
 import { smartPoint, drawSmartGuide } from './smartSnap'
 import { snapAngle, snapPoint, lineOffset } from './angles'
 import { placeQuickBar, showAngle, quickMenu, positionQuickMenu, offsetResizeHandle, drawOriginHandle } from './selectionUI'
-import { visibleObjects, invalidateTiles, contentBounds, limitedScale } from './infinite'
+import { visibleObjects, invalidateTiles, contentBounds } from './infinite'
 import { findConnection } from './connectionSites'
 import { keepSpringPins, handleLink, lineEnds, setEnds, syncConnections, relatedLines, detachStandalone } from './connections'
 import { shapeLibrary, rememberShape } from './library'
@@ -53,7 +52,10 @@ import { curveBox, moveCurve, resizeCurve, copyCurve, appendCurve } from './grap
 import { joinCurve, joinTarget, drawJoinTarget } from './graphJoin'
 import { editMarker, markerAt, pickMarker } from './markerEdit'
 import { hitOrigin } from './curveAxes'
-import { exportImage, validateSize } from './export'
+import { printDialog } from './print'
+import { openPdf } from './pdfImport'
+import { openMaterials } from './materials'
+import { recoveryDialog, rememberFile } from './recovery'
 import { copySelectionImage } from './selectionImage'
 import { openImagePanel } from './imagePanel'
 import { validate } from './validate'
@@ -420,7 +422,7 @@ async function saveLocal() {
   if (!db) return draftError()
   const seq = ++saveSequence
   try {
-    await writeDraft(db, localProject(), dirty)
+    await writeDraft(db, localProject(), dirty, null, { revision })
     if (seq === saveSequence) draftSaved()
   } catch {
     if (seq === saveSequence) draftError()
@@ -618,7 +620,7 @@ function resumeView(saved) {
 }
 // The old document remains live until all imported bitmaps decode and the
 // previous/current pair has been durably written in one transaction.
-async function switchProject(doc, source, savedView) {
+async function switchProject(doc, source, savedView, filename) {
   if (scratch) return
   const owner = d
   const originalStatus = $('#saved').textContent
@@ -641,7 +643,7 @@ async function switchProject(doc, source, savedView) {
   try {
     if (db) {
       if (previous) validate(previous)
-      await writeDraft(db, savedView ? { ...doc, boardView: savedView } : doc, changed, previous)
+      await writeDraft(db, savedView ? { ...doc, boardView: savedView } : doc, changed, previous, { source, filename })
     } else if (dirty) throw Error('No draft storage')
   } catch {
     draftError('未能备份，已保留当前工程')
@@ -2811,6 +2813,8 @@ web?.addEventListener('message', ({ data }) => {
   else if (data === 'confirm-exit') confirmExit()
   else if (data.startsWith('saved:')) {
     if (data.toLowerCase().endsWith('.qinghui') && manualRevision === revision) {
+      if (!scratch && !drag && !mapDrag && !menu.firstElementChild?.previewing)
+        rememberFile(db, localProject(), data.slice(6))
       fileSaved = true
       setDirty(false)
       persist(false)
@@ -2906,71 +2910,45 @@ function help() {
         ['复制一份 / 全选', 'Ctrl + D / Ctrl + A'],
         ['撤销 / 重做', 'Ctrl + Z / Ctrl + Y'],
         ['打开 / 保存工程副本', 'Ctrl + O / Ctrl + S'],
-        ['导出当前画布', 'Ctrl + E'],
+        ['导出图片或 PDF', 'Ctrl + E'],
       ]
         .map(([n, k]) => '<div><span>' + k + '</span>' + n + '</div>')
         .join('') +
       '</div><p>选中物理模型后，拖蓝色角点等比缩放，拖金色控制点调节，点「调节」设置参数和显示内容。</p>' + (whiteboard ? '<p>再次点书写或擦除可调整工具。像素擦保留文字、图片和参数化模型，对象擦删除碰到的整个未锁定对象。</p>' :
-        '<p>可直接粘贴截图，或将图片拖入画布。右键标签页可管理画布。自动保存仅保留本机最近一次工作，请及时保存工程副本。</p>'),
+        '<p>可直接粘贴截图，或将图片拖入画布。右键标签页可管理画布。「最近与历史」保留有限的本机副本，请及时保存工程副本。</p>'),
     '知道了',
   )
 }
 function exportDialog() {
-  const page = sheet()
-  const view = workArea()
-  const all = page.infinite ? contentBounds(page.objects) : null
-  function settings() {
-    const entire = $('#exportRange')?.value === 'all' && all
-    const rect = entire || view
-    const requested = Number($('#scale').value) * (page.infinite && !entire ? z : 1)
-    const scale = page.infinite ? limitedScale(rect, requested) : requested
-    const objects = entire ? page.objects : nearby
-    return { output: { ...page, ...rect, objects }, scale, limited: scale < requested }
-  }
-  modal(
-    '导出当前画布',
-    '<p>' + esc(b.name) + (page.infinite ? '　无限画布' : '　' + page.w + ' × ' + page.h + ' px') + '</p>' +
-      (page.infinite ? '<label class="row">导出范围<select id="exportRange"><option value="view">当前视野</option>' +
-        '<option value="all"' + (all ? '' : ' disabled') + '>全部内容</option></select></label>' : '') +
-      '<label class="row">文件格式<select id="format"><option value="png">PNG 图片</option><option value="jpg">JPG 图片</option><option value="pdf">PDF 文档</option></select></label><label class="row">导出比例<select id="scale">' +
-      [0.1, 0.25, 0.5, 1, 2, 3, 4]
-        .map((n) => '<option ' + (n === 1 ? 'selected' : '') + ' value="' + n + '">' + n + '×</option>')
-        .join('') +
-      '</select></label><label id="alphaLabel"><input type="checkbox" id="alpha"> 透明背景</label><p id="dimension"></p>',
-    '导出',
-    () => {
-      const { output, scale } = settings()
-      const format = $('#format').value, name = b.name, assets = d.assets
-      if (validateSize(output, scale)) return false
-      // An offscreen bitmap may still be decoding when the user resumes editing.
-      output.objects = output.objects.map((o) => ({ ...o }))
-      exportImage(output, format, scale, $('#alpha').checked, (ctx, board) => {
-        ctx.translate(-board.x, -board.y)
-        return renderExport(ctx, board, assets)
-      })
-        .then((blob) => download(blob, name + '.' + format))
-        .catch((e) => toast(e.message))
+  printDialog({ doc: d, page: sheet(), selected: selected(), previewArea, W, H, modal, download })
+}
+function importPdf(file) {
+  if (!file || dialog.open || exitPrompt || drag || switching) return
+  if (scratch) return toast('请先将草稿转为新页，或丢弃后返回')
+  const owner = d, original = b
+  openPdf({
+    file, dialog, web, toast, page: sheet(), remaining: 4096 - d.boards.length,
+    area: workArea(), dark: darkPaper(sheet().bg),
+    insert({ assets, pages, question }) {
+      if (owner !== d || original !== b || scratch || exitPrompt || drag)
+        throw Error('当前画布已改变，请重新导入')
+      Object.assign(d.assets, assets)
+      if (question) {
+        b.objects.push(question)
+        choose([])
+        tool = whiteboard ? 'pen' : 'select'
+        commit()
+      } else {
+        d.boards.splice(d.boards.indexOf(b) + 1, 0, ...pages)
+        switchBoard(pages[0], true)
+      }
     },
-  )
-  const update = () => {
-    const format = $('#format').value
-    const { output, scale, limited } = settings()
-    $('#alphaLabel').hidden = format !== 'png'
-    const error = validateSize(output, scale)
-    $('#dimension').textContent =
-      error ||
-      '输出 ' +
-        Math.max(1, Math.round(output.w * scale)) +
-        ' × ' +
-        Math.max(1, Math.round(output.h * scale)) +
-        ' px' +
-        (limited ? ' · 已等比缩小' : '') +
-        (format === 'pdf' ? ' · 单页位图 PDF' : '')
-    $('dialog .primary').disabled = !!error
-  }
-  $('#format').onchange = $('#scale').onchange = update
-  if (page.infinite) $('#exportRange').onchange = update
-  update()
+  })
+}
+$('#pdfFile').onchange = (e) => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  importPdf(file)
 }
 function readImage(file) {
   return new Promise((ok, fail) => {
@@ -3039,7 +3017,7 @@ $('#file').onchange = async (e) => {
     confirmAction(
       '打开「' + esc(doc.name) + '」？当前非空工程会作为上一份草稿，替换之前的备份。',
       '打开',
-      () => switchProject(doc, 'file'),
+      () => switchProject(doc, 'file', undefined, file.name),
     )
   } catch {
     toast('无法打开文件，请选择有效的 .qinghui 工程')
@@ -3048,7 +3026,10 @@ $('#file').onchange = async (e) => {
 stage.ondragover = (e) => e.preventDefault()
 stage.ondrop = (e) => {
   e.preventDefault()
-  if (!edit) importFiles([...e.dataTransfer.files], pos(e))
+  if (edit || dialog.open || exitPrompt) return
+  const files = [...e.dataTransfer.files]
+  if (files.length === 1 && /[.]pdf$/i.test(files[0].name)) return importPdf(files[0])
+  importFiles(files, pos(e))
 }
 function inputActive() {
   return dialog.open || exitPrompt?.open || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
@@ -3701,14 +3682,17 @@ const fileItems = [
   ['new', 'FilePlus2', '新建工程'],
   ['open', 'FolderOpen', '打开工程', 'Ctrl+O'],
   ['save', 'Save', '保存工程副本', 'Ctrl+S'],
+  ['recovery', 'Files', '最近与历史'],
   ['previousDraft', 'Undo2', '上一份草稿'],
   ['renameDoc', 'FilePenLine', '重命名工程'],
   null,
   ['add', 'Plus', '新建画布', 'Ctrl+T'],
+  ['pdf', 'FileDown', '导入 PDF'],
+  ['materials', 'SquareStack', '素材库'],
   ['lesson', 'BookMarked', '课前状态'],
   ['nav:open', 'Map', '视野导航'],
   ['sample', 'LayoutTemplate', '插入示例画布'],
-  ['export', 'Download', '导出当前画布', 'Ctrl+E'],
+  ['export', 'Download', '导出图片或 PDF', 'Ctrl+E'],
   null,
   ['help', 'Keyboard', '快捷键与操作', '?'],
 ]
@@ -4107,7 +4091,7 @@ function act(action, el) {
       !['boardMenu','pages','more','file','help','zoomMenu','zoom','homeView','fit','plus','minus','minimize'].includes(cmd))
     finishPoly()
   const list = selected(), a = list[0]
-  if (scratch && ['open', 'new', 'add', 'pages', 'tab', 'prev', 'next', 'sample', 'previousDraft',
+  if (scratch && ['open', 'new', 'add', 'pages', 'tab', 'prev', 'next', 'sample', 'previousDraft', 'pdf', 'recovery',
     'renameTab', 'cloneTab', 'removeTab', 'renameDoc', 'lesson'].includes(cmd)) {
     return toast('请先将草稿转为新页，或丢弃后返回')
   }
@@ -4187,6 +4171,24 @@ function act(action, el) {
       updateSaveLabels()
       positionBoardMenu()
       return
+    case 'pdf':
+      $('#pdfFile').click()
+      return
+    case 'materials':
+      return openMaterials({
+        dialog, download, toast, save: arg === 'save', list, page: sheet(), assets: d.assets, area: workArea(),
+        insert(objects, assets) {
+          Object.assign(d.assets, assets)
+          adaptInk(objects, sheet().bg)
+          b.objects.push(...objects)
+          choose(objects)
+          layers = false
+          tool = 'select'
+          commit()
+        },
+      })
+    case 'recovery':
+      return recoveryDialog({ db, dialog, modal, switchProject, toast, localProject, protectDraft, previewArea })
     case 'previousDraft':
       previousDialog()
       return
@@ -4202,7 +4204,7 @@ function act(action, el) {
       return
     case 'forgetDraft':
       dialog.close()
-      confirmAction('永久删除上一份草稿？当前工程和已另存的文件会保留。', '删除备份', async () => {
+      confirmAction('删除上一份草稿？当前工程、历史草稿和已保存文件会保留。', '删除备份', async () => {
         try {
           await forgetPrevious(db)
           toast('已删除上一份草稿')
@@ -4320,7 +4322,10 @@ function act(action, el) {
         validate(doc)
         manualRevision = revision
         download(new Blob([JSON.stringify(doc)], { type: 'application/octet-stream' }), d.name + '.qinghui')
-        if (!web) setDirty(false)
+        if (!web) {
+          rememberFile(db, localProject(), d.name + '.qinghui')
+          setDirty(false)
+        }
       } catch (e) {
         toast(e.message)
       }

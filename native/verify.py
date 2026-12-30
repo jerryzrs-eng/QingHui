@@ -37,7 +37,8 @@ def verify(executable, page):
         table += 20
     assert libs and libs <= {'KERNEL32.DLL', 'MSVCRT.DLL', 'OLE32.DLL', 'SHELL32.DLL',
                              'SHLWAPI.DLL', 'USER32.DLL', 'GDI32.DLL', 'ADVAPI32.DLL',
-                             'OLEAUT32.DLL', 'COMDLG32.DLL'}, libs
+                             'OLEAUT32.DLL', 'COMDLG32.DLL', 'SHCORE.DLL', 'COMBASE.DLL',
+                             'API-MS-WIN-CORE-WINRT-L1-1-0.DLL', 'API-MS-WIN-CORE-WINRT-STRING-L1-1-0.DLL'}, libs
 
     resources = raw(u32(opt + 128))
 

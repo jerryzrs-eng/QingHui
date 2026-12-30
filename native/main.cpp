@@ -57,6 +57,8 @@ static ComPtr<T> callback(HRESULT (STDMETHODCALLTYPE T::*)(A,B), Fn fn) {
 #define EVENT(T, fn) callback<T, IID_##T>(&T::Invoke, fn).Get()
 #define CHECK(call) do { HRESULT hr_ = (call); if (FAILED(hr_)) return hr_; } while (false)
 
+#include "pdf.h"
+
 static void failure(HRESULT hr) {
     PostMessageW(window, ErrorMessage, static_cast<WPARAM>(hr), 0);
 }
@@ -154,6 +156,7 @@ static HRESULT receivedMessage(ICoreWebView2 *, ICoreWebView2WebMessageReceivedE
     LPWSTR value = nullptr;
     if (SUCCEEDED(args->TryGetWebMessageAsString(&value)) && value) {
         if (!wcscmp(value, L"dirty")) dirty = true;
+        else if (!wcsncmp(value, L"pdf:", 4)) pdf::request(value, args);
         else if (!wcscmp(value, L"clean")) dirty = false;
         else if (!wcscmp(value, L"fullscreen-on") || !wcscmp(value, L"fullscreen-off")) {
             if (!PostMessageW(window, FullscreenMessage, !wcscmp(value, L"fullscreen-on"), 0))
@@ -178,6 +181,7 @@ static HRESULT chooseFile(const wstring &name, wstring &target) {
     auto ext = PathFindExtensionW(name.c_str());
     static const COMDLG_FILTERSPEC types[] = {
         {L"轻绘工程 (*.qinghui)", L"*.qinghui"},
+        {L"轻绘素材包 (*.qhlib)", L"*.qhlib"},
         {L"PNG 图片 (*.png)", L"*.png"},
         {L"JPEG 图片 (*.jpg)", L"*.jpg"},
         {L"JPEG 图片 (*.jpeg)", L"*.jpeg"},
@@ -413,6 +417,9 @@ static bool setFullscreen(bool enable) {
 
 static LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+    case WM_TIMER:
+        if (wp == pdf::Timer && FAILED(pdf::tick())) pdf::error(pdf::task.id);
+        return 0;
     case WM_GETMINMAXINFO: {
         if (isFullscreen(hwnd)) return 0;
         auto mm = reinterpret_cast<MINMAXINFO*>(lp);
@@ -493,6 +500,7 @@ static LRESULT CALLBACK procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         DestroyWindow(hwnd);
         return 0;
     case WM_DESTROY:
+        pdf::close();
         if (controller) controller->Close();
         browser.Reset();
         controller.Reset();
@@ -515,7 +523,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         CloseHandle(instanceLock);
         return 0;
     }
-    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
+    if (FAILED(RoInitialize(RO_INIT_SINGLETHREADED))) return 1;
     WNDCLASSW cls{};
     cls.lpfnWndProc = procedure;
     cls.hInstance = instance;
@@ -539,7 +547,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }
-    CoUninitialize();
+    RoUninitialize();
     if (instanceLock) CloseHandle(instanceLock);
     return static_cast<int>(m.wParam);
 }

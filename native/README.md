@@ -11,6 +11,14 @@
 - 白板画布列表使用 `IntersectionObserver` 追踪可见行，每张缩略图的绘制缓冲区至多 168 × 96 像素。仅绘制预览范围内的对象，复用主画布已有图片，其他图片逐张解码，绘制后关闭临时位图。行离开列表或菜单关闭时取消待绘任务并释放画布。
 - 无限画布默认导出当前视野。导出全部内容时，按可见对象的范围向四周各扩展 16 个画布像素，按绘制顺序解码所需图片。输出上限为 3200 万像素，单边不超过 32767 像素，超限时下调无限画布的导出比例。
 
+## PDF 试卷导入
+
+- 桌面版从文件选择器或拖放的本地 PDF 取得 WebView2 File 对象。宿主只接受这份对象，不接收脚本指定的文件路径。通过 Windows.Data.Pdf 异步加载和渲染，使用只读共享缓冲区传送单张 PNG。原 PDF 和路径不进入工程。无需另带 PDF 运行库。浏览器备用版仍可打开已导入题图的工程并导出 PDF。
+- `pdf.h` 只声明 MinGW 缺少的 WinRT 接口槽位。Windows 与交叉构建均链接系统的 RuntimeObject 和 Shcore。使用 WebView2 的附加对象和共享缓冲区接口，请保持运行时已更新。可参见 [WebView2 文件传递](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/javascript/webview#postmessagewithadditionalobjects) 与 [Windows PDF 接口](https://github.com/microsoft/windows-rs/blob/master/crates/libs/windows/src/Windows/Data/Pdf/mod.rs)。
+- `pdf_import.py` 模拟宿主，验证触控框题、快速点按、页码、深色适配、极小缩放、批量撤销和中途取消。发行前还应在独立 WebView2 用户资料中运行 EXE，检查实际 PDF 的翻页、选区、取消后文件释放及损坏文件提示。
+- `materials.py` 用两个独立配置迁移可编辑电路。素材库位于独立的 `qinghui-materials` IndexedDB。复制 EXE 不会携带素材，需要导出 `.qhlib`。清除本机资料前请先另存工程和素材。
+- `recovery.py` 验证定时恢复、容量淘汰和事务失败。历史索引和副本保留在现有草稿数据库，不改变原版的当前草稿和上一份草稿键。 `print.py` 检查 PDF 目录、分页、白底、课前状态、批注与取消。
+
 ## 在 Windows 11 x64 上构建
 
 先确保命令行能调用 Python 3（`py -3` 或 `python`）。在项目根目录运行 `.\build.bat`，也可以在允许执行脚本的 PowerShell 里运行 `.\build.ps1`。批处理使用 Windows 自带的 PowerShell 5.1，不修改系统执行策略。路径可以包含中文和空格。
@@ -21,7 +29,7 @@
 
 ### 测试
 
-安装 `playwright Pillow PyMuPDF` 后执行 `.\build.bat -Test`，会先校验 EXE，再运行 `tests/` 中的 26 套测试。测试使用独立的浏览器配置，模拟原生消息。
+安装 `playwright Pillow PyMuPDF` 后执行 `.\build.bat -Test`，会先校验 EXE，再运行 `tests/` 中的 125 项 Node 单元测试及 50 组浏览器回归。测试使用独立的浏览器配置，模拟原生消息。
 
 - `long_class.py` 覆盖密集、分散和跨页笔迹，检查 5,000 笔后连续撤销和重做 50 次、重启恢复。计时只包含同步事件处理，不包含屏幕显示延迟。测试中记录的内存是垃圾回收后的 JS 堆。
 - `drafts.py` 注入存储空间不足、事务中断和损坏草稿，检查回滚、上一份草稿、未保存提示及连续书写的定时保存。`protection.py` 检查白板锁定、解锁、清理范围、擦除和混合历史。
@@ -70,5 +78,5 @@ python3 native/verify.py
 
 - 内置 HTML 使用固定来源 `https://qinghui.invalid/`，由进程内的 WebResourceRequested 回调直接提供。其他 HTTP 请求返回 404。跳转、弹窗、浏览器缩放与浏览器快捷键已禁用。
 - 页面可调用 `window.chrome.webview.postMessage('dirty')` 标记未保存，成功保存后发送 `'clean'`。处于全屏白板或有未保存更改时，宿主拦截关闭请求并向页面发送 `confirm-exit`，由页面显示确认框并返回 `exit-cancelled` 或 `exit-confirmed`。宿主在 WebView2 回调返回后再关闭窗口，保存进行中仍会阻止退出。
-- 页面通过 Blob 下载链接发起保存。宿主在 WebView2 回调之外打开 Windows 文件对话框，支持 qinghui、png、jpg、jpeg、pdf。保存完成时，通过 WebView2 的 message 事件返回 `saved:` 加用户选定的文件名。取消或失败时返回 `cancelled:` 或 `failed:` 和当时的文件名。
+- 页面通过 Blob 下载链接发起保存。宿主在 WebView2 回调之外打开 Windows 文件对话框，支持 qinghui、qhlib、png、jpg、jpeg、pdf。保存完成时，通过 WebView2 的 message 事件返回 `saved:` 加用户选定的文件名。取消或失败时返回 `cancelled:` 或 `failed:` 和当时的文件名。
 - 建议发布前在 Windows 11 上分别复测无草稿启动、恢复有限页与无限页、F11 切换、远距离平移后回到原点、当前视野和全部内容导出。另需检查中文输入与文件名、剪贴板、跨屏 DPI、项目保存和恢复、取消导出以及未保存退出提示。

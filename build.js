@@ -25,6 +25,7 @@ fs.writeFileSync(
     read('style.css') + read('whiteboard.css') + read('quickStyles.css') + read('physics.css') + read('lineMenu.css') + read('lineMath.css') + read('graphPanel.css') + read('graphNodes.css') + read('geometryTools.css') + read('imagePanel.css') +
     read('navigation.css') + read('miniMap.css') + read('scratch.css') +
     read('study.css') + read('piecewise.css') +
+    read('print.css') + read('pdfImport.css') + read('materials.css') + read('recovery.css') +
     '</style><body><!--' +
     read(path.join(lucide, 'LICENSE')) +
     '--><script>' +

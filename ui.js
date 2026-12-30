@@ -281,7 +281,7 @@ export function shell(logo) {
  <button id="doc" data-act="renameDoc" title="重命名工程"></button>
  <span class="grow"></span><div id="saved"></div>
  ${btn('whiteboard', 'Fullscreen', '全屏白板  F11', 'enter-board', '<span>白板</span>', 17)}
- ${btn('save', 'Save', '保存工程副本  Ctrl+S')}<i></i>${btn('export', 'Download', '导出当前画布  Ctrl+E', 'primary', '导出', 17)}
+ ${btn('save', 'Save', '保存工程副本  Ctrl+S')}<i></i>${btn('export', 'Download', '导出图片或 PDF  Ctrl+E', 'primary', '导出', 17)}
  </header>
  <nav>${tools.map((t) => (t ? btn('tool:' + t[0], t[1], t[2] + '  ' + t[3], 'tool', t[2], 22) : '<hr>')).join('')}<div class="grow"></div>${btn('help', 'CircleHelp', '使用帮助与快捷键  ?', 'help', '', 21)}</nav>
  <main><div id="paper"></div><canvas id="surface" tabindex="0"></canvas>
@@ -291,6 +291,7 @@ export function shell(logo) {
  <aside><div class="tabhead">${btn('props', 'SlidersHorizontal', '属性', '', '属性', 16)}${btn('layers', 'Layers', '图层', '', '图层', 16)}</div><div id="panel"></div>${btn('help', 'Keyboard', '查看快捷键', 'foot', '快捷键 <span class="grow"></span><kbd>?</kbd>', 17)}</aside>
  <footer><div id="tabs"></div>${btn('add', 'Plus', '新建画布  Ctrl+T', 'add')}<div class="grow"></div>
  <div id="zoom">${btn('minus', 'Minus', '缩小')}<button data-act="zoomMenu" id="percent"></button>${btn('plus', 'Plus', '放大')}<i></i>${btn('fit', 'Maximize', '适应窗口  Ctrl+0')}${btn('focus', 'PanelRightClose', '收起属性栏  Tab')}</div></footer>
+ <input id="pdfFile" type="file" accept=".pdf,application/pdf" hidden>
  <input id="file" type="file" accept=".qinghui" hidden><input id="picture" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden multiple>
  <div id="menu" hidden></div><dialog></dialog>`
 }

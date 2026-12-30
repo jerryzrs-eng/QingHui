@@ -84,6 +84,7 @@ function populateBar(bar, list, curveIndex, whiteboard) {
     bar.classList.toggle('force-bar', force)
     const actions = btn('copy', 'Copy', curve ? '复制这条曲线' : graph ? '复制整个坐标系' : '复制') +
       btn('copyImage', 'FileImage', '复制为图片') +
+      (curve ? '' : btn('materials:save', 'BookmarkPlus', '收藏为素材')) +
       (photo ? btn('imageEdit', 'Crop', '裁剪与调色') : '') +
       graphButtons +
       (graph && !curve ? btn('graph:points', 'ChartLine', '逐点折线', 'graph-start', '折线') : '') +
@@ -99,14 +100,15 @@ function populateBar(bar, list, curveIndex, whiteboard) {
       (model ? btn('modelPanel', 'Settings2', '模型调节', 'model-open', '调节') : '') +
       (model === 'interactive' ? btn('modelSnap', '', '模型吸附', 'model-snap', '吸附') : '') +
       (diagram ? btn('diagram','DraftingCompass',diagram+'与作图','diagram-open',force ? '' : diagram) : '') +
-      (force ? btn('toggle:components', 'phyComponents', '正交分解') : '') +
       (curve?.transform ? btn('graph:reset', 'RefreshCw', '还原曲线位置和缩放') : '') +
       (extra ? btn(extra, ...extraButtons[extra]) : '') +
       (whiteboard && !curve ? btn('lock', 'LockKeyhole', '锁定选区') : '') + '<i></i>' +
       keys.map((key) => styleButton(key, text, line)).join('') +
       (keys.length ? '<i></i>' : '') + (curve ? btn('graph:remove', 'Trash2', '删除这条曲线')
         : btn('delete', 'Trash2', graph ? '删除整个坐标系' : '删除'))
-    bar.innerHTML = force ? '<span class="force-grip" title="拖动快捷栏"></span><div>' + forceButtons() + '</div><div>' + actions + '</div>' : actions
+    bar.innerHTML = force ? '<span class="force-grip" title="拖动快捷栏"></span><div>' +
+      forceButtons() + btn('toggle:components', 'phyComponents', '正交分解') +
+      '</div><div>' + actions + '</div>' : actions
   }
   // Preserve the active menu's anchor and keyboard focus during redraws.
   if (adjustableGraph) bar.querySelector('[data-act="graph:study"]').setAttribute('aria-pressed',

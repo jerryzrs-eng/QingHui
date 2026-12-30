@@ -156,11 +156,11 @@ export function boardMenu(d, zoom, lesson, scratch) {
     grid([
       ['new', 'FilePlus2', '新建工程'], ['open', 'FolderOpen', '打开工程'],
       ['save', 'Save', '保存工程'], ['export', 'Download', '导出'],
+      ['pdf', 'FileDown', '导入 PDF'], ['materials', 'SquareStack', '素材库'],
+      ['recovery', 'Files', '最近与历史'], ['nav:open', 'Map', '视野导航'],
       ['boardSetup', 'Settings2', '画布设置'], ['sample', 'LayoutTemplate', '示例'],
       ['help', 'CircleHelp', '帮助'], ['whiteboard', 'PanelsTopLeft', '编辑布局', '返回编辑布局  F11'],
     ]) + '<hr>' +
-    btn('nav:open', 'Map', '视野导航', 'wb-wide lesson-entry',
-      '视野导航<span class="grow"></span><span>书签与草稿板</span>' + icon('ChevronRight', 16)) +
     btn('lesson', 'BookMarked', '课前状态', 'wb-wide lesson-entry',
       '课前状态<span class="grow"></span><span>' + (lesson ? '恢复或更新' : '设定本页') + '</span>' + icon('ChevronRight', 16)) +
     '<div class="wb-row wb-manage">' +

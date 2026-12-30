@@ -122,7 +122,9 @@ def exercise(page):
     assert clamped['x'] + clamped['width'] < 1240 and clamped['y'] + clamped['height'] < 760
     move_bar(108, 156)
     rows = bar.locator('button').evaluate_all('(bs) => bs.map(b => b.getBoundingClientRect().top)')
-    assert len(set(rows[:7])) == len(set(rows[7:])) == 1 and rows[7] > rows[0]
+    # Seven symbols plus their resolution toggle, then the object tools.
+    assert len(set(rows[:8])) == len(set(rows[8:])) == 1 and rows[8] > rows[0]
+    expect(bar.locator('[data-act="materials:save"]')).to_be_visible()
     # The new arrow is already selected, including its tip handle.
     drag((813, 221), (852, 184))
     assert len(objects()) == 2 and dist(ends(objects()[-1])[1], (852, 184)) < .02

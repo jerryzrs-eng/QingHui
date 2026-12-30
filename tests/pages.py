@@ -84,6 +84,9 @@ def exercise(page):
         check_notice_position()
 
     def check_notice_position():
+        # ResizeObserver updates the row count on the next frame. Do not
+        # compare a pre-resize notice with a post-resize dock.
+        page.wait_for_function("document.querySelector('#dock').dataset.fit.startsWith(innerWidth + '/' + innerHeight + '/')")
         rect = notice.bounding_box()
         assert abs(rect["x"] + rect["width"] / 2 - page.viewport_size["width"] / 2) <= 2
         gap = dock.bounding_box()["y"] - (rect["y"] + rect["height"])

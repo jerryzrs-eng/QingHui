@@ -17,8 +17,19 @@ export function validateSize(board, scale) {
   return ''
 }
 
-// Embed the encoded JPEG directly, without base64 or a copy of its bytes in JS.
-function pdfPage(jpeg, width, height, board) {
+// PDF text strings with a UTF-16BE BOM preserve Chinese titles, punctuation
+// and surrogate pairs without allowing a page name to inject PDF operators.
+function pdfTitle(text) {
+  let hex = 'FEFF'
+  for (let i = 0; i < text.length; i++) hex += text.charCodeAt(i).toString(16).padStart(4, '0')
+  return '<' + hex + '>'
+}
+
+// Render one sheet at a time. Only the compressed JPEG blobs survive between
+// pages, without base64 or another copy of their bytes in the JS heap.
+export async function exportPDF(titles, getPage, render) {
+  const total = titles.length
+  if (!total) throw new Error('请先选择要导出的画布。')
   const parts = []
   const offsets = []
   let length = 0
@@ -32,26 +43,43 @@ function pdfPage(jpeg, width, height, board) {
     append(`${offsets.length} 0 obj\n`, ...items, '\nendobj\n')
   }
 
-  // CSS pixels are 1/96 in. Keep the media box within PDF's 14,400-unit limit.
-  const unit = Math.max(1, Math.ceil((Math.max(board.w, board.h) * 0.75) / 14400))
-  const w = ((board.w * 0.75) / unit).toFixed(4)
-  const h = ((board.h * 0.75) / unit).toFixed(4)
-  const commands = `q\n${w} 0 0 ${h} 0 0 cm\n/Art Do\nQ\n`
+  // Each page uses three consecutive objects: page, image, paint commands.
+  const ref = (i) => `${3 + i * 3} 0 R`
+  const outline = 3 + total * 3
+  const indexed = !!titles[0] || total > 1
   append('%PDF-1.6\n%', new Uint8Array([255, 255, 255, 255]), '\n')
-  object('<< /Type /Catalog /Pages 2 0 R >>')
-  object('<< /Type /Pages /Count 1 /Kids [3 0 R] >>')
-  object(
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /UserUnit ${unit} `,
-    '/Resources << /XObject << /Art 4 0 R >> >> /Contents 5 0 R >>',
-  )
-  object(
-    `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} `,
-    `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.size} >>\n`,
-    'stream\n',
-    jpeg,
-    '\nendstream',
-  )
-  object(`<< /Length ${commands.length} >>\nstream\n`, commands, 'endstream')
+  object('<< /Type /Catalog /Pages 2 0 R ', indexed ? `/Outlines ${outline} 0 R` : '', ' >>')
+  object(`<< /Type /Pages /Count ${total} /Kids [${titles.map((_, i) => ref(i)).join(' ')}] >>`)
+  for (let i = 0; i < total; i++) {
+    const { output, scale, paper = output } = getPage(i)
+    const jpeg = await exportImage(output, 'jpg', scale, false, render)
+    if (length + jpeg.size > 256 * 1024 * 1024)
+      throw new Error('PDF 超过 256 MB，请降低比例或分批导出。')
+    const [width, height] = dimensions(output, scale)
+    // CSS pixels are 1/96 in. Keep the media box within PDF's 14,400-unit limit.
+    const unit = Math.max(1, Math.ceil((Math.max(paper.w, paper.h) * 0.75) / 14400))
+    const w = ((paper.w * 0.75) / unit).toFixed(4)
+    const h = ((paper.h * 0.75) / unit).toFixed(4)
+    const commands = `q\n${w} 0 0 ${h} 0 0 cm\n/Art Do\nQ\n`
+    object(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /UserUnit ${unit} `,
+      `/Resources << /XObject << /Art ${i * 3 + 4} 0 R >> >> /Contents ${i * 3 + 5} 0 R >>`,
+    )
+    object(
+      `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} `,
+      `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.size} >>\n`,
+      'stream\n', jpeg, '\nendstream',
+    )
+    object(`<< /Length ${commands.length} >>\nstream\n`, commands, 'endstream')
+  }
+  if (indexed) {
+    object(`<< /Type /Outlines /Count ${total} /First ${outline+1} 0 R /Last ${outline+total} 0 R >>`)
+    titles.forEach((title, i) => {
+      const id = outline + 1 + i
+      object(`<< /Title ${pdfTitle(title)} /Parent ${outline} 0 R /Dest [${ref(i)} /Fit]`,
+        i ? ` /Prev ${id - 1} 0 R` : '', i < total - 1 ? ` /Next ${id + 1} 0 R` : '', ' >>')
+    })
+  }
   const xref = length
   const count = offsets.length + 1
   append(
@@ -63,9 +91,10 @@ function pdfPage(jpeg, width, height, board) {
 }
 
 export async function exportImage(board, format, scale, transparent, render) {
+  if (format === 'pdf') return exportPDF([''], () => ({ output: board, scale }), render)
   const error = validateSize(board, scale)
   if (error) throw new Error(error)
-  if (!['png', 'jpg', 'pdf'].includes(format)) throw new Error('不支持该导出格式。')
+  if (!['png', 'jpg'].includes(format)) throw new Error('不支持该导出格式。')
   const [width, height] = dimensions(board, scale)
   const canvas = document.createElement('canvas')
   try {
@@ -85,7 +114,7 @@ export async function exportImage(board, format, scale, transparent, render) {
     const mime = format === 'png' ? 'image/png' : 'image/jpeg'
     const image = await new Promise((resolve) => canvas.toBlob(resolve, mime, 0.98))
     if (!image || image.type !== mime) throw new Error('图像编码失败，请降低导出比例。')
-    return format === 'pdf' ? pdfPage(image, width, height, board) : image
+    return image
   } finally {
     canvas.width = canvas.height = 0
   }

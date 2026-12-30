@@ -1,0 +1,60 @@
+dialog:has(#recovery) { width: min(520px, 96vw); max-height: 94dvh }
+dialog:has(#recovery) [hidden] { display: none }
+dialog:has(#recovery) .primary.destructive { background: #c4333b; color: white }
+.recovery-head, .recovery-item {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.recovery-head button { min-height: 42px; padding: 0 11px }
+.recovery-head [aria-pressed=true] { color: var(--blue); background: var(--light) }
+#recoveryCreate { color: var(--blue); margin-left: auto }
+.recovery-note { margin: 11px 0; line-height: 1.5 }
+.recovery-list {
+  border-block: 1px solid var(--border);
+  height: clamp(135px, 42dvh, 345px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 4px 0;
+}
+.recovery-item button:first-child {
+  flex: 1 1 0;
+  height: 66px;
+  min-width: 0;
+  padding: 7px 12px;
+  text-align: left;
+  gap: 14px;
+  justify-content: flex-start;
+}
+.recovery-item svg { color: var(--blue) }
+.recovery-item [data-forget] { width: 46px; height: 46px }
+.recovery-item [data-forget] svg, .recovery-summary small { color: var(--sub) }
+.recovery-summary { min-width: 0; display: grid; gap: 4px }
+.recovery-summary strong { font-size: 15px; font-weight: 500 }
+.recovery-summary strong, .recovery-summary small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.recovery-summary small { font-size: 13px }
+.recovery-empty {
+  display: grid;
+  gap: 10px;
+  height: 100%;
+  place-items: center;
+  align-content: center;
+  color: var(--sub);
+}
+#recoveryStatus { margin-bottom: 0; color: #b23036 }
+#recoveryStatus:empty { display: none }
+.whiteboard #recoveryStatus { color: #ffb8b5 }
+#recoveryConfirm .recovery-summary strong { white-space: normal; max-height: 18dvh; overflow-y: auto }
+.recovery-preview { display: flex; min-height: 100px; align-items: center; gap: 12px }
+.recovery-preview canvas { max-width: 26%; max-height: 72px; border-radius: 5px }
+@media (max-width: 425px) {
+  dialog:has(#recovery) { padding: 16px 12px }
+  .recovery-head button { font-size: 13px; padding: 0 6px }
+  #recoveryCreate svg { display: none }
+}

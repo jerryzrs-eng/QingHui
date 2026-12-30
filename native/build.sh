@@ -33,6 +33,6 @@ x86_64-w64-mingw32-g++ -std=c++17 -Os -fno-rtti -static -s -municode -mwindows \
     -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 \
     -Wl,--nxcompat,--dynamicbase,--high-entropy-va,--no-insert-timestamp \
     -Wall -Wextra -isystem . "$base/main.cpp" resource.o \
-    -lole32 -lshlwapi -luuid -lshell32 -o "$build/QingHui.exe"
+    -lole32 -lruntimeobject -lshcore -lshlwapi -luuid -lshell32 -o "$build/QingHui.exe"
 cp "$build/QingHui.exe" "$output"
 echo "Built $output ($(stat -c %s "$output") bytes)"

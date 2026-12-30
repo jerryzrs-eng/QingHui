@@ -1,6 +1,7 @@
 /* Keep the force symbol row and its drag grip at their existing sizes. */
 #quickBar:not(.force-bar) .diagram-open { width:auto; min-width:64px; padding:0 8px; gap:4px }
 .whiteboard #quickBar:not(.force-bar) .diagram-open { min-width:76px; font-size:15px }
+.whiteboard #quickBar.force-bar > div:first-of-type button { width:clamp(36px, (100vw - 82px) / 8, 44px); padding:0 }
 .whiteboard #quickBar.force-bar > div+div { gap:1px }
 .whiteboard #quickBar.force-bar > div+div button { width:clamp(36px, (100vw - 88px) / 9, 40px); padding:0 }
 .whiteboard #quickBar.force-bar > div+div i { margin:0 1px }

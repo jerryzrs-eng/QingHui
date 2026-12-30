@@ -1,0 +1,60 @@
+dialog:has(#printOptions) {
+  width: min(472px, 96vw);
+  max-height: 96dvh;
+  padding: 20px 22px;
+}
+dialog:has(#printOptions) h2 { margin: 0 0 12px }
+dialog:has(#printOptions) .actions { margin-top: 12px }
+dialog:has(#printOptions) .primary:disabled { opacity: .5 }
+.print-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 10px 14px;
+}
+#printOptions label { color: var(--sub); font-size: 13px }
+#printOptions select {
+  display: block;
+  width: 100%;
+  margin: 4px 0 0;
+  height: 40px;
+  padding: 0 9px;
+  font-size: 15px;
+  color: var(--ink);
+}
+#printOptions select:disabled { opacity: .66 }
+#printView:not([hidden]) { display: flex; align-items: center; gap: 16px; margin-top: 10px }
+#printView select { flex: 1; margin: 0 }
+.print-flags { display: flex; align-items: center; margin: 5px 0; gap: 22px }
+#printOptions :is(.print-flags, #printBoards) label:not([hidden]) {
+  display: flex; gap: 9px; align-items: center; min-height: 40px; cursor: pointer;
+  color: var(--ink); font-size: 14px;
+}
+#printOptions input { width: 20px; height: 20px; accent-color: #2862ed; flex-shrink: 0 }
+#printBoards { border-top: 1px solid var(--border) }
+#printBoards label { padding: 0 10px }
+#printCount { margin-left: auto; color: var(--sub); font-size: 13px }
+.print-list {
+  overflow-y: auto;
+  max-height: clamp(86px, 100dvh - 530px, 260px);
+  background: var(--soft);
+  border-radius: 8px;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+}
+.print-list label:hover { background: var(--light) }
+.print-list small { color: var(--sub); flex-shrink: 0 }
+.print-list small:first-of-type { min-width: 2ch; text-align: right }
+.print-list span, #printCurrent { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; flex: 1 }
+#printCurrent { border-top: 1px solid var(--border); padding-top: 10px; font-weight: 600 }
+#printOptions p { line-height: 1.5; margin: 6px 0 0; overflow-wrap: anywhere }
+#printOptions p:empty { display: none }
+#printOptions p.print-error { color: #b11d2d }
+.whiteboard #printOptions p.print-error { color: #ffb8b8 }
+.whiteboard #printOptions select,
+.whiteboard #printOptions :is(.print-flags, #printBoards) label:not([hidden]) { min-height: 44px }
+@media (max-width: 400px) {
+  dialog:has(#printOptions) { padding: 14px }
+  .print-fields { grid-template-columns: minmax(0, 1fr) 115px; gap: 8px }
+  #printOptions select { padding: 0 4px; font-size: 14px }
+}

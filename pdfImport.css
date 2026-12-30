@@ -1,0 +1,59 @@
+.pdf-modal {
+  padding: 0; width: min(1020px, 96vw); height: min(880px, 93dvh);
+  max-width: 96vw; max-height: 93dvh; overflow: hidden; border-radius: 14px;
+}
+.pdf-modal[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) }
+.pdf-head, .pdf-controls, .pdf-modes, .pdf-note, .pdf-dark, #pdfPages > div {
+  display: flex; align-items: center; gap: 8px;
+}
+.pdf-head { padding: 6px 10px 6px 20px; border-bottom: 1px solid var(--border) }
+.pdf-head > svg { color: var(--blue) }
+.pdf-head h2 { margin: 0; font-size: 17px; white-space: nowrap }
+.pdf-head span { color: var(--sub); min-width: 0; flex: 1; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.pdf-body { display: grid; grid-template-columns: minmax(0,1fr) 316px; min-height: 0 }
+.pdf-view { display: grid; grid-template-rows: minmax(0,1fr) auto; background: var(--soft); min-height: 0 }
+.pdf-preview { position: relative; display: grid; place-items: center; overflow: hidden; min-height: 0 }
+.pdf-loading { color: var(--sub); position: absolute; padding: 12px; border-radius: 8px; background: var(--soft) }
+.pdf-paper { position: relative; box-shadow: 0 3px 12px #0002; background: #fff; overflow: hidden }
+.pdf-paper.clipping { touch-action: none; cursor: crosshair }
+.pdf-paper img { width: 100%; height: 100%; display: block; pointer-events: none }
+.pdf-box { position: absolute; cursor: move; box-shadow: 0 0 0 200vmax #112a4566, inset 0 0 0 2px #1478ea }
+.pdf-box > div { position: absolute; width: 36px; height: 36px; display: grid; place-items: center }
+.pdf-box > div::after { content: ''; width: 12px; height: 12px; background: #1478ea; border-radius: 50%; border: 2px solid white }
+.pdf-box [data-corner^=n] { top: -18px }
+.pdf-box [data-corner^=s] { bottom: -18px }
+.pdf-box [data-corner$=w] { left: -18px }
+.pdf-box [data-corner$=e] { right: -18px }
+.pdf-box :is([data-corner=nw],[data-corner=se]) { cursor: nwse-resize }
+.pdf-box :is([data-corner=sw],[data-corner=ne]) { cursor: nesw-resize }
+.pdf-controls { padding: 0 6px 6px; justify-content: center; color: var(--sub) }
+.pdf-modal button { min-width: 44px; min-height: 44px }
+.pdf-controls input { width: 64px; height: 38px; text-align: center; border-radius: 6px; color: var(--ink); border: 1px solid var(--border) }
+.pdf-controls input::-webkit-inner-spin-button { display: none }
+.pdf-controls i { margin: 0 4px }
+.pdf-options { padding: 20px; display: flex; flex-direction: column; overflow: auto; gap: 20px }
+.pdf-modes { background: var(--soft); padding: 4px; border-radius: 10px; gap: 2px }
+.pdf-modes button { flex: 1; padding: 0 6px }
+.pdf-options p { color: var(--sub); font-size: 14px; line-height: 1.6; margin: 0 0 18px }
+.pdf-modal .pdf-options :is(select,input[type=text]) { display: block; width: 100%; height: 46px; border-radius: 8px; padding: 0 10px; margin: 9px 0; font-size: 15px }
+.pdf-dark { min-height: 44px; font-size: 15px }
+.pdf-dark input { width: 19px; height: 19px; accent-color: var(--blue) }
+#pdfPages button { flex: 1; background: var(--soft) }
+.pdf-foot { margin-top: auto }
+.pdf-note { align-items: flex-start; color: var(--sub); font-size: 13px; line-height: 1.6 }
+.pdf-note svg { margin-top: 2px }
+#pdfStatus { margin: 10px 0; color: var(--ink); overflow-wrap: anywhere }
+.pdf-foot button { width: 100%; font-size: 16px }
+.pdf-foot button:disabled { opacity: .65 }
+.pdf-modal [hidden] { display: none }
+@media (max-width: 780px), (max-height: 520px) {
+  .pdf-body { grid-template-columns: minmax(0,1fr) 264px }
+  .pdf-options { padding: 10px; gap: 10px }
+  .pdf-modes button { font-size: 14px; gap: 4px }
+  .pdf-controls { gap: 2px }
+}
+@media (max-width: 590px) {
+  .pdf-body { display: block; overflow-y: auto }
+  .pdf-view { height: 60dvh }
+  .pdf-options { overflow: visible }
+}
