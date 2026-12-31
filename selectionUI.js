@@ -373,6 +373,27 @@ export function positionQuickMenu(menu, anchor, bounds, stage, bottom) {
   const bar = anchor.closest('#quickBar').getBoundingClientRect()
   const gap = 8
   menu.style.maxHeight = bottom - 2 * gap + 'px'
+  // Leave the trajectory in sight during live adjustment. Keep this position
+  // across tab changes and scroll only the controls below the tab strip.
+  const motion = menu.querySelector('.motion-panel')
+  if (motion && innerWidth >= 720) {
+    const left = stage.left + bounds.left, right = innerWidth - stage.left - bounds.right
+    const side = Math.max(left,right)
+    motion.style.width = clamp(side - 40,288,352) + 'px'
+    const x = left > right ? gap : innerWidth - menu.offsetWidth - gap
+    let y = gap, end = bottom - gap
+    if (x < bar.right && x + menu.offsetWidth > bar.left) {
+      if (bar.top > bottom - bar.bottom) end = bar.top - gap
+      else y = bar.bottom + gap
+    }
+    if (end - y >= 240) {
+      const top = clamp(stage.top + bounds.top, y, Math.max(y,end - 560))
+      motion.style.setProperty('--motion-height', (end - top - 20) + 'px')
+      menu.style.left = x + 'px'
+      menu.style.top = top + 'px'
+      return
+    }
+  }
   const w = menu.offsetWidth, h = menu.offsetHeight
   const cx = clamp(button.left + (button.width - w) / 2, gap, innerWidth - w - gap)
   const cy = clamp(bar.top + (bar.height - h) / 2, gap, bottom - h - gap)

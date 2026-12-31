@@ -3,11 +3,14 @@ import { pendulumLegacy, pendulumModel } from './physicsPendulum.js'
 import { fieldModel } from './physicsField.js'
 
 import { rampModel } from './physicsRamp.js'
+import { circularModel } from './physicsCircular.js'
+import { projectileModel } from './physicsProjectile.js'
 import { leverModel } from './physicsLever.js'
 import { springModel } from './physicsSpring.js'
 import { pulleyModel } from './physicsPulley.js'
 
 const models = new Map([
+  ['phyCircular', circularModel], ['phyProjectile', projectileModel],
   ['phyRamp', rampModel], ['phyRampBlock', rampModel], ['phyLever', leverModel],
   ['phySpring', springModel], ['phyPulley', pulleyModel], ['phyMovingPulley', pulleyModel],
   ['phyComponents', vectorModel], ['phyResultant', vectorModel], ['phyPendulum', pendulumModel],
@@ -87,11 +90,13 @@ function scene(o) {
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
   const rad = angle * Math.PI / 180, c = Math.cos(rad), s = Math.sin(rad)
-  function expand(x, y, pad = 0, v = pad) {
-    x0 = Math.min(x0, x - pad)
-    y0 = Math.min(y0, y - v)
-    x1 = Math.max(x1, x + pad)
-    y1 = Math.max(y1, y + v)
+  function expand(x, y, pad = 0, v = pad, upright = false) {
+    const rx = upright ? Math.abs(c)*pad + Math.abs(s)*v : pad
+    const ry = upright ? Math.abs(s)*pad + Math.abs(c)*v : v
+    x0 = Math.min(x0, x - rx)
+    y0 = Math.min(y0, y - ry)
+    x1 = Math.max(x1, x + rx)
+    y1 = Math.max(y1, y + ry)
     const u = (x - w / 2) * c - (y - h / 2) * s + w / 2
     const t = (y - h / 2) * c + (x - w / 2) * s + h / 2
     left = Math.min(left, u - pad)
@@ -110,6 +115,18 @@ function scene(o) {
     pathItem(p, style)
     const pad = (style.width ?? sw) / 2
     expand(x, y, pad)
+    expand(u, v, pad)
+  }
+  // One continuous path keeps the dash phase through the entire parabola.
+  // Its control triangle encloses the curve even after rotation.
+  function quadratic(x, y, cx, cy, u, v, style = {}) {
+    const p = new Path2D()
+    p.moveTo(x, y)
+    p.quadraticCurveTo(cx, cy, u, v)
+    pathItem(p, style)
+    const pad = (style.width ?? sw) / 2
+    expand(x, y, pad)
+    expand(cx, cy, pad)
     expand(u, v, pad)
   }
   function polygon(points, style = {}) {
@@ -168,9 +185,17 @@ function scene(o) {
     measure.font = font
     const half = measure.measureText(value).width / 2 + 2
     parts.push({ x, y, value, style, font, size, half })
-    expand(x, y, half, size * 0.75)
+    expand(x, y, half, size * 0.75, true)
   }
-  teachingModel(o).draw(o, { line, arrow, arc, text, polygon,
+  // Keep a horizontal block of readings below all rotated ink and labels.
+  function readings(...lines) {
+    const dx = (left + right - w) / 2, dy = bottom + 24 - h / 2
+    lines.forEach((value, i) => {
+      const y = dy + i * 25
+      text(w / 2 + c * dx + s * y, h / 2 - s * dx + c * y, value)
+    })
+  }
+  teachingModel(o).draw(o, { line, arrow, arc, text, polygon, quadratic, readings,
     circle: (x, y, r, style) => arc(x, y, r, 0, Math.PI * 2, style) })
   if (!parts.length) { expand(0, 0); expand(w, h) }
   const item = { parts, outline, left, top, right, bottom, x0, y0, x1, y1, physics, w, h, angle, sw, stroke, dash, fill, startLink, endLink, rad }

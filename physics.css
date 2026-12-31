@@ -28,6 +28,10 @@
   gap: 4px; align-content: start; padding: 0 2px;
 }
 .model-list > :not(.model-check) { grid-column: span 2 }
+.model-hint { padding: 4px 5px 6px; line-height: 1.5; font-size: 14px; color: var(--sub) }
+.motion-panel { display: flex; flex-direction: column; max-height: var(--motion-height, 90dvh) }
+.motion-panel > :not(.model-list) { flex: none }
+.motion-panel .model-list { min-height: 0 }
 .model-range { padding: 1px 3px 4px; border-bottom: 1px solid var(--border) }
 .model-range > div { gap: 10px }
 .model-range > div:first-child { min-height: 34px; gap: 4px }

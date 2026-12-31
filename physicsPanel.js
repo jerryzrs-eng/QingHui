@@ -1,5 +1,5 @@
 import { esc, icon } from './ui.js'
-import { modelFields, setModelField } from './physics.js'
+import { modelFields, setModelField, teachingModel } from './physics.js'
 import { clamp, round } from './model.js'
 
 const valueOf = (o, field) => field.value ?? o.physics?.[field.key]
@@ -42,6 +42,7 @@ function row(o, f, lock) {
 export function physicsPanel(initial, spec, apply, close) {
   const root = document.createElement('div')
   root.className = 'model-panel'
+  if (['phyRampBlock','phyCircular','phyProjectile'].includes(initial.type)) root.classList.add('motion-panel')
   let o = initial, fields, tab = '参数'
   const get = (key) => fields.find((f) => f.key === key)
   function render(reset) {
@@ -57,11 +58,13 @@ export function physicsPanel(initial, spec, apply, close) {
       if (lock) i++
     }
     const name = ['phyComponents', 'phyResultant'].includes(o.type) ? '矢量合成与分解' : spec.name
+    const hint = teachingModel(o)?.hint?.(o, tab)
     root.innerHTML = '<div class="model-title">' + icon('Settings2') + '<strong>' + esc(name) + '</strong>' +
       button('data-close', '关闭调节面板', icon('X')) + '</div>' +
       (tabs.length > 1 ? '<div class="model-tabs">' + tabs.map((t) =>
         button('data-tab="' + esc(t) + '" aria-pressed="' + (tab === t) + '"', t, t)).join('') + '</div>' : '') +
-      '<div class="model-list">' + list.join('') + '</div>'
+      '<div class="model-list">' + (hint ? '<div class="model-hint">' + esc(hint) + '</div>' : '') +
+      list.join('') + '</div>'
     root.querySelector('.model-list').scrollTop = scroll
   }
   function update(key, value, live = false) {

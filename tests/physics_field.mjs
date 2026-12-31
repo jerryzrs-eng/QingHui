@@ -143,7 +143,7 @@ test('旋转后的场区拖动保持局部左上角不动，吸附可关闭或�
 })
 
 test('全库图标有效，所有带箭头模板放大后箭头的尺寸与实际方向不变', () => {
-  assert.equal(catalog.length, 61)
+  assert.equal(catalog.length, 63)
   for (const s of catalog) {
     assert.doesNotMatch(presetIcon(s), /NaN|Infinity|undefined/, s.type)
     if (!s.vectors) continue

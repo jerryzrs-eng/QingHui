@@ -4,6 +4,7 @@ export const rad = Math.PI / 180
 export const wrap = a => ((a + 180) % 360 + 360) % 360 - 180
 export const clamp = (n, min, max) => Math.max(min, Math.min(max, n))
 export const round = v => Math.round(v * 100) / 100
+export const reading = v => String(Math.abs(v) < .1 && v !== 0 ? Number(v.toPrecision(2)) : round(v))
 export const dir = a => ({ x: Math.cos(a * rad), y: -Math.sin(a * rad) })
 export const along = (a, v, d) => ({ x: a.x + d * v.x, y: a.y + d * v.y })
 export const diff = (a, b) => ({ x: a.x - b.x, y: a.y - b.y })

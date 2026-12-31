@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { presets } from '../shapePresets.js'
 import { initPhysics, teachingModel, setModelField as set, applyModel } from '../physics.js'
-import { rampGeometry } from '../physicsRamp.js'
+import { rampGeometry, rampMotion } from '../physicsRamp.js'
 import { leverGeometry } from '../physicsLever.js'
 import { springGeometry } from '../physicsSpring.js'
 import { pulleyGeometry, ropeLength } from '../physicsPulley.js'
@@ -22,7 +22,7 @@ function drag(o,id,q,snap=true) {
 function render(o) {
   const all = {}
   const api = {}
-  for (const kind of ['polygon','line','arrow','arc','circle','text']) {
+  for (const kind of ['polygon','line','arrow','arc','circle','text','readings']) {
     all[kind] = []
     api[kind] = (...args) => {
       for (const n of args) if (typeof n === 'number') assert.ok(Number.isFinite(n))
@@ -73,6 +73,60 @@ test('斜边、滑块和摩擦力分别调节，越界提示，独立斜面没�
   const single = make('phyRamp')
   assert.equal(rampGeometry(single).center,undefined)
   same(rampGeometry(single).top,{x:single.w,y:0})
+})
+test('光滑斜面保留手动受力，支持力抵消重力法向分量，转图不改变物理量', () => {
+  const original = make('phyRampBlock',{gravityLocked:false,gravityOffset:45,showFriction:true,support:70})
+  assert.ok(!('motion' in original.physics))
+  const o = set(original,'motion',true)
+  assert.equal(render(o).arrow.length,0)
+  assert.equal(render(o).readings.length,0)
+  for (const tilt of [0,30,45,90]) {
+    const model = set(o,'tilt',tilt)
+    const { center,gravity,parallel,support,perpendicular } = rampGeometry({...model,angle:45})
+    same(along(support,diff(perpendicular,center),1),center)
+    same(along(gravity,diff(support,center),1),parallel)
+    near(gravity.x,center.x)
+    near(rampMotion(model.physics).a,10*Math.sin(tilt*rad))
+  }
+  const restored = set(o,'motion',false)
+  assert.deepEqual(rampGeometry(restored),rampGeometry(original))
+  assert.deepEqual(render(restored),render(original))
+})
+test('从坡顶起算实际行程，等时点按匀加速分布，拖动可吸附，缩放不改变读数', () => {
+  let o = make('phyRampBlock',{motion:true,showPoints:true,showValues:true})
+  o = set(set(set(o,'meters',12),'widthMeters',2),'distance',2.5)
+  const {s,a,time,v,duration,points} = rampMotion(o.physics)
+  near(s,2.5)
+  near(a,5)
+  near(time,1)
+  near(v,5)
+  near(duration,2)
+  assert.equal(points.length,7)
+  const {center,t,u} = rampGeometry(o)
+  for (const [i,d] of points.entries()) {
+    near(d,10*(i/6)**2)
+    const moved = drag(o,'position',along(center,t,(s-d)*10*u+.1))
+    assert.ok(moved.snapped)
+    near(rampMotion(moved.physics).time,i/3)
+  }
+  const readings = render(o).readings
+  assert.deepEqual(readings,[['s = 2.5 m    t = 1 s','v = 5 m/s    a = 5 m/s²']])
+  assert.deepEqual(render({...o,w:o.w*2,h:o.h*2}).readings,readings)
+  assert.deepEqual(make(o.type,JSON.parse(JSON.stringify(o.physics))).physics,o.physics)
+})
+test('水平静止不绘制虚假行程，给初速度后匀速，斜面初速度与重力加速度可调', () => {
+  const o = make('phyRampBlock',{motion:true,tilt:0,showPoints:true,showVelocity:true})
+  const still = rampMotion(o.physics)
+  near(still.time,0)
+  near(still.s,0)
+  assert.deepEqual(still.points,[])
+  assert.equal(render(o).arrow.length,0)
+  const uniform = set(set(o,'speed',3),'distance',6)
+  near(rampMotion(uniform.physics).time,2)
+  const vertical = set(set(uniform,'tilt',90),'g',9.8)
+  const {s,v,time} = rampMotion(vertical.physics)
+  near(v,Math.sqrt(9+2*9.8*6))
+  near(s,3*time+4.9*time*time)
 })
 test('弹簧经过伸长、原长、压缩，直径和圈数不变，固定端不能拖走', () => {
   const o = make('phySpring',{pinA:true,coils:11,diameter:17,showDelta:true})

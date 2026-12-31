@@ -27,7 +27,11 @@ export function addPhysics(add, param, circle) {
     ports: [['w', 0, 100], ['e', 100, 100], ['n', 100, 0], ['nw', 50, 50]],
   })
   symbol('RampBlock', '斜面＋滑块', Math.sqrt(3), 'M0 100L100 0V100Z M34 66L62 38L52 8L24 36Z',
-    '倾角 物块 摩擦力 受力分析 重力分解 支持力 斜面滑块')
+    '倾角 物块 摩擦力 受力分析 重力分解 支持力 斜面滑块 光滑下滑 斜面运动 匀加速')
+  symbol('Circular', '匀速圆周运动', 1, circle(48,54,42) + circle(78,24,7) +
+    'M48 54L73 29M72 18L56 2M56 13V2H67', '转动 半径 周期 角速度 线速度 向心加速度 轨迹')
+  symbol('Projectile', '平抛运动', 1.5, 'M0 8Q50 8 100 96M0 8H42L34 1M42 8L34 15' +
+    circle(50,30,6), '抛体 水平抛出 自由落体 初速度 速度分解 轨迹 抛物线')
   symbol('Ground', '粗糙面', 7, ({ bars }) => 'M0 0H100' + hatch(bars), '地面 水平面 粗糙 支撑', {
     params: [param('bars', '斜线数', 3, 24, 10)], iconAspect: 3, iconParams: { bars: 6 },
   })
