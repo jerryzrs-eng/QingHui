@@ -1,6 +1,8 @@
 import { rad, dir, angle, along, diff, norm, dot, wrap, clamp, round, reader, flags, range,
   check, show, handle, port, direction, feedback, magnet, divisions, tools, palette } from './mechanics.js'
 
+import { opticalRay } from './opticalRay.js'
+
 const overlays = { showNormal:'法线', showReflected:'反射光线', showAngles:'角弧', showValues:'角度读数',
   showLabels:'字母标注', showBack:'镜背斜线' }
 const signed = p => p.fromRight ? -p.incidence : p.incidence
@@ -122,22 +124,11 @@ function draw(o,g) {
     line(a,corner,style)
     line(b,corner,style)
   }
-  // A mid-shaft arrow keeps both ends exact. Near normal incidence, stagger
-  // the two arrows so propagation remains legible even on a shared line.
-  function ray(end,unit,color,reverse) {
-    const overlap = p.showReflected && p.incidence < 9
-    if (!reverse || p.incidence !== 0) line(origin,end,{color})
-    const axis = {x:-unit.y,y:unit.x}
-    const mid = along(origin,unit,length*(overlap ? (reverse ? .35 : .68) : .55))
-    const size = Math.min(9,length*.085), sign = reverse ? 1 : -1
-    const base = along(mid,unit,-sign*size)
-    g.polygon([along(mid,unit,sign*size),along(base,axis,size*.8),along(base,axis,-size*.8)],
-      {...solid,color,fill:color,width:1})
-  }
-  ray(source,incident,incoming,false)
+  const stagger = p.showReflected && p.incidence < 9
+  opticalRay(g,origin,source,incoming,true,stagger)
   if (p.showReflected) {
     segments.push([origin,target])
-    ray(target,reflected,outgoing,true)
+    opticalRay(g,origin,target,outgoing,false,stagger,p.incidence === 0)
   }
   mark(origin)
 

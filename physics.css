@@ -19,6 +19,9 @@
 .model-tabs button, .model-modes button { flex: 1; padding: 0 5px; height: 35px }
 .model-modes { border-bottom: 1px solid var(--border); padding: 4px 0 8px; gap: 4px }
 .model-modes button { font-size: 14px; background: var(--soft); color: var(--sub) }
+.model-actions button { min-width: 0; min-height: 40px }
+.model-actions button:enabled { background: var(--light); color: var(--blue); font-weight: 600 }
+.model-actions button:enabled:is(:hover,[aria-current=true]) { color: white; background: #2663d8 }
 .model-tabs button[aria-pressed=true], .model-modes button[aria-pressed=true] {
   background: #2663d8; color: white; font-weight: 600;
 }

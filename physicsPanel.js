@@ -3,6 +3,7 @@ import { modelFields, setModelField, teachingModel } from './physics.js'
 import { clamp, round } from './model.js'
 
 const valueOf = (o, field) => field.value ?? o.physics?.[field.key]
+const displayNumber = (value, field) => field.digits ? Number(value.toFixed(field.digits)) : round(value)
 const button = (attrs, label, text) =>
   '<button type="button" ' + attrs + ' aria-label="' + esc(label) + '" title="' + esc(label) + '">' + text + '</button>'
 
@@ -12,13 +13,16 @@ function row(o, f, lock) {
   const id = 'data-model="' + key + '" aria-label="' + esc(label) + '"'
   const disabled = f.disabled ? ' disabled' : ''
   const title = '<span>' + esc(label) + '</span>'
+  if (type === 'actions')
+    return '<div class="model-modes model-actions">' + f.options.map(([id,name]) =>
+      button('data-action="' + id + '"' + (f.active === id ? ' aria-current="true"' : '') + disabled,name,esc(name))).join('') + '</div>'
   if (type === 'range') {
     const limits = ' min="' + min + '" max="' + max + '" step="' + step + '"'
     const locked = lock && valueOf(o, lock)
     const toggle = lock ? button('data-lock="' + lock.key + '" aria-pressed="' + locked + '"', lock.label,
       icon(locked ? 'LockKeyhole' : 'LockKeyholeOpen', 16)) : ''
     return '<div class="model-range" data-row="' + key + '"><div>' + title + toggle +
-      button('data-number="' + key + '"' + disabled, '输入' + label, round(value) + unit) +
+      button('data-number="' + key + '"' + disabled, '输入' + label, displayNumber(value,f) + unit) +
       '</div><div>' + button('data-step="-1"' + disabled, '减小' + label, '−') +
       '<input type="range" ' + id + limits + ' value="' + value + '"' + disabled + '>' +
       button('data-step="1"' + disabled, '增大' + label, '＋') + '</div></div>'
@@ -42,7 +46,7 @@ function row(o, f, lock) {
 export function physicsPanel(initial, spec, apply, close) {
   const root = document.createElement('div')
   root.className = 'model-panel'
-  if (['phyRampBlock','phyCircular','phyProjectile','phyReflection'].includes(initial.type)) root.classList.add('motion-panel')
+  if (['phyRampBlock','phyCircular','phyProjectile','phyReflection','phyRefraction'].includes(initial.type)) root.classList.add('motion-panel')
   let o = initial, fields, tab = '参数'
   const get = (key) => fields.find((f) => f.key === key)
   function render(reset) {
@@ -80,6 +84,12 @@ export function physicsPanel(initial, spec, apply, close) {
     if (live) {
       const updated = modelFields(next, spec)
       for (const field of updated) {
+        if (field.type === 'actions') {
+          for (const [id] of field.options) {
+            const action = root.querySelector('[data-action="' + id + '"]')
+            if (action) action.setAttribute('aria-current',id === field.active)
+          }
+        }
         if (field.type === 'check') {
           root.querySelector('[data-model="' + field.key + '"]')?.setAttribute('aria-pressed', !!valueOf(next,field))
         }
@@ -87,7 +97,7 @@ export function physicsPanel(initial, spec, apply, close) {
         const button = root.querySelector('[data-number="' + field.key + '"]')
         if (!button) continue
         const n = valueOf(next, field)
-        button.textContent = round(n) + (field.unit || '')
+        button.textContent = displayNumber(n,field) + (field.unit || '')
         button.parentNode.firstElementChild.textContent = field.label
         if (field.key !== key) root.querySelector('[data-model="' + field.key + '"]').value = n
       }
@@ -106,13 +116,22 @@ export function physicsPanel(initial, spec, apply, close) {
       return render(true)
     }
     if (a.mode) return update('mode', a.mode)
+    if (a.action) {
+      const group = fields.find(f => f.type === 'actions' && f.options.some(([id]) => id === a.action))
+      if (group && !group.disabled) {
+        o = setModelField(o,a.action,true)
+        apply(o,false)
+        render()
+      }
+      return
+    }
     if (a.lock || a.model) {
       const key = a.lock || a.model
       return update(key, !valueOf(o, get(key)))
     }
     if (a.step) {
       const key = target.closest('[data-row]').dataset.row, f = get(key)
-      return update(key, round(valueOf(o, f) + Number(a.step) * (f.step || 1)))
+      return update(key, displayNumber(valueOf(o, f) + Number(a.step) * (f.step || 1), f))
     }
     if (a.number) {
       const f = get(a.number), input = document.createElement('input')
@@ -120,7 +139,7 @@ export function physicsPanel(initial, spec, apply, close) {
       input.step = 'any'
       input.min = f.min
       input.max = f.max
-      input.value = round(valueOf(o, f))
+      input.value = f.exact ? valueOf(o, f) : displayNumber(valueOf(o, f),f)
       input.dataset.exact = f.key
       input.setAttribute('aria-label', f.label)
       target.replaceWith(input)

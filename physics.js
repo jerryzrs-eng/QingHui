@@ -6,12 +6,13 @@ import { rampModel } from './physicsRamp.js'
 import { circularModel } from './physicsCircular.js'
 import { projectileModel } from './physicsProjectile.js'
 import { reflectionModel } from './physicsReflection.js'
+import { refractionModel } from './physicsRefraction.js'
 import { leverModel } from './physicsLever.js'
 import { springModel } from './physicsSpring.js'
 import { pulleyModel } from './physicsPulley.js'
 
 const models = new Map([
-  ['phyReflection', reflectionModel],
+  ['phyReflection', reflectionModel], ['phyRefraction', refractionModel],
   ['phyCircular', circularModel], ['phyProjectile', projectileModel],
   ['phyRamp', rampModel], ['phyRampBlock', rampModel], ['phyLever', leverModel],
   ['phySpring', springModel], ['phyPulley', pulleyModel], ['phyMovingPulley', pulleyModel],
@@ -19,9 +20,10 @@ const models = new Map([
   ['phyUniformField', fieldModel], ['phyMagneticIn', fieldModel], ['phyMagneticOut', fieldModel],
 ])
 export const isPhysics = (o) => o?.type?.startsWith('phy') === true
-// Pre-1.16 reflection diagrams have fixed paths and contour-based ports.
+// Earlier reflection and refraction diagrams have fixed paths and contour-based ports.
 // Keep both intact, including when a legacy diagram is copied or reopened.
-export const teachingModel = (o) => o?.type === 'phyReflection' && !o.physics ? undefined : models.get(o?.type)
+const fixedOptics = o => (o?.type === 'phyReflection' || o?.type === 'phyRefraction') && !o.physics
+export const teachingModel = (o) => fixedOptics(o) ? undefined : models.get(o?.type)
 export const customInk = (o) => !!teachingModel(o)?.draw
 
 function setParams(o, raw) {
@@ -47,7 +49,7 @@ export function fitPhysics(o, aspect) {
 export function initPhysics(o, spec, old) {
   const model = models.get(o.type)
   if (model !== fieldModel) fitPhysics(o, spec.aspect)
-  if (!model || (model === reflectionModel && old && !old.physics)) return o
+  if (!model || fixedOptics(old)) return o
   const legacy = model === vectorModel ? vectorLegacy : model === pendulumModel ? pendulumLegacy : null
   const raw = old && !old.physics && legacy ? legacy(old, o) : old?.physics
   return setParams(o, !old && model === leverModel ? {showF1:true,showF2:true} : raw)
