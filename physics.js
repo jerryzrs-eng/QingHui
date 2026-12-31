@@ -11,6 +11,7 @@ import { lensModel } from './physicsLens.js'
 import { leverModel } from './physicsLever.js'
 import { springModel } from './physicsSpring.js'
 import { pulleyModel } from './physicsPulley.js'
+import { pulleyGroupModel } from './physicsPulleyGroup.js'
 
 const models = new Map([
   ['phyReflection', reflectionModel], ['phyRefraction', refractionModel],
@@ -18,6 +19,7 @@ const models = new Map([
   ['phyCircular', circularModel], ['phyProjectile', projectileModel],
   ['phyRamp', rampModel], ['phyRampBlock', rampModel], ['phyLever', leverModel],
   ['phySpring', springModel], ['phyPulley', pulleyModel], ['phyMovingPulley', pulleyModel],
+  ['phyPulleyGroup', pulleyGroupModel],
   ['phyComponents', vectorModel], ['phyResultant', vectorModel], ['phyPendulum', pendulumModel],
   ['phyUniformField', fieldModel], ['phyMagneticIn', fieldModel], ['phyMagneticOut', fieldModel],
 ])
@@ -25,7 +27,14 @@ export const isPhysics = (o) => o?.type?.startsWith('phy') === true
 // Earlier reflection and refraction diagrams have fixed paths and contour-based ports.
 // Keep both intact, including when a legacy diagram is copied or reopened.
 const fixedOptics = o => (o?.type === 'phyReflection' || o?.type === 'phyRefraction') && !o.physics
-export const teachingModel = (o) => fixedOptics(o) ? undefined : models.get(o?.type)
+// Keep the original contour and frame-centre anchors of pre-1.19 pendulums
+// until release mode is used. New diagrams bind directly to pivot and bob.
+const legacyPendulum = {...pendulumModel,sites:undefined}
+export function teachingModel(o) {
+  if (fixedOptics(o)) return
+  if (o?.type === 'phyPendulum' && o.physics?.releaseMode === undefined) return legacyPendulum
+  return models.get(o?.type)
+}
 export const customInk = (o) => !!teachingModel(o)?.draw
 
 function setParams(o, raw) {
@@ -52,6 +61,7 @@ export function initPhysics(o, spec, old) {
   const model = models.get(o.type)
   if (model !== fieldModel) fitPhysics(o, spec.aspect)
   if (!model || fixedOptics(old)) return o
+  if (!old && model === pendulumModel) return setParams(o,{releaseMode:false})
   const legacy = model === vectorModel ? vectorLegacy : model === pendulumModel ? pendulumLegacy : null
   const raw = old && !old.physics && legacy ? legacy(old, o) : old?.physics
   return setParams(o, !old && model === leverModel ? {showF1:true,showF2:true} : raw)
@@ -197,6 +207,8 @@ function scene(o) {
   }
   // Keep a horizontal block of readings below all rotated ink and labels.
   function readings(...lines) {
+    // A teacher can hide every primitive and leave only the readout enabled.
+    if (!parts.length) { expand(0,0); expand(w,h) }
     const dx = (left + right - w) / 2, dy = bottom + 24 - h / 2
     lines.forEach((value, i) => {
       const y = dy + i * 25

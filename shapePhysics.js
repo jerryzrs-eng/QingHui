@@ -39,7 +39,7 @@ export function addPhysics(add, param, circle) {
     repeat(coils, (i) => {
       const step = 76 / coils
       return 'L' + point(12 + (i + .25) * step, 0) + 'L' + point(12 + (i + .75) * step, 100)
-    }) + 'L88 50H100', '弹力 胡克定律 振子', {
+    }) + 'L88 50H100', '弹力 胡克定律 振子 弹性势能 劲度系数 弹簧测力 形变量 原长', {
     params: [param('coils', '圈数', 3, 16, 7)], ports, iconAspect: 2.5, iconParams: { coils: 4 },
   })
   const hub = (cy) => 'M43.59375 ' + cy + 'a6.40625 5 0 1 0 12.8125 0a6.40625 5 0 1 0-12.8125 0Z'
@@ -49,10 +49,14 @@ export function addPhysics(add, param, circle) {
   symbol('MovingPulley', '动滑轮', 32 / 41, 'M9 0V48M91 0V48M50 48V88C50 105 70 102 70 88' +
     'M9 48A41 32 0 1 1 91 48A41 32 0 1 1 9 48Z' + hub(48),
     '滑轮 绳子', { ports: [['nw', 9, 0], ['ne', 91, 0], ['s', 58, 99]] })
+  symbol('PulleyGroup', '滑轮组', 34/45,
+    'M8 1H92M16 1V57A20 15 0 0 0 56 57V23A16 12 0 0 1 88 23V67M72 1V23M36 57V81M20 81H52V99H20Z' +
+    'M16 57A20 15 0 0 1 56 57M56 23A16 12 0 0 0 88 23',
+    '定滑轮 动滑轮 绕绳 承重绳段 绳长约束 省力 拉力 机械功')
   symbol('Conveyor', '传送带', 50 / 14, 'M14 0H86A14 50 0 0 1 86 100H14A14 50 0 0 1 14 0ZM14 0A14 50 0 0 1 14 100M86 0A14 50 0 0 0 86 100' +
     'M10 50h8m-4 -14v28M82 50h8m-4 -14v28', '皮带 滚轮 摩擦', { vectors: [[39, 50, 61, 50, 12]] })
   symbol('Pendulum', '单摆', .65, 'M0 0H75M35 0L82 78M35 7v9m0 8v9m0 8v9m0 8v9m0 8v9M35 33Q45 33 54 29' +
-    'M68 89a16 10.5 0 1 0 32 0a16 10.5 0 1 0-32 0Z', '摆球 细线 振动')
+    'M68 89a16 10.5 0 1 0 32 0a16 10.5 0 1 0-32 0Z', '摆球 细线 振动 摆长 周期 张力 静止释放 机械能守恒')
   symbol('Lever', '杠杆', 4, ({ pivot: p }) => 'M0 0H100M' + p + ' 0l-10 86h20Z M' + (p - 14) + ' 100h28',
     '支点 力矩 平衡', { params: [param('pivot', '支点位置 %', 0, 100, 42)], iconAspect: 2.5 })
   symbol('Cart', '小车', 20 / 11, 'M0 0H100V60H0Z', '木板 运动 速度 实验', {

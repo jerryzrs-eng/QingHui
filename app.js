@@ -2493,7 +2493,8 @@ function movePointer(e) {
       const first = drag.point.id === 'a'
       const key = first ? 'startLink' : 'endLink'
       const other = first ? next.endLink : next.startLink
-      if (snap && !next[key] && !(first ? next.physics.pinA : next.physics.pinB)) {
+      const axial = next.physics.hookeMode && next.physics.axisLocked
+      if (snap && !axial && !next[key] && !(first ? next.physics.pinA : next.physics.pinB)) {
         const q = rotate({x:next.x + drag.point.x,y:next.y + drag.point.y},center(next),next.angle)
         connectionHint = findConnection(nearby,{x:q.x+dx/z,y:q.y+dy/z},z,true)
         if (connectionHint?.point) {
@@ -2641,6 +2642,11 @@ function defaultSize(type) {
   if (type === 'phyLever') return [380,95]
   if (type === 'phySpring') return [285,75]
   if (type === 'phyPulley' || type === 'phyMovingPulley') return [192,246]
+  if (type === 'phyPulleyGroup') {
+    // Leave room for the four optional readouts on shorter whiteboards.
+    const h = clamp((H - 2*dockHeight() - 242) / z,260,450)
+    return [h * 34/45,h]
+  }
   if (type === 'phyPendulum') return [162.5, 250]
   if (type === 'phyResultant' || type === 'phyComponents') return [200 * meta(type).aspect, 200]
   if (isAxesOnly(type)) return [440, 330]

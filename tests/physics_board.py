@@ -63,7 +63,7 @@ def exercise(page):
     act('more')
     find('.shape-categories').get_by_text('物理', exact=True).tap()
     types = find('.physics button').evaluate_all("els => els.map(el => el.dataset.act.split(':')[1])")
-    assert len(set(types)) == 64
+    assert len(set(types)) == 65
     key('Escape')
     old = [model(t, 15 + (i % 10)*124, 15 + (i // 10)*99, 110, 84) for i, t in enumerate(types)]
     old[types.index('phySpring')].update(coils=14, locked=True, angle=10)
@@ -90,7 +90,7 @@ def exercise(page):
     for i in range(len(types)):
         x, y = 15 + (i % 10)*124, 15 + (i // 10)*99
         assert image.crop((x, y, x+110, y+84)).getbbox(), types[i]
-    print('PASS 64 physics templates, live upgrade, parameters, force tool, re-open and PNG render')
+    print('PASS 65 physics templates, live upgrade, parameters, force tool, re-open and PNG render')
 
     # Sample the alpha profile of the central arrowhead across two fields.
     # The tip sits at 62% of each line's length in the preset.

@@ -338,7 +338,7 @@ export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, wh
   const above = [[cx, top - gap - h], [cx, top - gap - h - 26]]
   if (readings) above.reverse()
   const below = [[cx, bottom + gap], [cx, bottom + gap + 20]]
-  if (list.length === 1 && ['phyReflection','phyRefraction','phyLens'].includes(list[0].type)) {
+  if (list.length === 1 && ['phyReflection','phyRefraction','phyLens','phySpring','phyPendulum','phyPulleyGroup'].includes(list[0].type)) {
     // On short screens the rotation handle can block both near placements.
     if (edge + h + gap <= top) above.push([cx,edge])
     if (maxY >= bottom + gap) below.push([cx,maxY])
