@@ -143,9 +143,9 @@ function draw(o,g) {
     segments.push([origin,point])
   }
   const stagger = showBounce && p.incidence<9
-  opticalRay(g,origin,source,incoming,true,stagger)
+  opticalRay(g,origin,source,incoming,{incoming:true,stagger})
   if (showBounce) {
-    opticalRay(g,origin,reflected,bounce,false,stagger,p.incidence===0)
+    opticalRay(g,origin,reflected,bounce,{stagger,shared:p.incidence===0})
     segments.push([origin,reflected])
   }
   if (showTransmission) {

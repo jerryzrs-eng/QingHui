@@ -7,12 +7,14 @@ import { circularModel } from './physicsCircular.js'
 import { projectileModel } from './physicsProjectile.js'
 import { reflectionModel } from './physicsReflection.js'
 import { refractionModel } from './physicsRefraction.js'
+import { lensModel } from './physicsLens.js'
 import { leverModel } from './physicsLever.js'
 import { springModel } from './physicsSpring.js'
 import { pulleyModel } from './physicsPulley.js'
 
 const models = new Map([
   ['phyReflection', reflectionModel], ['phyRefraction', refractionModel],
+  ['phyLens', lensModel],
   ['phyCircular', circularModel], ['phyProjectile', projectileModel],
   ['phyRamp', rampModel], ['phyRampBlock', rampModel], ['phyLever', leverModel],
   ['phySpring', springModel], ['phyPulley', pulleyModel], ['phyMovingPulley', pulleyModel],

@@ -191,6 +191,9 @@ export function addPhysics(add, param, circle) {
   symbol('Refraction', '折射光路', 1, 'M0 50H100' + normal,
     '光的折射 折射率 临界角 全反射 介质 法线 入射角 折射角 斯涅尔定律 空气 水 玻璃 光密 光疏',
     { vectors: [[5, 0, 50, 50, 14, .5], [50, 50, 76, 100, 14, .5]] })
+  symbol('Lens', '透镜成像', 34/15,
+    'M0 50H100M50 0Q33 50 50 100Q67 50 50 0M9 50V14L3 26M9 14L15 26M9 14H50L87 82V50M80 72L87 82L94 72M9 14L87 82',
+    '凸透镜成像 凹透镜成像 光路 作图 物距 像距 焦距 焦点 光心 光轴 放大率 实像 虚像 倒立 正立')
 
   topic = '波动'
   function wave({ cycles }, amplitude = 49, offset = 0) {

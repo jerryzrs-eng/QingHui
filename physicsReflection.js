@@ -125,10 +125,10 @@ function draw(o,g) {
     line(b,corner,style)
   }
   const stagger = p.showReflected && p.incidence < 9
-  opticalRay(g,origin,source,incoming,true,stagger)
+  opticalRay(g,origin,source,incoming,{incoming:true,stagger})
   if (p.showReflected) {
     segments.push([origin,target])
-    opticalRay(g,origin,target,outgoing,false,stagger,p.incidence === 0)
+    opticalRay(g,origin,target,outgoing,{stagger,shared:p.incidence===0})
   }
   mark(origin)
 

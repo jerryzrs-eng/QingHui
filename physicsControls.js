@@ -97,7 +97,14 @@ export function dragModel(drag, dx, dy, snap) {
   const update = teachingModel(o).drag(o, point.id, p, snap)
   drag.hint = update.hint || point.label
   drag.snapped = update.snapped
-  return applyModel(o, update)
+  const next = applyModel(o, update)
+  // A lens slides on its local axis while the object stays put in world space.
+  if (update.shiftX) {
+    const delta = rotate({ x: update.shiftX, y: 0 }, { x: 0, y: 0 }, o.angle)
+    next.x += delta.x
+    next.y += delta.y
+  }
+  return next
 }
 
 // Pull out from the original contact in any quadrant. Unlike a post-fit,

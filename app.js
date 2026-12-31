@@ -2632,6 +2632,11 @@ function defaultSize(type) {
   if (type === 'phyProjectile') return [360,240]
   if (type === 'phyReflection') return [406,280]
   if (type === 'phyRefraction') return [360,360]
+  if (type === 'phyLens') {
+    // Leave space for the controls alongside a centrally placed diagram.
+    const width = clamp((innerWidth - 640) / z, 384, 680)
+    return [width, width * 15/34]
+  }
   if (type === 'phyRamp') return [324,180]
   if (type === 'phyLever') return [380,95]
   if (type === 'phySpring') return [285,75]
