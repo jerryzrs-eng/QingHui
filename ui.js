@@ -1,4 +1,5 @@
 import { inkLevels } from './ink.js'
+import { isMeter } from './circuitParts.js'
 import {
   Ellipsis,
   ChartSpline, ChartLine, ChartScatter, DraftingCompass,
@@ -98,7 +99,7 @@ import {
   RectangleHorizontal,
   LayoutTemplate,
   PanelTop,
-  CopyPlus, Repeat2,
+  CopyPlus, Repeat2, Timer, Pause, Play, ZoomIn, RotateCcw, Highlighter, Zap,
   Focus,
   FlipHorizontal2,
   Crop, FlipVertical2, Contrast, Sun, Moon, Blend, Scan, BookMarked,
@@ -213,7 +214,7 @@ const icons = {
   RectangleHorizontal,
   LayoutTemplate,
   PanelTop,
-  CopyPlus, Repeat2,
+  CopyPlus, Repeat2, Timer, Pause, Play, ZoomIn, RotateCcw, Highlighter, Zap,
   Focus,
   FlipHorizontal2,
   Crop, FlipVertical2, Contrast, Sun, Moon, Blend, Scan, BookMarked,
@@ -595,9 +596,12 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
       a.type==='phyRamp' || a.type==='phyRampBlock'))
     s += section('矢量与几何',btn('diagram','DraftingCompass','打开矢量与几何工具','outline',
       a.type==='arrow' ? '矢量与作图' : '几何作图'))
-  if (physics && !group && (a.physics || meta(a.type).params.length))
+  if (single && !group && isMeter(a))
+    s += section('电表极性', btn('circuit:polarity', 'ArrowRightLeft', '切换电表极性', 'outline',
+      a.polarity === 1 ? '＋　−' : a.polarity === -1 ? '−　＋' : '显示极性'))
+  else if (physics && !group && (a.physics || meta(a.type).params.length))
     s += section('教学模型', btn('modelPanel', 'Settings2', '模型调节', 'model-open', '调节参数'))
-  if (same && (!a.physics || ['phyLever','phySpring'].includes(a.type)) && meta(a.type)?.params.length)
+  if (same && !isMeter(a) && (!a.physics || ['phyLever','phySpring'].includes(a.type)) && meta(a.type)?.params.length)
     s += section(
       '形状参数',
       meta(a.type)

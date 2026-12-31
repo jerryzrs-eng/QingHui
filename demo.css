@@ -1,0 +1,96 @@
+.demo-options {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(72px,92px));
+  gap: 4px;
+}
+.demo-options button { flex-direction: column; height: 72px; gap: 6px; font-size: 14px }
+.demo-options svg { color: var(--blue) }
+.demo-panel {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--dock,white);
+  color: var(--ink);
+  box-shadow: 0 5px 24px #07152537,0 1px 4px #07152520;
+}
+.demo-panel button { min-width: 44px; height: 44px; border-radius: 8px; padding: 0 9px; touch-action: manipulation }
+.demo-panel i { margin: 0 4px }
+#demoOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  cursor: grab;
+  touch-action: none;
+}
+#demoOverlay:active { cursor: grabbing }
+#demoOverlay ~ #toast {
+  z-index: 4;
+  top: auto;
+  bottom: calc(var(--dock-base,0px) + 76px);
+}
+#demoOverlay.spot {
+  background: radial-gradient(circle at var(--cx) var(--cy), transparent calc(var(--radius) - 3px),
+    rgb(0 5 12 / var(--shade,75%)) calc(var(--radius) + 3px));
+}
+.demo-disc {
+  position: absolute;
+  left: calc(var(--cx) - var(--radius));
+  top: calc(var(--cy) - var(--radius));
+  width: calc(2 * var(--radius));
+  height: calc(2 * var(--radius));
+  pointer-events: none;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow: 0 0 0 2px #fff8;
+}
+#demoOverlay.lens .demo-disc {
+  box-shadow: 0 0 0 2px #f6faff,0 0 0 4px #467fc4,0 7px 32px #03122466;
+}
+.demo-disc canvas { display: block; width: 100%; height: 100% }
+#demoOverlay .demo-panel {
+  cursor: default;
+  bottom: calc(var(--dock-base,0px) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+#demoOverlay button:first-child { min-width: 84px; background: var(--light); color: var(--blue); font-size: 16px; font-weight: 600 }
+#demoTimer {
+  --tw: min(290px,100% - 8px);
+  --th: 104px;
+  --gap: 0px;
+  left: clamp(4px,var(--timer-x,100%),100% - var(--tw) - 8px);
+  top: clamp(4px,var(--timer-y,10px),100% - var(--th) - var(--dock-base,0px) - var(--gap) - 8px);
+  z-index: 3;
+  width: var(--tw);
+  flex-direction: column;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+#demoOverlay ~ #demoTimer { --gap: 64px }
+.demo-clock, .demo-presets { display: flex; width: 100%; align-items: center }
+.demo-grip {
+  display: flex; justify-content: center; align-items: center;
+  width: 30px; height: 44px; color: var(--sub);
+  cursor: grab; touch-action: none;
+}
+.demo-grip:active { cursor: grabbing }
+#demoTimer .demo-time, #demoTimer output {
+  flex: 1; color: var(--ink); font: 600 30px/1 'Segoe UI',sans-serif;
+  text-align: center; font-variant-numeric: tabular-nums;
+}
+.demo-time { display: flex; align-items: center; margin-right: 6px; gap: 3px }
+.demo-time input { width: 0; flex: 1; height: 44px; padding: 0; text-align: center; background: var(--soft); border-radius: 7px }
+.demo-time input:focus { box-shadow: inset 0 0 0 2px var(--blue) }
+#demoTimer.done input { background: #ffa94535; color: #ab4003 }
+.whiteboard #demoTimer.done input { color: #ffd58c }
+#demoTimer [data-demo=start], #demoTimer [data-demo=pause] { background: #2562d5; color: #fff }
+#demoTimer [data-demo=start]:hover, #demoTimer [data-demo=pause]:hover { background: #184eaf }
+#demoTimer.running { --th: 56px }
+#demoTimer.running :is(.demo-presets,.demo-time,[data-demo=start]),
+#demoTimer:not(.running) [data-demo=pause] { display: none }
+.demo-presets { gap: 4px }
+.demo-presets button { background: var(--soft); flex: 1; color: var(--sub); font-size: 14px; padding: 0 }
+.demo-presets button:hover { color: var(--blue); background: var(--light) }

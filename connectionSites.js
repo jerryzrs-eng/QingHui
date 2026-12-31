@@ -34,6 +34,7 @@ function contour(path, w, h, [site, x, y]) {
 
 function localSites(o, path) {
   const { type, w, h } = o
+  if (o.junction) return [['center', w / 2, h / 2]]
   const model = teachingModel(o)
   if (model?.sites) return model.sites(o)
   const ports = meta(type)?.ports
@@ -68,7 +69,8 @@ function localSites(o, path) {
 
 function geometry(o) {
   const params = meta(o.type)?.params.map(({ key }) => o[key])
-  const key = [o.type, o.w, o.h, params, o.physics && JSON.stringify(o.physics), o.physics && o.angle].join('/')
+  const key = [o.type, o.w, o.h, params, o.junction, o.physics && JSON.stringify(o.physics),
+    (o.physics || o.polarity) && o.angle].join('/')
   let item = cache.get(key)
   if (!item) {
     const frame = o.type === 'text' || o.type === 'image' || isPlot(o.type)

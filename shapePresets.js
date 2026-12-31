@@ -72,6 +72,7 @@ export function presetPaths(spec, values, w, h, o) {
   if (spec.turn) transform.translateSelf(50, 50).rotateSelf(spec.turn).translateSelf(-50, -50)
   const path = new Path2D()
   path.addPath(item.outline, transform)
+  spec.marks?.(path, o)
   const lines = item.lines && new Path2D()
   if (lines) lines.addPath(item.lines, transform)
   if (item.vectors) {

@@ -1,4 +1,11 @@
 import logo from './logo.svg'
+import { createDemo } from './demo'
+import { circuitPreview } from './circuitPreview'
+import { circuitMenu } from './circuitMenu'
+import { toggleSwitch, cyclePolarity } from './circuitParts'
+import { circuitTemplate } from './circuitTemplates'
+import { wireGrips, wireRunAt, bendWire, routeWire } from './wireGeometry'
+import { wireFoot, addJunction } from './wireJunction'
 import { esc, icon, btn, shell, inspector, tools, toolName, graphPicker, graphDeleteMenu, inkToggle } from './ui'
 import {
   uid,
@@ -110,6 +117,8 @@ const surface = $('#surface'),
   panel = $('#panel'),
   menu = $('#menu'),
   dialog = $('dialog')
+const demo = createDemo({surface,toast})
+const flow = circuitPreview(stage)
 const instruments = mathTools(stage,pos,traceOnBoard)
 const web = window.chrome?.webview
 let d,
@@ -301,6 +310,7 @@ function toggleProps() {
 }
 function setWhiteboard(active) {
   if (!b || active === whiteboard) return
+  demo.escape()
   if (edit) $('#editor').blur()
   touches.reset()
   if (drag) abort()
@@ -524,6 +534,7 @@ function commit({ orderOnly = false, stroke, incremental = false, lessonJump } =
   }
   if (b.objects.length) applyPageSize()
   syncConnections(b)
+  flow.invalidate()
   const next = checkpoint(d)
   if (lessonJump || !sameCheckpoint(next, current)) {
     if (lessonJump) current.lessonJump = lessonJump
@@ -590,6 +601,8 @@ async function prepareDoc(doc, local = false) {
   return decoded
 }
 function installDoc(doc, decoded, changed = false, saved = false) {
+  demo.reset()
+  flow.stop()
   closeMap()
   trail = createViewTrail()
   laser.clear()
@@ -1061,6 +1074,7 @@ function draw() {
   }
   ox = (W - page.w * z) / 2 + camera.ox
   oy = (H - inset - page.h * z) / 2 + camera.oy
+  demo.update()
   instruments.update({page:page.id,z,ox,oy,W,H:H-dockHeight()})
   updateMap()
   const paper = $('#paper')
@@ -1100,19 +1114,20 @@ function draw() {
     nearby = page.infinite ? visibleObjects(b, viewport(), transforming) : b.objects
   }
   refreshImages(nearby)
+  const display=flow.preview(b,nearby)
   const join = drag?.join
   if (geometryPick?.preview) {
     const {source,preview,through} = geometryPick
-    render(ctx,{objects:nearby},through ? null : source.id)
+    render(ctx,{objects:display},through ? null : source.id)
     render(ctx,{objects:[preview]})
   } else if (join?.preview) {
-    const objects = nearby.map((o) => o.id === join.preview.id ? join.preview : o)
+    const objects = display.map((o) => o.id === join.preview.id ? join.preview : o)
     render(ctx, { objects }, drag.list[0].id)
     drawJoinTarget(ctx, join.preview, z)
   } else if (drag?.inkPreview) {
-    render(ctx, { objects: nearby }, drag.o.id)
+    render(ctx, { objects: display }, drag.o.id)
     render(ctx, { objects: [drag.inkPreview] })
-  } else render(ctx, { objects: nearby }, edit?.id)
+  } else render(ctx, { objects: display }, edit?.id)
   drawCoverTabs(ctx,nearby,z)
   ctx.restore()
   handles = []
@@ -1169,7 +1184,7 @@ function draw() {
     const border = curveFrame || (rotatingGroup ? { ...drag.originalFrame, angle: drag.degrees || 0 } : frame(list))
     if (!drag && tool === 'select') moveFrame = border
     const single = list.length === 1 && !list[0].groups.length && adjustable && !copySource && list[0]
-    const points = single?.physics && (!drag || drag.mode === 'model') ? modelPoints(single) : []
+    const points = (single?.physics || single?.type==='phyRheostat') && (!drag || drag.mode === 'model') ? modelPoints(single) : []
     const grips = single && (!drag || drag.mode === 'linePoint') ? lineGrips(single) : []
     // When resuming a drawing tool, don't cover the next starting point
     // with blue handles (e.g. a terminal on a newly inserted resistor).
@@ -1279,7 +1294,7 @@ function outline(o, full, parent = null, points = []) {
   if (o.force != null && (o.components || o.analysis?.resolve || tool === 'force')) {
     const gap = 6 / z
     ctx.strokeRect(-gap, -gap, w + 2 * gap, h + 2 * gap)
-  } else if (!o.trace) ctx.strokeRect(0, 0, w, h)
+  } else if (!o.trace && !o.wire) ctx.strokeRect(0, 0, w, h)
   if (full && drag?.mode === 'origin') {
     drawOriginHandle(ctx, o, plotOrigin(o), z, whiteboard, drag)
   } else if (full) {
@@ -1484,6 +1499,7 @@ function updateOrigin(e) {
     field.value = plotNumber(edited.plot,field.dataset.plot,edited.type)
 }
 function lineGrips(o) {
+  if (o.wire) return wireGrips(o)
   if (o.math) return mathHandles(o)
   if (o.trace) return traceControls(o)
   if (o.quickCurve) return mathControls(o)
@@ -1752,6 +1768,7 @@ function openLineStyle(o, el, focusLabel = false) {
 }
 
 function selectTool(t, slot = null, fromPreset = false) {
+  demo.escape()
   laser.clear()
   if (!fromPreset) rememberMode()
   returnAfterInsert = false
@@ -1861,6 +1878,13 @@ function lineTarget(e, p, o, start, other, forceOrigin = false) {
       return { point: connectionHint.point, link: { id, site } }
     // Do not collapse the line by snapping both ends to the very same site.
     connectionHint.point = null
+  }
+  if (snap && (o?.wire || (!o && tool==='wire'))) {
+    const point=wireFoot(nearby,p,10/z,o?.id)
+    if (point) {
+      connectionHint={target:null,sites:[],point:{...point,site:'junction'}}
+      return {point,branch:true}
+    }
   }
   const { point, lines, anchor } = smartPoint(nearby, p, z, {
     start, exclude: o?.id, snap, guides: d.guides && !e.altKey && (!drafting || snap), shift: e.shiftKey, forceOrigin,
@@ -2185,6 +2209,10 @@ function startCanvasGesture(e,state,handle) {
     if (isPlot(tool) && darkPaper(page.bg)) o.stroke = '#80c3ff'
     const shape = meta(tool)
     if (shape) Object.assign(o, shapeStyles.get(shape.category))
+    if (o.wire) {
+      if (!shapeStyles.get(shape.category)?.stroke) o.stroke=autoColor(page.bg)
+      if (!shapeStyles.get(shape.category)?.sw) o.sw=3
+    }
     if (tool === 'cover') initCover(o,page.bg)
     const preset = drawingPreset()
     if (preset) startLine(o, preset, autoColor(page.bg))
@@ -2229,6 +2257,7 @@ function startCanvasGesture(e,state,handle) {
     if (lineType(o.type)) {
       const start = lineTarget(e, p, o, null, null, o.force != null)
       drag.startLink = start.link
+      drag.startBranch = start.branch && start.point
       drag.p = start.point
     }
   } else if (k === 'linePoint') {
@@ -2293,6 +2322,13 @@ function startCanvasGesture(e,state,handle) {
         } else {
           curveFocus = null
           const related = relatedLines(b.objects, list)
+          const point = !add && !copying && parent?.wire && (parent.startLink || parent.endLink) &&
+            o===parent && !parent.groups.length && wireRunAt(parent,p,7/z)
+          if (point) {
+            drag={...state,mode:'linePoint',point,list,related}
+            sidebar()
+            return draw()
+          }
           drag = {
             ...state, mode: 'move', list, related, r: box(list),
             coverTap: !copying && parent?.cover && !o?.groups.length && targetCover,
@@ -2374,7 +2410,7 @@ function movePointer(e) {
     }
     if (
       old !== hover || hadGuides || guides.length ||
-      previous?.target !== connectionHint?.target ||
+      connectionHint?.point?.site==='junction' || previous?.target !== connectionHint?.target ||
       previous?.point?.site !== connectionHint?.point?.site
     ) draw()
     const target = knob(p)
@@ -2414,10 +2450,12 @@ function movePointer(e) {
     const snap = (drawingPreset()?.snap ?? d.snap) && !e.altKey
     if (lineType(o.type)) {
       if (drag.startLink) o.startLink = drag.startLink
-      const { link, point } = lineTarget(e, p, o, start, o.startLink)
+      const { link, point, branch } = lineTarget(e, p, o, start, o.startLink)
+      drag.endBranch = branch && point
       if (link) o.endLink = link
       else delete o.endLink
       setEnds(o, start, point)
+      if (o.wire) o.wire=routeWire(o,nearby)
     } else if (isPhysics(o)) {
       drawFrame(o, start, p, meta(o.type).aspect)
       initPhysics(o, meta(o.type))
@@ -2434,7 +2472,8 @@ function movePointer(e) {
     if (grip.remove) return
     const target = { x: grip.x + dx / z, y: grip.y + dy / z }
     const snap = snapLines(lineFamilyOf(original)) && !e.altKey
-    if (original.math) replace([dragMathHandle(original,grip.id,target,e.altKey?0:(whiteboard?8:5)/z)])
+    if (original.wire) replace([bendWire(original,grip.id,target,snap?6/z:0)])
+    else if (original.math) replace([dragMathHandle(original,grip.id,target,e.altKey?0:(whiteboard?8:5)/z)])
     else if (original.quickCurve) replace([dragMath(original, grip.id, target, snap)])
     else if (original.trace) replace([dragTrace(original, grip.id, target, snap)])
     else {
@@ -2514,7 +2553,8 @@ function movePointer(e) {
       const first = side === 'startLink'
       const other = first ? line.endLink : line.startLink
       const fixed = lineEnds(line)[first ? 1 : 0]
-      const { point, link } = lineTarget(e, p, line, fixed, other, first && line.force != null)
+      const { point, link, branch } = lineTarget(e, p, line, fixed, other, first && line.force != null)
+      drag[first?'startBranch':'endBranch']=branch && point
       if (link) line[side] = link
       else delete line[side]
       if (line.construction) {
@@ -2528,6 +2568,7 @@ function movePointer(e) {
           if (pair) setEnds(line,...pair)
         }
       } else setEnds(line, first ? point : fixed, first ? fixed : point)
+      if (line.wire && line.wire.bend===undefined) line.wire={...line.wire,...routeWire(line,nearby)}
       const changed = [line,...drag.related]
       replace(changed)
       syncConnections(b,changed)
@@ -2550,7 +2591,7 @@ function movePointer(e) {
         ...drag.sel,
         ...nearby
           .filter((o) => {
-            const a = o.trace ? inkBounds(o) : customInk(o) ? modelBounds(o) : bounds(o)
+            const a = o.trace || o.wire ? inkBounds(o) : customInk(o) ? modelBounds(o) : bounds(o)
             return (
               !o.locked &&
               !o.hidden &&
@@ -2718,6 +2759,28 @@ surface.onpointerup = (e) => {
       (drag.mode === 'resize' && drag.list.length === 1 && lineType(drag.list[0].type)))
     movePointer(e)
   const { mode, moved, o, single, clickSelection, from, p: dragStartPoint, startLink: dragStartLink } = drag
+  // Branching is structural. Defer it until release so Ctrl+Z and a second
+  // finger never leave a partially cut wire in the project.
+  const lead = mode==='create'?o:mode==='resize' && moved && drag.list.length===1 && drag.list[0].wire
+    ? b.objects.find(v=>v.id===drag.list[0].id) : null
+  const contact=lead?.wire && mode==='create' && travel<(drag.kind==='touch'?8:3)
+    && wireFoot(nearby,pos(e),12/z,lead.id,true)
+  if (contact) {
+    rewindDrag(false)
+    const node=addJunction(b,contact,lead,z,true)
+    choose([])
+    if (!node) { refresh(); return toast('本页对象已满') }
+    rememberShape('wire')
+    commit()
+    return
+  }
+  if (lead?.wire && moved) {
+    for (const [side,point] of [['startLink',drag.startBranch],['endLink',drag.endBranch]]) {
+      if (!point) continue
+      const node=addJunction(b,point,lead,z,false)
+      if (node) lead[side]={id:node.id,site:'center'}
+    }
+  }
   const joined = drag.join?.preview && finishJoin(drag)
   const incremental = drag.incremental
   inkLayer.hidden = true
@@ -3204,6 +3267,7 @@ function movePage(id, to) {
   return true
 }
 function switchBoard(board, change = false, revisiting = false) {
+  demo.escape()
   const from = !revisiting && board !== b && (!change || d.boards.includes(b)) && cameraState()
   stopGeometry()
   laser.clear()
@@ -3429,6 +3493,67 @@ function traceOnBoard(t) {
 
 function validFrame({x,y,w,h}) {
   return Math.max(Math.abs(x),Math.abs(y),w,h)<=1e7 && Math.min(w,h)>=.01
+}
+
+function circuitAction(arg,list) {
+  if (arg==='flow' && list.length===1) {
+    flow.toggle(b,list[0])
+    choose([])
+    return refresh()
+  }
+  if (arg==='close') {
+    flow.stop()
+    return draw()
+  }
+  if (arg==='highlight' || arg==='direction') flow.stop()
+  if (arg==='unmark' || arg==='undirect') {
+    const key=arg==='unmark'?'highlight':'direction'
+    const marked=b.objects.filter(o=>o.wire?.[key] && !o.hidden && !o.locked)
+    if (!marked.length) return toast(key==='highlight'?'本页没有可清除的导线高亮':'本页没有可隐藏的导线方向')
+    flow.stop()
+    replace(marked.map(o=>({...o,wire:{...o.wire,[key]:key==='highlight'?false:0}})))
+    commit()
+    return
+  }
+  if (arg==='series' || arg==='parallel') {
+    const area=workArea()
+    const w=Math.min(area.w*.72,area.h*1.14,760/z)
+    const parts=circuitTemplate(arg,area.x+area.w/2,area.y+area.h*(whiteboard ? .46 : .5),w,autoColor(sheet().bg))
+    if (b.objects.length+parts.length>50000) return toast('本页对象已满，请先新建画布')
+    if (!parts.every(o=>validFrame(o) && o.sw<=2000)) return toast('请调整视野或缩放比例后重试')
+    b.objects.push(...parts)
+    closeProps()
+    layers=false
+    curveFocus=null
+    choose([])
+    selectTool('select')
+    commit()
+    return
+  }
+  const a=list[0]
+  if (!a || list.some(o=>o.locked)) return
+  if (arg==='switch' || arg==='polarity') {
+    if (list.length!==1 || a.groups.length) return
+    const next=arg==='switch'?toggleSwitch(a):cyclePolarity(a)
+    if (next===a) return
+    replace([next])
+  } else {
+    if (!list.every(o=>o.wire)) return
+    const highlight=!list.every(o=>o.wire.highlight)
+    const direction=a.wire.direction===1?-1:a.wire.direction===-1?0:1
+    replace(list.map(o=>{
+      const wire={...o.wire}
+      if (arg==='highlight') wire.highlight=highlight
+      if (arg==='direction') wire.direction=direction
+      if (arg==='route') {
+        wire.axis=wire.axis==='x'?'y':'x'
+        delete wire.bend
+        delete wire.shift
+      }
+      return {...o,wire}
+    }))
+  }
+  commit()
 }
 
 function mathAction(owner) {
@@ -4421,6 +4546,17 @@ function act(action, el) {
         }, hideMenu), el)
       }
       return
+    case 'demo':
+      if (!arg) return popup(demo.menu(), whiteboard?dock.querySelector('[data-act=more]'):$('nav [data-act="tool:shapes"]'))
+      if (arg!=='timer') {
+        choose([])
+        instruments.hide()
+        draw()
+      }
+      return demo.act(arg)
+    case 'circuit':
+      if (!arg) return popup(circuitMenu(), whiteboard?dock.querySelector('[data-act=more]'):$('nav [data-act="tool:shapes"]'))
+      return circuitAction(arg,list)
     case 'math':
       if (arg==='open') mathAction(null)
       else if (list.length===1 && a.math && !a.groups.length) mathAction(a)
@@ -4742,6 +4878,10 @@ function act(action, el) {
     case 'recent':
     case 'flow':
     case 'tool':
+      if (cmd==='tool' && arg!=='shapes') {
+        const wasPresenting = demo.escape()
+        if (wasPresenting && arg===tool && el) return
+      }
       if (arg === 'hand' && el && tool === 'hand') return showNavigation()
       if (whiteboard && ['line','arrow'].includes(arg) && (dock.contains(el) || !el)) {
         if (el && drawingPreset() && activeSlot === arg) return openLineTool(arg, el)
@@ -5090,6 +5230,12 @@ window.addEventListener('keydown', (e) => {
       act(k === 's' ? 'save' : 'export')
     }
     return
+  }
+  if (k==='escape' && demo.escape()) return e.preventDefault()
+  if (flow.active && !drag && k==='escape') {
+    e.preventDefault()
+    flow.stop()
+    return draw()
   }
   if (instruments.active && !drag && k==='escape') {
     e.preventDefault()

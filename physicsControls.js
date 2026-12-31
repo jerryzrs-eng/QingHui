@@ -1,12 +1,12 @@
 import { center, rotate } from './model.js'
 import { applyModel, teachingModel } from './physics.js'
+import { dragSlider, sliderControl } from './circuitParts.js'
 
 // Keep a control's original contact. Displacing a crowded handle must not
 // change the actual angle/length when the teacher starts a drag.
 export function modelPoints(o) {
-  const model = teachingModel(o)
-  if (!model) return []
-  return model.controls(o).map((point) => ({
+  const controls = o.type === 'phyRheostat' ? [sliderControl(o)] : teachingModel(o)?.controls(o) || []
+  return controls.map((point) => ({
     point, ...rotate({ x: o.x + point.x, y: o.y + point.y }, center(o), o.angle),
     pivot: point.arc && rotate({ x: o.x + point.arc.origin.x, y: o.y + point.arc.origin.y }, center(o), o.angle),
     angle: o.angle,
@@ -93,6 +93,7 @@ export function dragModel(drag, dx, dy, snap) {
     const change = Math.atan2(y + dy, x + dx) - Math.atan2(y, x)
     p = rotate(point, point.arc.origin, change * 180 / Math.PI)
   }
+  if (o.type === 'phyRheostat') return dragSlider(o, p.x, drag, snap)
   const update = teachingModel(o).drag(o, point.id, p, snap)
   drag.hint = update.hint || point.label
   drag.snapped = update.snapped

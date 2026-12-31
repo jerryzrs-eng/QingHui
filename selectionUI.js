@@ -1,3 +1,4 @@
+import { isMeter, isSwitch } from './circuitParts.js'
 import { inkBounds, clamp, unit, meta } from './model.js'
 import { lineEnds } from './connections.js'
 import { btn, icon, forceButtons } from './ui.js'
@@ -61,7 +62,11 @@ function populateBar(bar, list, curveIndex, whiteboard, repeat) {
     : list[0].groups.length ? 'ungroup' : list[0].type === 'text' ? 'edit' : ''
   const keys = quickTools(list)
   const force = list.length === 1 && list[0].force != null
-  const model = list.length === 1 && !list[0].groups.length &&
+  const part = list.length===1 && !list[0].groups.length ? list[0] : null
+  const wires = list.every(o=>o.wire)
+  const source = part?.type==='phyCell' || part?.type==='phyBattery'
+  const circuit = source ? 'source' : isSwitch(part) ? part.type : isMeter(part) ? 'meter' : wires ? 'wire' : ''
+  const model = !isMeter(part) && list.length === 1 && !list[0].groups.length &&
     (list[0].physics ? 'interactive' : meta(list[0].type)?.category === '物理' && meta(list[0].type).params.length ? 'static' : '')
   const text = keys.includes('format'), line = list.some((o) => strokeOnly(o.type))
   const single = list.length === 1 && !list[0].groups.length && !force
@@ -77,7 +82,7 @@ function populateBar(bar, list, curveIndex, whiteboard, repeat) {
   const circle = single && hasCircleCenter(list[0])
   const cover = list.every(o => o.cover) ? (list.every(o => o.revealed) ? 'open' : 'closed') : ''
   const teaching = single && list[0].math && list[0].type
-  const layout = [whiteboard, repeat!=null, teaching, photo, diagram, cover, style, math, !!adjustableGraph, circle, model, extra, line, ...keys, force, graph, !!list[0]?.plot?.lab, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
+  const layout = [whiteboard, circuit, !!part, repeat!=null, teaching, photo, diagram, cover, style, math, !!adjustableGraph, circle, model, extra, line, ...keys, force, graph, !!list[0]?.plot?.lab, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
   if (bar.dataset.layout !== layout) {
     bar.dataset.layout = layout
     const graphButtons = graph ? btn('graph:add', 'ChartSpline', '添加曲线', 'graph-add', icon('Plus', 12)) +
@@ -88,6 +93,13 @@ function populateBar(bar, list, curveIndex, whiteboard, repeat) {
       btn('copy', 'Copy', curve ? '复制这条曲线' : graph ? '复制整个坐标系' : '复制') +
       btn('copyImage', 'FileImage', '复制为图片') +
       (curve ? '' : btn('materials:save', 'BookmarkPlus', '收藏为素材')) +
+      (source ? btn('circuit:flow','Zap','预览直流通路','graph-start','通路') : '') +
+      (isSwitch(part) ? btn('circuit:switch', part.type==='phyOpenSwitch'?'phyClosedSwitch':'phyOpenSwitch',
+        part.type==='phyOpenSwitch'?'闭合开关':'断开开关','graph-start',part.type==='phyOpenSwitch'?'闭合':'断开') : '') +
+      (isMeter(part) ? btn('circuit:polarity','ArrowRightLeft','显示、反转或隐藏电表极性','graph-start','极性') : '') +
+      (wires ? btn('circuit:highlight','Highlighter','高亮所选导线','graph-start','高亮') +
+        btn('circuit:direction','ArrowRight','正向、反向或隐藏方向','graph-start','方向') +
+        (part ? btn('circuit:route','wire','切换横向或纵向走线') : '') : '') +
       (photo ? btn('imageEdit', 'Crop', '裁剪与调色') : '') +
       (teaching ? btn('math:edit',teaching==='mathFormula'?'Type':'DraftingCompass','编辑数学对象','graph-start',
         ({mathFormula:'公式',mathGrid:'网格',mathAxis:'数轴'})[teaching] || '作图') : '') +
@@ -118,6 +130,13 @@ function populateBar(bar, list, curveIndex, whiteboard, repeat) {
     bar.innerHTML = force ? '<span class="force-grip" title="拖动快捷栏"></span><div>' +
       forceButtons() + btn('toggle:components', 'phyComponents', '正交分解') +
       '</div><div>' + actions + '</div>' : actions
+  }
+  if (wires) {
+    const high=bar.querySelector('[data-act="circuit:highlight"]')
+    high.setAttribute('aria-pressed',list.every(o=>o.wire.highlight))
+    const direction=bar.querySelector('[data-act="circuit:direction"]')
+    direction.setAttribute('aria-pressed',list.every(o=>o.wire.direction))
+    direction.querySelector('svg').style.transform=list[0].wire.direction===-1?'rotate(180deg)':''
   }
   if (repeat!=null) bar.querySelector('[data-act=repeatInsert]').setAttribute('aria-pressed',repeat)
   // Preserve the active menu's anchor and keyboard focus during redraws.

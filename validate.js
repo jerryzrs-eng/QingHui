@@ -111,6 +111,16 @@ function readObject(o, assets) {
     obj.plot = readPlot(catalog.get(o.type), o.plot)
   } else {
     check(catalog.has(o.type) && o.type !== 'fnPolyline' && o.type !== 'fnPiecewise', '项目包含不支持的形状')
+    if (o.type === 'wire') {
+      check(record(o.wire) && obj.sw>0 && obj.stroke!=='none', '导线格式无效')
+      const v=o.wire
+      obj.wire={axis:choice(v.axis,['x','y'])}
+      if (v.bend!==undefined) obj.wire.bend=number(v.bend,0,1)
+      if (v.shift!==undefined) obj.wire.shift=number(v.shift,-1e7,1e7)
+      if (v.direction!==undefined) obj.wire.direction=choice(v.direction,[-1,0,1])
+      if (v.highlight!==undefined) obj.wire.highlight=bool(v.highlight)
+    }
+    if (o.type==='ellipse' && o.junction===true) obj.junction=true
     if (o.type === 'polyPath') {
       obj.vertices = list(o.vertices, 2048, 2).map((point) => {
         const [x, y] = list(point, 2, 2)
@@ -136,6 +146,7 @@ function readObject(o, assets) {
     for (const { key, min, max } of catalog.get(o.type).params) {
       if (o[key] !== undefined) obj[key] = number(o[key], min, max)
     }
+    if (obj.polarity !== undefined) check(Number.isInteger(obj.polarity), '电表极性无效')
     const spec = catalog.get(o.type)
     if (spec.category === '物理') {
       check(o.physics === undefined || record(o.physics), '模型参数无效')

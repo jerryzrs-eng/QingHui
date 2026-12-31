@@ -1,0 +1,26 @@
+.circuit-menu { width:min(386px,100vw - 42px); color:var(--ink); padding:3px }
+.circuit-menu div,.circuit-menu section { display:grid; gap:5px; grid-template-columns:repeat(3,minmax(0,1fr)) }
+.circuit-menu section { grid-template-columns:repeat(4,minmax(0,1fr)); padding:8px 0 0; margin:0; border-top:1px solid var(--border) }
+.circuit-menu button { height:62px; font-size:13px; flex-direction:column; gap:4px; padding:0; border-radius:8px }
+.circuit-menu div button { flex-direction:row; font-size:15px; height:54px; background:var(--soft); gap:9px }
+.circuit-menu div svg { color:var(--blue) }
+.circuit-menu p { margin:10px 0 12px; color:var(--sub); text-align:center; font-size:13px }
+#menu .circuit-menu button:hover { background:var(--light); color:var(--blue) }
+.whiteboard .circuit-menu { width:min(434px,100vw - 42px) }
+.whiteboard .circuit-menu section button { height:70px; font-size:14px }
+body:not(.whiteboard) .library-head { gap:5px; padding-inline:4px }
+body:not(.whiteboard) .library-head button { font-size:0; padding:0 10px; gap:0 }
+body:not(.whiteboard) .library-head button svg { flex-shrink:0 }
+.circuit-menu section button:nth-last-child(-n+2) { color:var(--sub); background:var(--soft) }
+#flowStatus {
+  position:absolute; left:12px; top:12px; background:var(--dock,white); color:var(--ink);
+  border:1px solid var(--border); border-radius:10px; height:46px; gap:10px; font-size:15px;
+  box-shadow:0 3px 14px #06182b24; z-index:2; padding:0 13px
+}
+#flowStatus svg:first-child { color:var(--blue) }
+#flowStatus[hidden] { display:none }
+.library-head { white-space:nowrap }
+@media(max-width:740px) {
+  .library-head .lab-entry, .whiteboard .library-head .lab-entry { font-size:0; padding:0 9px; gap:0 }
+  .library-head b { display:none }
+}

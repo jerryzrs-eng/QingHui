@@ -1,3 +1,5 @@
+import { meterMarks } from './circuitParts.js'
+
 // Physics diagrams use the same compact, normalized paths as the gallery.
 // Named terminals are also the anchors used by ordinary connectors.
 export function addPhysics(add, param, circle) {
@@ -110,7 +112,9 @@ export function addPhysics(add, param, circle) {
     ['Voltmeter', '电压表', 'V', 'M39 28L50 74L61 28'],
     ['Galvanometer', '灵敏电流计', 'G', 'M60 34C44 10 30 52 45 70Q54 78 61 65V51H51'],
     ['Motor', '电动机', 'M', 'M37 72V28L50 57L63 28V72'],
-  ]) circuit(id, name, meterAspect, meter + path, letter + ' 电表 测量')
+  ]) circuit(id, name, meterAspect, meter + path, letter + ' 电表 测量', id === 'Motor' ? {} : {
+    params: [param('polarity', '电表极性', -1, 1, 0)], marks: meterMarks,
+  })
   circuit('Capacitor', '电容器', 1.9, 'M0 50H43M43 0V100M57 0V100M57 50H100', '电容 平行板')
   circuit('Inductor', '电感线圈', 3, 'M0 50H14' + repeat(4, () => 'a9 38 0 0 1 18 0') + 'H100',
     '电感器 线圈 电磁感应')

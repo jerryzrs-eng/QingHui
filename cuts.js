@@ -15,6 +15,7 @@ export function capsule(ax, ay, bx, by, radius) {
 // A shared graph can have a much wider curve than its axes. Include its
 // round caps at the ends of the frame in eraser clips and export bounds.
 export function inkPadding(o, pad = o.sw + (o.arrowSize ?? 16)) {
+  if (o.wire) return Math.max(pad, o.wire.direction ? Math.max(6,2*o.sw) : 0, o.wire.highlight ? o.sw/2+5 : 0)
   if (!o.plot) return pad
   function include({ plot, sw }) {
     const points = plot.markers?.length || plot.features || plot.nodes || plot.pieces || plot.leftEnd || plot.rightEnd || plot.readout
@@ -47,7 +48,7 @@ function cutClips(o, cut) {
     tx = o.w * (x0 - xMin) / (xMax - xMin)
     ty = o.h * (yMax - y0) / (yMax - yMin)
   }
-  const pad = 2 + inkPadding(o) + Math.max(o.trace ? traceClipMargin(o) : 0,
+  const pad = 2 + inkPadding(o) + Math.max(Math.abs(o.wire?.shift || 0), o.trace ? traceClipMargin(o) : 0,
     o.force != null ? forceClipMargin(o) : 0, o.vector || o.analysis ? vectorClipMargin(o) : 0)
   const cached = cutCache.get(cut)
   if (cached && cached.width === width && cached.height === height && cached.pad === pad &&

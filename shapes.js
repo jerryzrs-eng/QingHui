@@ -1,3 +1,4 @@
+import { wirePath } from './wireGeometry.js'
 import { drawTrace, tracePath, hitTrace, drawCenterMarker, hitCenter } from './lineGeometry.js'
 import { categories, presets, presetIcon, presetPaths } from './shapePresets.js'
 import { drawCurveGuides } from './curveGuides.js'
@@ -50,6 +51,7 @@ originals.push(
 category = '线条与连接符'
 originals.push(
   shape('line', '直线'),
+  shape('wire', '导线'),
   shape('arrow', '箭头', param('arrowSize', '箭头大小', 2, 256, 16), param('heads', '箭头数量', 1, 2, 1)),
 )
 category = '箭头'
@@ -69,6 +71,7 @@ originals.push(
   shape('cross', '叉号', param('thickness', '粗细 %', 3, 65, 24)),
 )
 const aliases = {
+  wire: '电学 电路 直角 接点',
   rect: '正方形 方框 流程图 过程 处理',
   roundRect: '圆角方框 流程图 可选过程',
   ellipse: '正圆 圆形 流程图 连接符',
@@ -183,6 +186,7 @@ function linePaths(o, w, h, params) {
 }
 
 function geometry(o) {
+  if (o.wire) return wirePath(o)
   if (o.type === 'polyPath') {
     const path = new Path2D()
     for (const [x, y] of o.vertices) path.lineTo(x * o.w, y * o.h)
@@ -550,6 +554,16 @@ export function drawShape(ctx, o, offset) {
     ctx.lineWidth = sw
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
+    if (o.wire?.highlight) {
+      ctx.save()
+      ctx.globalAlpha *= .28
+      ctx.strokeStyle = '#ff9200'
+      ctx.lineWidth = sw + 9
+      ctx.stroke(path)
+      ctx.restore()
+      ctx.strokeStyle = '#ff9200'
+      ctx.lineWidth = sw + 1
+    }
     if (o.vector || o.analysis) drawVector(ctx, o)
     if (o.force != null) drawForce(ctx, o)
     ctx.setLineDash(dashPattern(o))
@@ -557,7 +571,7 @@ export function drawShape(ctx, o, offset) {
     else ctx.stroke(path)
     if (lines) ctx.stroke(lines)
     if (head) {
-      ctx.fillStyle = o.stroke
+      ctx.fillStyle = ctx.strokeStyle
       ctx.fill(head)
     }
   }
@@ -578,6 +592,7 @@ const icons = {
   polygon: 'M12 2L21 7V17L12 22L3 17V7Z',
   star: 'M12 2L15 8.7L22 9.5L16.8 14.4L18.3 21.4L12 17.8L5.7 21.4L7.2 14.4L2 9.5L9 8.7Z',
   heart: 'M12 21C10 19 2 14 2 9A5.5 5.5 0 0 1 12 6A5.5 5.5 0 0 1 22 9C22 14 14 19 12 21Z',
+  wire: 'M2 5h10v14h10M2 3v4m20 10v4',
   polyPath: 'M2 18L8 5L15 16L22 6',
   line: 'M4 20L20 4',
   arrow: 'M4 20L20 4M10 4H20V14',

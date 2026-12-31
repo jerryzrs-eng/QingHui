@@ -1,5 +1,6 @@
 import { hitCover, paintCover } from './cover.js'
 import { paintImage } from './imageEdits.js'
+import { wireBounds } from './wireGeometry.js'
 import { traceBounds } from './lineGeometry.js'
 import poster from './poster.webp'
 import { catalog, drawShape, hitShape, lineType } from './shapes.js'
@@ -32,6 +33,7 @@ export function make(type, x, y, w, h, props = {}) {
     dash: 'solid',
     groups: [],
   }
+  if (type === 'wire') base.wire = {axis:'x'}
   if (type === 'text')
     Object.assign(base, {
       text: '',
@@ -254,6 +256,7 @@ export function bounds(o) {
   return { x: o.x + (o.w - w) / 2, y: o.y + (o.h - h) / 2, w, h }
 }
 export function inkBounds(o, tightCurve = false) {
+  if (o.wire) return wireBounds(o)
   if (o.trace) return traceBounds(o)
   if (customInk(o)) return modelBounds(o)
   if (o.vector || o.analysis) return vectorBounds(o)
@@ -303,7 +306,7 @@ export function inkBounds(o, tightCurve = false) {
   return bounds({ ...o, x: c.x - o.w / 2, y: c.y - h / 2, h })
 }
 export function box(objects) {
-  const list = objects.map((o) => o.trace || customInk(o) ? inkBounds(o) : bounds(o))
+  const list = objects.map((o) => o.wire || o.trace || customInk(o) ? inkBounds(o) : bounds(o))
   const x = Math.min(...list.map((o) => o.x)),
     y = Math.min(...list.map((o) => o.y))
   return {

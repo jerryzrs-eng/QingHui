@@ -75,6 +75,8 @@ export function shapeLibrary() {
   root.innerHTML = `
     <div class="library-head">
       <b>形状库</b>
+      ${btn('circuit','Zap','电学工具','lab-entry','电学',19)}
+      ${btn('demo','Presentation','课堂演示','lab-entry','演示',19)}
       ${btn('math:open','DraftingCompass','数学工具','lab-entry math-entry','数学',19)}
       ${btn('lab:new','ChartScatter','实验数据','lab-entry','实验数据',19)}
       ${whiteboard ? '' : btn('shortcut:force', 'phyForce', '受力分析', '', '受力分析')}

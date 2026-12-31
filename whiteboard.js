@@ -85,7 +85,7 @@ export function updateDock(dock, tool, doc, board, ink, eraseMode, undo, redo, b
     more.setAttribute('aria-label', more.title)
   }
   const caption = more.querySelector('span')
-  const label = tool === 'force' ? '受力' : tool === 'cover' ? '遮挡' : '更多'
+  const label = tool === 'wire' ? '导线' : tool === 'force' ? '受力' : tool === 'cover' ? '遮挡' : '更多'
   if (caption.textContent !== label) caption.textContent = label
   const pen = control('tool:pen')
   if (pen.dataset.slot !== brush.id) {
