@@ -1,4 +1,5 @@
 import { curveParamError, curvePresets } from './curves.js'
+import { waveCount, waveField, waveFrequency } from './waveCount.js'
 import { esc, icon } from './ui.js'
 
 const button = (attributes, label, content) =>
@@ -22,6 +23,7 @@ function ends(key, title) {
 // domain of each coefficient, and expands the slider to fit a larger value.
 function bounds(field, plot) {
   const { key } = field
+  if (key==='cycles') return field
   let step = key === 'n' ? 1 : field.step, max = field.max
   if (key === 'w') {
     max = Math.min(max, 128 * Math.PI / (plot.xMax - plot.xMin))
@@ -35,6 +37,11 @@ function bounds(field, plot) {
 const precision = n => +n.toPrecision(12)
 function adjust(field, plot, type, direction, raw) {
   const { key } = field
+  if (key==='cycles') {
+    const { min, max, step, value, limit } = field
+    const n = raw==null ? precision(value+direction*step) : Math.round(raw/step)*step
+    return Math.max(min,Math.min(raw==null?limit:max,n))
+  }
   const { step, min, max, limit } = bounds(field, plot)
   const lower = raw != null ? min : Math.max(field.min, -limit)
   let n = raw == null ? precision(plot[key] + direction * step) : precision(Math.round(raw / step) * step)
@@ -55,11 +62,20 @@ function row({ key, label }) {
     button('data-step="1"', '增大' + label, '＋') + '</div></div>'
 }
 
-export function graphPanel({ curve, preview, commit, cancel, close }) {
+export function graphPanel({ curve, preview, commit, cancel, close, fit }) {
   const root = document.createElement('div')
   root.className = 'model-panel graph-panel'
   const spec = curvePresets.find(s => s.type === curve.type)
-  const field = key => spec.coeffs.find(f => f.key === key)
+  const count = () => waveField(curve.type,curve.plot)
+  const field = key => key==='cycles'?count():spec.coeffs.find(f => f.key === key)
+  const valueOf = (key,p) => key==='cycles'?waveCount(curve.type,p):p[key]
+  const coefficients = spec.coeffs.slice()
+  if (count()) {
+    if (curve.type!=='fnTan') coefficients[0] = {...coefficients[0], label:'振幅系数 a'}
+    coefficients.splice(1,0,count())
+  }
+  const params = patch => 'cycles' in patch
+    ? {w:waveFrequency(curve.type,curve.plot,patch.cycles)} : patch
   const formula = esc(spec.formula).replace(/\^\((.+)\)/, '<sup>$1</sup>').replace('logᵦ', 'log<sub>b</sub>')
   root.innerHTML = '<div class="model-title">' + icon('ChartSpline') + '<strong>' + esc(spec.name) + '</strong>' +
     button('data-reset', '重置系数', icon('RefreshCw', 16) + '重置') +
@@ -70,7 +86,8 @@ export function graphPanel({ curve, preview, commit, cancel, close }) {
       '<svg width="25" height="20" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true">' +
       '<path d="M1 17Q12 17 23 2"/><path d="M1 12Q12 12 22 1" stroke-dasharray="3 2"/></svg>保留原图') +
     button('data-toggle="readout"', '显示标点坐标', icon('Focus') + '坐标读数') +
-    '</div>' + spec.coeffs.map(row).join('') +
+    (fit ? button('data-extend', '保持单位长度，扩展纵向显示范围', icon('Maximize2',15) + '扩框') : '') +
+    '</div>' + coefficients.map(row).join('') +
     '<div class="graph-ends">' + ends('leftEnd', '起点') + ends('rightEnd', '终点') + '</div></div>'
   const status = root.querySelector('[role=status]')
   let pending
@@ -88,9 +105,9 @@ export function graphPanel({ curve, preview, commit, cancel, close }) {
       const { min, max } = bounds(field(key), p)
       el.min = min
       el.max = max
-      el.value = p[key]
+      el.value = valueOf(key,p)
       const n = root.querySelector('[data-number="' + key + '"]')
-      if (n) n.textContent = +p[key].toPrecision(7)
+      if (n) n.textContent = +valueOf(key,p).toPrecision(7)
     }
   }
   function discard() {
@@ -105,6 +122,10 @@ export function graphPanel({ curve, preview, commit, cancel, close }) {
     return true
   }
   function apply(patch) {
+    try { patch = params(patch) } catch (err) {
+      discard()
+      return sync(err.message)
+    }
     const error = curveParamError(curve.type, { ...curve.plot, ...patch })
     if (error || Object.keys(patch).every(key => curve.plot[key] === patch[key])) {
       discard()
@@ -121,7 +142,7 @@ export function graphPanel({ curve, preview, commit, cancel, close }) {
     const input = document.createElement('input')
     input.type = 'number'
     input.step = 'any'
-    input.value = curve.plot[key]
+    input.value = valueOf(key,curve.plot)
     input.dataset.exact = key
     input.setAttribute('aria-label', field(key).label)
     target.replaceWith(input)
@@ -139,6 +160,11 @@ export function graphPanel({ curve, preview, commit, cancel, close }) {
     const a = target.dataset
     if ('close' in a) return close()
     if (pending) return
+    if ('extend' in a) {
+      const next = fit()
+      if (next) curve = next
+      return sync()
+    }
     if ('reset' in a)
       return apply(Object.fromEntries(spec.coeffs.map(f => [f.key, Math.min(f.default, bounds(f, curve.plot).limit)])))
     if (a.toggle) return apply({ [a.toggle]: !curve.plot[a.toggle] })
@@ -157,18 +183,23 @@ export function graphPanel({ curve, preview, commit, cancel, close }) {
     const input = e.target, key = input.dataset.coeff
     if (!key) return
     const value = input.valueAsNumber
-    const direction = value < curve.plot[key] ? -1 : 1
+    const direction = value < valueOf(key,curve.plot) ? -1 : 1
     const patch = { [key]: adjust(field(key), curve.plot, curve.type, direction, value) }
     if (pending?.[key] === patch[key]) return
     pending = patch
     root.previewing = true
-    const next = preview(patch)
+    const next = preview(params(patch))
     if (!next) return discard()
     if (status.classList.contains('warn')) {
       status.classList.remove('warn')
       status.innerHTML = formula
     }
-    root.querySelector('[data-number="' + key + '"]').textContent = +next.plot[key].toPrecision(7)
+    const related = count() && (key==='cycles' || key==='w') ? ['cycles','w'] : [key]
+    for (const k of related) {
+      const n = valueOf(k,next.plot)
+      root.querySelector('[data-number="' + k + '"]').textContent = +n.toPrecision(7)
+      if (k!==key) root.querySelector('[data-coeff="' + k + '"]').value = n
+    }
   }
   // Native change normally fires on release. Returning exactly to the initial
   // value can suppress it, so pointerup also finalizes any pending preview.

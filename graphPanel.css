@@ -1,6 +1,8 @@
 .graph-panel { width: min(360px, 100vw - 40px) }
 .graph-panel .model-title [data-reset] { width: auto; color: var(--sub); padding: 0 10px }
-.graph-panel .model-list { gap: 5px; max-height: min(542px, 100dvh - var(--dock-base, 32px) - 136px) }
+.graph-panel .model-list { gap: 3px; max-height: min(554px, 100dvh - var(--dock-base, 32px) - 124px) }
+.graph-panel .model-range { padding-block: 0 1px }
+.graph-panel .graph-tools button[data-extend] { flex: 0 0 auto; padding-inline: 12px }
 .graph-formula {
   display: flex; align-items: center; justify-content: center;
   color: var(--ink); line-height: 1.25; min-height: 32px;

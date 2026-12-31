@@ -1,5 +1,6 @@
 // Quick curves use the function tool's native formula, trim and marker data.
 // Only the affordances for editing them on the board differ.
+import { waveField, waveFrequency } from './waveCount.js'
 import { fitQuickCurve } from './quickRange.js'
 import { featureLabel, hasAsymptotes } from './curveGuides.js'
 import { curvePresets, curveVisible } from './curves.js'
@@ -223,6 +224,8 @@ function fields(o) {
   const y = base.yMax - base.yMin
   if (o.type === 'fnSin') {
     range('a', '振幅 A', Math.abs(p.a), .01, Math.max(2, y / 2), .1)
+    const count = waveField(o.type,p)
+    if (count) list.push({ ...count, unit:'' })
     range('period', '周期 T', period(p), minPeriod(p), (p.xMax - p.xMin) * 2, .1)
     range('phase', '相位 φ', deg(p), -180, 180, 15, '°')
   } else {
@@ -279,6 +282,7 @@ function actions(o) {
 export function setMathValue(o, key, n) {
   const p = o.plot
   if (!Number.isFinite(n)) throw Error('请输入数值')
+  if (key==='cycles') return changed(o,{ w:waveFrequency(o.type,p,n) })
   if (key === 'period') {
     if (n < minPeriod(p)) throw Error('周期过短')
     return changed(o, { w: Math.sign(p.w) * tau / n })
@@ -322,8 +326,11 @@ export function mathPanel(initial, apply, close) {
     apply(next, live)
     if (live) {
       root.querySelector('[role=status]').textContent = ''
-      for (const f of fields(next))
+      for (const f of fields(next)) {
         root.querySelector('[data-number="' + f.key + '"]').textContent = rounded(f.value) + f.unit
+        if (f.key==='cycles' || f.key==='period')
+          root.querySelector('[data-math="' + f.key + '"]').value = f.value
+      }
     } else {
       o = next
       render()
@@ -362,7 +369,9 @@ export function mathPanel(initial, apply, close) {
   function change(e, live) {
     const t = e.target, key = t.dataset.math
     if (!key) return
-    const n = key === 'phase' ? Math.round(t.valueAsNumber) : +t.valueAsNumber.toFixed(3)
+    const f = get(key)
+    const n = key==='cycles' ? clamp(Math.round(t.valueAsNumber/f.step)*f.step,f.min,f.max)
+      : key === 'phase' ? Math.round(t.valueAsNumber) : +t.valueAsNumber.toFixed(3)
     update(() => setMathValue(o, key, n), live)
   }
   root.oninput = (e) => change(e, true)

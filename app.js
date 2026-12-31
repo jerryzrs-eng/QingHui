@@ -1,5 +1,5 @@
 import logo from './logo.svg'
-import { esc, icon, btn, shell, inspector, tools, toolName, graphPicker, inkToggle } from './ui'
+import { esc, icon, btn, shell, inspector, tools, toolName, graphPicker, graphDeleteMenu, inkToggle } from './ui'
 import {
   uid,
   clamp,
@@ -87,7 +87,8 @@ import { physicsPanel } from './physicsPanel'
 import { drawLasso, lassoUnits } from './lasso'
 import { lineMenu } from './lineMenu'
 import { initialLine, lineState, lineTypeFor, previewTools, startLine, modifyLine } from './lineTools'
-import { fitQuickCurve } from './quickRange'
+import { waveFrequency } from './waveCount'
+import { fitAfterEdit, extendVertical } from './quickRange'
 import { drawCurveGuides } from './curveGuides'
 import { createTrace, drawTraceGuides, traceControls, dragTrace, traceFields, hitLabel } from './lineGeometry'
 import { mathControls, dragMath, mathPanel } from './lineMath'
@@ -1475,9 +1476,9 @@ function updateOrigin(e) {
   const { plot, snapped } = moveOrigin(original, delta, drag.snap ? radius / z : 0, drag.contact)
   drag.snapped = snapped
   replace([{ ...original, plot }])
-  const edited = focusedCurve({ ...original, plot })?.plot || plot
+  const edited = focusedCurve({ ...original, plot }) || {...original,plot}
   for (const field of panel.querySelectorAll('input[type=number][data-plot]'))
-    field.value = plotNumber(edited, field.dataset.plot)
+    field.value = plotNumber(edited.plot,field.dataset.plot,edited.type)
 }
 function lineGrips(o) {
   if (o.math) return mathHandles(o)
@@ -2497,7 +2498,7 @@ function movePointer(e) {
     const delta = rotate(p, c, -original.angle).x - rotate(start, c, -original.angle).x
     const index = curveIndex(original)
     const plot = index < 0 ? trimPlot(original, k, delta, snapLines('line') && !e.altKey) : trimGraphCurve(original, index, k, delta)
-    try { replace([fitQuickCurve(original, plot)]) } catch { return }
+    try { replace([fitAfterEdit(original,plot,{[k]:plot[k]})]) } catch { return }
   } else if (mode === 'resize') {
     // Displaced resize squares still pull the original corner, without a jump.
     if (drag.anchor) p = { x: drag.anchor.x + dx / z, y: drag.anchor.y + dy / z }
@@ -2645,9 +2646,11 @@ surface.onpointerup = (e) => {
     const { points, append } = drag
     const tapped = points.length === 1 && at(points[0])
     const ids = tapped ? [unit(tapped)] : lassoUnits(b.objects, points, z)
+    // A tap on a trace has the same target with either selection tool.
+    const index = tapped && !append ? curveAt(tapped, points[0]) : -1
     drag = null
     sel = append ? [...new Set([...sel, ...ids])] : ids
-    curveFocus = null
+    curveFocus = index < 0 ? null : { id: tapped.id, index }
     const list = selected()
     ratio = list.length === 1 && list[0].type === 'image'
     layers = false
@@ -3146,7 +3149,7 @@ function copySelection(cut = false) {
   curveClipboard = index < 0 ? null : copyCurve(list[0], index)
   // Keep an ordinary standalone curve for a page with no destination axes.
   clipboard = structuredClone(curveClipboard ? [focusedCurve(list[0])] : list)
-  if (cut) act(curveClipboard ? 'graph:remove' : 'delete')
+  if (cut) act(curveClipboard ? 'graph:remove' : 'delete:cut')
   else {
     // Every selection change replaces sel, so the mode cannot follow a new selection.
     copySource = sel
@@ -3374,18 +3377,16 @@ function updateTransformFields(o, index) {
 function updatePlot(o, changes, live = false) {
   const index = curveIndex(o)
   try {
+    if ('cycles' in changes) {
+      const curve = focusedCurve(o) || o
+      changes = {w:waveFrequency(curve.type,curve.plot,changes.cycles)}
+    }
     if (index >= 0) o.plot = editGraphCurve(o.plot, index, changes)
     else {
       const plot = changePlot(meta(o.type), o.plot, changes)
-      if (o.quickCurve && !plot.axes) {
-        const manual = ['xMin', 'xMax', 'yMin', 'yMax'].some((key) => key in changes)
-        const next = fitQuickCurve(manual ? { ...o, plot, quickRange: undefined } : o, plot)
-        if (!next.quickRange) delete o.quickRange
-        Object.assign(o, next)
-      } else {
-        delete o.quickRange
-        o.plot = plot
-      }
+      const next = fitAfterEdit(o,plot,changes,toast)
+      if (!next.quickRange) delete o.quickRange
+      Object.assign(o,next)
     }
   } catch (error) {
     sidebar()
@@ -3699,7 +3700,7 @@ function openGraphControls(o,anchor) {
     try {
       const plot = index < 0 ? changePlot(meta(base.type),base.plot,patch)
         : editGraphCurve(base.plot,index,patch)
-      next = base.quickCurve && !plot.axes ? fitQuickCurve(base,plot) : { ...base,plot }
+      next = fitAfterEdit(base,plot,patch,message=>{ if (!live) toast(message) })
     } catch (err) {
       toast(err.message)
       return null
@@ -3730,9 +3731,22 @@ function openGraphControls(o,anchor) {
     draw()
     return pointSnap
   }
+  const fit = () => {
+    try {
+      const next = extendVertical(base,index)
+      if (next.plot===base.plot && next.fixedY===base.fixedY) {
+        toast('已显示当前区间内的曲线')
+        return
+      }
+      base = next
+      replace([next])
+      commit()
+      return index<0?next:graphCurve(next,index)
+    } catch (err) { toast(err.message) }
+  }
   const contents = curve.plot.nodes
     ? nodePanel(o,index,Math.min(curveFocus.slot || 0,curve.plot.nodes.length-1),change,select,hideMenu)
-    : graphPanel({curve, anchor, bottom:dockHeight(), preview:patch=>apply(patch,true), commit:change, cancel, close:hideMenu})
+    : graphPanel({curve, fit, preview:patch=>apply(patch,true), commit:change, cancel, close:hideMenu})
   showGraphPanel(o,anchor,contents)
 }
 function showGraphPanel(o,anchor,contents) {
@@ -3776,10 +3790,17 @@ function graphAction(o, action, value, anchor) {
     copySource = null
     return commit()
   } else if (action === 'remove') {
-    if (index < 0) return
+    if (value !== undefined) {
+      if (anchor?.closest('.graph-delete')?.dataset.owner !== o.id) return
+      index = Number(value)
+    }
+    if (!o.plot.curves?.[index]) return
     const curves = removeTrace(o.plot.curves,index)
     o.plot = { ...o.plot, curves }
     if (!curves.length) delete o.plot.curves
+    // A second tap or key press must not inherit the parent as a new target.
+    choose([])
+    hover = null
     index = -1
   } else if (action === 'pick') {
     index = value === 'axis' ? -1 : Number(value)
@@ -4023,7 +4044,7 @@ function contextMenu(e) {
         ['back', 'SendToBack', '置于底层'],
         null,
         ['lock', 'LockKeyhole', '锁定'],
-        ['delete', 'Trash2', '删除', 'Del'],
+        ['delete', 'Trash2', list.length === 1 && !o?.groups.length && o?.plot?.curves?.length ? '选择删除…' : '删除', 'Del'],
       ]
     : [
         ['paste', 'Clipboard', '粘贴对象', 'Ctrl+V', !clipboard.length],
@@ -4903,11 +4924,22 @@ function act(action, el) {
       if (cmd === 'paste') clipboard = structuredClone(copy)
       break
     }
-    case 'delete':
+    case 'delete': {
+      if (!list.length) return
+      const graph = list.length === 1 && !a.groups.length && isAxesOnly(a.type)
+      if (arg === 'graph' && (!graph || el?.closest('.graph-delete')?.dataset.owner !== a.id)) return
+      if (graph && curveIndex(a) >= 0) return graphAction(a, 'remove')
+      if (graph && a.plot.curves?.length && !arg) {
+        // A hit on an axis or the origin can look just like a curve hit.
+        // Make whole-graph deletion explicit and keep the individual traces available.
+        const anchor = el?.isConnected ? el : !quickBar.hidden ? quickBar.querySelector('[data-act=delete]') : null
+        return popup(graphDeleteMenu(a), anchor, innerWidth / 2 - 160, innerHeight / 2 - 110)
+      }
       b.objects = b.objects.filter((o) => !list.includes(o))
       sel = []
       hover = null
       break
+    }
     case 'group': {
       if (units(list).length < 2) return
       const id = uid(),
@@ -5175,11 +5207,7 @@ window.addEventListener('keydown', (e) => {
   if (command) {
     e.preventDefault()
     hideMenu()
-    if (command === 'delete') {
-      // One long press must not remove the parent after removing a curve.
-      if (e.repeat) return
-      if (curveFocus) command = 'graph:remove'
-    }
+    if (command === 'delete' && e.repeat) return
     act(command)
   }
 })

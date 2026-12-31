@@ -999,6 +999,15 @@ dialog {
 @media (max-width: 400px) {
   .graph-picker > div { grid-template-columns: repeat(3, minmax(0, 1fr)) }
 }
+.graph-delete { width: min(314px, 100vw - 40px); padding: 2px }
+.graph-delete h3 { margin: 6px 10px 10px; font-size: 15px }
+#menu .graph-delete .graph-rows { max-height: min(45dvh, 310px) }
+#menu .graph-delete small { padding-left: 0 }
+.graph-delete .graph-rows svg { flex: none }
+.graph-delete > button { width: 100%; color: #c53743 }
+.whiteboard .graph-delete > button { color: #ff969b }
+#menu .graph-delete button { min-height: 44px; font-size: 14px; gap: 10px }
+.whiteboard #menu .graph-delete button { min-height: 50px; font-size: 15px }
 .graph-head {
   display: flex;
   align-items: center;

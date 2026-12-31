@@ -139,6 +139,36 @@ function branches(type, p, trace) {
   }
 }
 
+// Reuse the path's monotone branches to find finite extrema before the
+// renderer clips them. A pole has no finite height. For those branches
+// include a representative point instead of chasing the asymptote.
+export function verticalExtent(type,p) {
+  let min = Infinity, max = -Infinity
+  const add = y => {
+    if (!Number.isFinite(y)) return
+    min = Math.min(min,y)
+    max = Math.max(max,y)
+  }
+  if (p.start>=p.end) return null
+  if (type==='fnSin' || type==='fnCos') {
+    // Reserve the envelope even after a partial trim. Changing phase or
+    // restoring a period should never move the frame or lose the next peak.
+    add(p.k-Math.abs(p.a))
+    add(p.k+Math.abs(p.a))
+  } else {
+    branches(type,p,(left,right,fn)=>{
+      left = Math.max(p.start,left)
+      right = Math.min(p.end,right)
+      if (!(right>left)) return
+      const a = fn(left), b = fn(right)
+      add(a)
+      add(b)
+      if (!Number.isFinite(a) || !Number.isFinite(b)) add(fn((left+right)/2))
+    })
+  }
+  return min<=max ? {min,max} : null
+}
+
 const cache = new WeakMap()
 
 // Clip each segment in mathematical coordinates without sorting its ends.

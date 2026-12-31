@@ -3,7 +3,7 @@ import { readImageEdits } from './imageEdits.js'
 import { catalog, lineType } from './shapes.js'
 import { readMath } from './mathFigure.js'
 import { isCurve, isPlot } from './curves.js'
-import { fitQuickCurve } from './quickRange.js'
+import { fitAfterEdit } from './quickRange.js'
 import { graphRange, readPlot } from './plot.js'
 import { check, list, number, readCuts, record } from './validateValues.js'
 import { maxBookmarks, maxBookmarkName } from './viewTrail.js'
@@ -189,12 +189,22 @@ function readObject(o, assets) {
     check((lineType(o.type) || o.type === 'phySpring') && record(link), '连接符格式有误')
     obj[key] = { id: id(link.id), site: choice(link.site, ['n', 'e', 's', 'w', 'ne', 'nw', 'se', 'sw', 'center']) }
   }
-  if (obj.quickCurve && !obj.plot.axes) {
-    if (o.quickRange !== undefined) obj.quickRange = graphRange(o.quickRange)
-    // Restore peaks clipped by older releases without discarding a valid
-    // file if an extreme coefficient cannot fit the editor limits.
-    else if (obj.type === 'fnSin') {
-      try { return fitQuickCurve(obj) } catch { return obj }
+  if (isCurve(obj.type)) {
+    if (!obj.quickCurve && o.fixedY!==undefined && bool(o.fixedY)) obj.fixedY = true
+    if (!obj.plot.axes && !obj.fixedY) {
+      const p = obj.plot, [, , lo, hi] = catalog.get(obj.type).range
+      if (o.quickRange!==undefined) {
+        const base = graphRange(o.quickRange)
+        if (obj.quickCurve || (base.xMin===p.xMin && base.xMax===p.xMax && base.yMin>=p.yMin && base.yMax<=p.yMax))
+          obj.quickRange = base
+      }
+      // Old gallery waves with a default vertical window could lose both
+      // peaks. Preserve non-default windows chosen by the teacher.
+      if (!obj.quickRange && (obj.type==='fnSin' || obj.type==='fnCos') &&
+          (obj.quickCurve || p.yMin===lo && p.yMax===hi) &&
+          (p.k-Math.abs(p.a)<p.yMin || p.k+Math.abs(p.a)>p.yMax)) {
+        try { return fitAfterEdit(obj,p,{a:p.a}) } catch { return obj }
+      }
     }
   }
   return obj

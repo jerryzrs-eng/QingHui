@@ -108,6 +108,7 @@ import { meta, round, units } from './model'
 import { iconPath, strokeOnly } from './shapes'
 import { featureLabel, hasAsymptotes } from './curveGuides'
 import { curvePresets, isAxesOnly, isPlot } from './curves'
+import { waveField } from './waveCount'
 import { graphCurve, graphTransform, plotNumber } from './plot'
 import { lineOffset, snapAngle } from './angles'
 const icons = {
@@ -368,19 +369,30 @@ export function graphPicker() {
     ).join('') + '</div></div>'
 }
 
-function graphList(o, index) {
-  const curves = o.plot.curves || []
-  const pick = (i, label, content) =>
-    `<button data-act="graph:pick:${i < 0 ? 'axis' : i}" aria-pressed="${i === index}"
-        aria-label="${esc(label)}" title="${esc(label)}">${content}</button>`
-  const rows = curves.map(({ type, stroke, sw, dash, plot }, i) => {
+function graphRows(curves, row) {
+  return curves.map(({ type, stroke, sw, dash, plot }, i) => {
     const { name, coeffs } = meta(type)
     const values = plot.pieces ? plot.pieces.length + ' 段' : plot.nodes ? plot.nodes.length + ' 个节点' : coeffs.map(({ key, label }) =>
       label.split(' ').at(-1) + '=' + plotNumber(plot, key)).join('  ')
     const sample = `<span class="graph-line" style="border-color:${stroke};border-width:${Math.min(5, Math.max(2, sw))}px;border-top-style:${{ solid: 'solid', dash: 'dashed', dot: 'dotted', dashdot: 'dashed' }[dash]}"></span>`
-    return pick(i, '曲线 ' + (i + 1) + ' · ' + name + '  ' + values,
+    return row(i, '曲线 ' + (i + 1) + ' · ' + name + '  ' + values,
       sample + '<b>' + (i + 1) + '</b>' + name + '<small>' + esc(values) + '</small>')
   }).join('')
+}
+
+export function graphDeleteMenu(o) {
+  const rows = graphRows(o.plot.curves, (i, label, content) =>
+    btn('graph:remove:' + i, '', '删除' + label, '', content + icon('Trash2', 17)))
+  return '<div class="graph-delete" data-owner="' + esc(o.id) + '"><h3>删除一条曲线</h3>' +
+    '<div class="graph-rows">' + rows + '</div><hr>' +
+    btn('delete:graph', 'Trash2', '删除整个坐标系和所有曲线', '', '删除整个坐标系') + '</div>'
+}
+
+function graphList(o, index) {
+  const pick = (i, label, content) =>
+    `<button data-act="graph:pick:${i < 0 ? 'axis' : i}" aria-pressed="${i === index}"
+        aria-label="${esc(label)}" title="${esc(label)}">${content}</button>`
+  const rows = graphRows(o.plot.curves || [], pick)
   return '<div class="graph-list"><div class="graph-head">' +
     pick(-1, '坐标轴', icon('fnAxes', 17) + '坐标轴') +
     btn('graph:add', 'Plus', '添加曲线', '', '添加曲线', 16) + '</div>' +
@@ -407,7 +419,7 @@ function plotControls(o, index = -1) {
   const number = (key, label, title = label, step = 0.1) =>
     `<label class="field" title="${esc(title)}"><span>${esc(label)}</span>
       <input type="number" data-plot="${key}" aria-label="${esc(title)}"
-        value="${plotNumber(p, key)}" step="${step}"${key === 'start' || key === 'end' ? ' placeholder="自动"' : ''}></label>`
+        value="${plotNumber(p,key,curve.type)}" step="${step}"${key === 'start' || key === 'end' ? ' placeholder="自动"' : ''}></label>`
   const name = (key, label) =>
     `<label class="field"><span>${label}</span><input type="text" maxlength="24"
       data-plot="${key}" aria-label="${label}名称" value="${esc(p[key])}"></label>`
@@ -446,7 +458,8 @@ function plotControls(o, index = -1) {
     (shared ? o.plot.labels : p.axes) && o.plot[key + 'Label'].match(/^[a-zA-Zα-ω](?=$|[\s/(（])/u)?.[0] || key)
   const controls =
     '<div class="plot-formula">' + esc(display).replace(/\^(\(.+?\))/, '<sup>$1</sup>').replace('logᵦ', 'log<sub>b</sub>') + '</div>' +
-    '<div class="plot-pairs">' + coeffs.map(({ key, label, step }) => number(key, label, label, step)).join('') + '</div>' +
+    '<div class="plot-pairs">' + coeffs.map(({ key, label, step }) => number(key, label, label, step)).join('') +
+      (waveField(curve.type,p) ? number('cycles','波数','当前区间内的周期数',.25) : '') + '</div>' +
     row(choice('plot:features', featureLabel(curve.type), !!p.features),
       hasAsymptotes(curve.type, p) ? choice('plot:asymptotes', '渐近线', !!p.asymptotes) : '') +
     (shared ? curveTransformControls(o, index) : range) +
@@ -523,7 +536,7 @@ export function inspector(d, b, list, ratio, boardColors, stylePresets, showDots
       ? '<details class="wb-details"><summary>' + (curveIndex >= 0 ? '整个坐标系的' : '') + '位置与大小</summary>' + geometry + '</details>'
       : geometry,
     curveIndex >= 0 ? '' : (boardColors ? '' : btn('lock', 'LockKeyhole', '锁定')) +
-      btn('delete', 'Trash2', single && a.plot?.curves?.length ? '删除整个坐标系' : '删除'),
+      btn('delete', 'Trash2', single && a.plot?.curves?.length ? '选择删除曲线或整个坐标系' : '删除'),
   )
   if (same && a.type === 'text') {
     const fonts = [

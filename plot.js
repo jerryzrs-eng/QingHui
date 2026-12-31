@@ -1,3 +1,4 @@
+import { waveCount } from './waveCount.js'
 import { curveParamError, curvePresets, isAxesOnly, piecewiseSpec, polylineSpec } from './curves.js'
 import { readCuts, record } from './validateValues.js'
 import { readReference } from './graphReference.js'
@@ -36,8 +37,8 @@ function fitGraph(current, next) {
 
 // The inspector shows the user's cut, even if its tab is parked at an edge.
 // If the whole segment is out of view, the untrimmed side has no visible end.
-export function plotNumber(p, key) {
-  let value = p[key]
+export function plotNumber(p, key, type) {
+  let value = key==='cycles' ? waveCount(type,p) : p[key]
   if (key === 'start') value = p.cutStart ?? (p.start === p.end ? null : p.start)
   if (key === 'end') value = p.cutEnd ?? (p.start === p.end ? null : p.end)
   return value == null ? '' : +value.toPrecision(7)

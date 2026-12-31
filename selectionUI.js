@@ -111,7 +111,9 @@ function populateBar(bar, list, curveIndex, whiteboard) {
       (whiteboard && !curve ? btn('lock', 'LockKeyhole', '锁定选区') : '') + '<i></i>' +
       keys.map((key) => styleButton(key, text, line)).join('') +
       (keys.length ? '<i></i>' : '') + (curve ? btn('graph:remove', 'Trash2', '删除这条曲线')
-        : btn('delete', 'Trash2', graph ? '删除整个坐标系' : '删除'))
+        : graph && curves?.length
+          ? btn('delete', 'Trash2', '选择删除曲线或整个坐标系', '', icon('ChevronDown', 13))
+          : btn('delete', 'Trash2', graph ? '删除整个坐标系' : '删除'))
     bar.innerHTML = force ? '<span class="force-grip" title="拖动快捷栏"></span><div>' +
       forceButtons() + btn('toggle:components', 'phyComponents', '正交分解') +
       '</div><div>' + actions + '</div>' : actions
