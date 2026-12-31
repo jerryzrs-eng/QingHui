@@ -26,6 +26,38 @@ def exercise(page):
     def objects():
         return save(page)['boards'][0]['objects']
 
+    click('tool:select')
+    click('tool:shapes:curves')
+    click('tool:fnSin','#shapeLibrary')
+    drag(130,160,450,300)
+    active('select')
+    drag(550,400,735,420)
+    assert [o['type'] for o in objects()]==['fnSin','pen'], 'selection swallowed the annotation'
+    active('pen')
+    for name in ['fnSin','arrow']:
+        if name=='arrow':
+            click('tool:arrow')
+        else:
+            click('tool:shapes:curves')
+            click('tool:fnSin','#shapeLibrary')
+        drag(145,175,460,305)
+        active('select')
+        repeat=q('#quickBar [data-act=repeatInsert]')
+        repeat.tap()
+        expect(repeat).to_have_attribute('aria-pressed','true')
+        drag(580,315,930,460)
+        assert [o['type'] for o in objects()[-2:]]==[name,name]
+        repeat.tap()
+        y = 540 if name=='fnSin' else 600
+        drag(50,y,300,y+10)
+        active('pen')
+        assert objects()[-1]['type']=='pen'
+    key('Control+a')
+    key('Delete')
+    assert not objects()
+    key('p')
+    print('PASS repeat and return to ink after insertion from selection')
+
     key('r')
     drag(160,200,410,380)
     active('select')

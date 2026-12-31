@@ -52,7 +52,7 @@ const extraButtons = {
   edit: ['FilePenLine', '编辑文字'],
 }
 
-function populateBar(bar, list, curveIndex, whiteboard) {
+function populateBar(bar, list, curveIndex, whiteboard, repeat) {
   const first = unit(list[0])
   const graph = list.length === 1 && isAxesOnly(list[0].type) && !list[0].groups.length
   const curves = graph && list[0].plot.curves
@@ -77,14 +77,15 @@ function populateBar(bar, list, curveIndex, whiteboard) {
   const circle = single && hasCircleCenter(list[0])
   const cover = list.every(o => o.cover) ? (list.every(o => o.revealed) ? 'open' : 'closed') : ''
   const teaching = single && list[0].math && list[0].type
-  const layout = [whiteboard, teaching, photo, diagram, cover, style, math, !!adjustableGraph, circle, model, extra, line, ...keys, force, graph, !!list[0]?.plot?.lab, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
+  const layout = [whiteboard, repeat!=null, teaching, photo, diagram, cover, style, math, !!adjustableGraph, circle, model, extra, line, ...keys, force, graph, !!list[0]?.plot?.lab, !!curves?.length, curveIndex, curve?.type, !!curve?.transform].join(':')
   if (bar.dataset.layout !== layout) {
     bar.dataset.layout = layout
     const graphButtons = graph ? btn('graph:add', 'ChartSpline', '添加曲线', 'graph-add', icon('Plus', 12)) +
       (curves?.length ? btn('graph:manage', curve?.type || 'fnAxes', '曲线与坐标轴属性', 'graph-target',
         curve ? String(curveIndex + 1) : '', 16) : '') : ''
     bar.classList.toggle('force-bar', force)
-    const actions = btn('copy', 'Copy', curve ? '复制这条曲线' : graph ? '复制整个坐标系' : '复制') +
+    const actions = (repeat!=null ? btn('repeatInsert','Repeat2','连续插入同类图形','graph-start','连画') : '') +
+      btn('copy', 'Copy', curve ? '复制这条曲线' : graph ? '复制整个坐标系' : '复制') +
       btn('copyImage', 'FileImage', '复制为图片') +
       (curve ? '' : btn('materials:save', 'BookmarkPlus', '收藏为素材')) +
       (photo ? btn('imageEdit', 'Crop', '裁剪与调色') : '') +
@@ -118,6 +119,7 @@ function populateBar(bar, list, curveIndex, whiteboard) {
       forceButtons() + btn('toggle:components', 'phyComponents', '正交分解') +
       '</div><div>' + actions + '</div>' : actions
   }
+  if (repeat!=null) bar.querySelector('[data-act=repeatInsert]').setAttribute('aria-pressed',repeat)
   // Preserve the active menu's anchor and keyboard focus during redraws.
   if (adjustableGraph) bar.querySelector('[data-act="graph:study"]').setAttribute('aria-pressed',
     !!(curve || list[0]).plot.study)
@@ -262,7 +264,7 @@ function forcePosition(bar, o, objects, frame, view, clear) {
 
 // Keep the controls in screen pixels. A large selection can fill the viewport,
 // so try outer edges before falling back to visible space inside the frame.
-export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, whiteboard, drawing, copying, curveIndex, curveFrame }) {
+export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, whiteboard, drawing, copying, curveIndex, curveFrame, repeat }) {
   if (!list.length) {
     const grip = bar.querySelector('.force-grip')
     if (grip && !drawing) grip.manual = null
@@ -284,7 +286,7 @@ export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, wh
     bar.hidden = true
     return
   }
-  populateBar(bar, list, curveIndex, whiteboard)
+  populateBar(bar, list, curveIndex, whiteboard, repeat)
   const copy = bar.querySelector('[data-act=copy]')
   if (copy.getAttribute('aria-pressed') !== String(copying)) {
     copy.setAttribute('aria-pressed', String(copying))

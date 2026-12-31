@@ -207,6 +207,7 @@ const pins = new Map()
 const pinned = (kind) => pins.get(kind) ?? (kind === 'line')
 let previousMode = { tool: 'pen' }
 let returnAfterInsert = false
+let lastInsertion = null
 let activeSlot = null, polyDraft = null, vertex = null
 const drawingPreset = () => whiteboard && activeSlot && lineTypeFor(linePresets[activeSlot].kind) === tool
   ? linePresets[activeSlot] : null
@@ -1194,7 +1195,9 @@ function draw() {
     drawLabHandles(ctx,list[0],handles,z,whiteboard)
   if (polyDraft || drag?.mode === 'poly') drawPolyDraft()
   quickBounds = placeQuickBar(quickBar, !labDraft && !drag && adjustable ? list : [], handles, nearby,
-    { W, H, ox, oy, z, whiteboard, drawing: whiteboard && tool !== 'select', copying: !!copySource, curveFrame, curveIndex: list.length === 1 ? curveIndex(list[0]) : -1 })
+    { W, H, ox, oy, z, whiteboard, drawing: whiteboard && tool !== 'select', copying: !!copySource, curveFrame,
+      repeat: returnAfterInsert && lastInsertion && lastInsertion.id===list[0]?.id && list.length===1 && !curve && !copySource
+        ? pinned(lastInsertion.kind) : null, curveIndex: list.length === 1 ? curveIndex(list[0]) : -1 })
   if (list[0]?.physics && !quickBar.hidden)
     quickBar.querySelector('[data-act="modelSnap"]')?.setAttribute('aria-pressed', modelSnap)
   if (drag?.mode === 'lasso') drawLasso(ctx, drag.points, z)
@@ -1579,7 +1582,7 @@ function lineDefaults(slot) {
 
 function continuousTool() {
   const preset = drawingPreset()
-  return preset ? preset.pin : ['pen', 'select', 'force', 'line'].includes(tool)
+  return preset ? preset.pin : ['pen', 'select', 'force'].includes(tool) || pinned(tool)
 }
 
 function rememberMode() {
@@ -1615,7 +1618,10 @@ function finishDrawing() {
   }
   if (tool === 'force') return
   if (tool === 'cover') return resumeMode()
-  returnAfterInsert = previousMode.tool !== 'select'
+  const preset = drawingPreset()
+  lastInsertion = { id:sel[0], tool, slot:activeSlot, kind:preset?.kind || tool }
+  if (previousMode.tool === 'select') previousMode = {tool:'pen'}
+  returnAfterInsert = true
   activeSlot = null
   tool = 'select'
 }
@@ -4717,6 +4723,18 @@ function act(action, el) {
       const button = $('[data-act=focus]')
       button.title = hidden ? '展开属性栏  Tab' : '收起属性栏  Tab'
       button.innerHTML = icon(hidden ? 'PanelRightOpen' : 'PanelRightClose')
+      return
+    }
+    case 'repeatInsert': {
+      if (!returnAfterInsert || !lastInsertion || lastInsertion.id!==a?.id) return
+      const {kind,slot,tool:former} = lastInsertion
+      const pin = !pinned(kind)
+      pins.set(kind,pin)
+      for (const preset of Object.values(linePresets))
+        if (preset?.kind===kind) preset.pin = pin
+      previousMode = pin ? {tool:former,slot,preset:slot?{...linePresets[slot]}:null} : {tool:'pen'}
+      toolbar()
+      draw()
       return
     }
     case 'more':
