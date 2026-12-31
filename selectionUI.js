@@ -338,6 +338,11 @@ export function placeQuickBar(bar, list, handles, objects, { W, H, ox, oy, z, wh
   const above = [[cx, top - gap - h], [cx, top - gap - h - 26]]
   if (readings) above.reverse()
   const below = [[cx, bottom + gap], [cx, bottom + gap + 20]]
+  if (list.length === 1 && list[0].type === 'phyReflection') {
+    // On short screens the rotation handle can block both near placements.
+    if (edge + h + gap <= top) above.push([cx,edge])
+    if (maxY >= bottom + gap) below.push([cx,maxY])
+  }
   const outside = [
     ...corners,
     ...above, ...below,
@@ -379,7 +384,7 @@ export function positionQuickMenu(menu, anchor, bounds, stage, bottom) {
   if (motion && innerWidth >= 720) {
     const left = stage.left + bounds.left, right = innerWidth - stage.left - bounds.right
     const side = Math.max(left,right)
-    motion.style.width = clamp(side - 40,288,352) + 'px'
+    motion.style.width = clamp(side - 40,280,352) + 'px'
     const x = left > right ? gap : innerWidth - menu.offsetWidth - gap
     let y = gap, end = bottom - gap
     if (x < bar.right && x + menu.offsetWidth > bar.left) {

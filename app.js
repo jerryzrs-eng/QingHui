@@ -2630,6 +2630,7 @@ function defaultSize(type) {
   if (type === 'phyRampBlock') return [210*Math.sqrt(3),210]
   if (type === 'phyCircular') return [300,300]
   if (type === 'phyProjectile') return [360,240]
+  if (type === 'phyReflection') return [406,280]
   if (type === 'phyRamp') return [324,180]
   if (type === 'phyLever') return [380,95]
   if (type === 'phySpring') return [285,75]

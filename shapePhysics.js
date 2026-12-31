@@ -186,7 +186,8 @@ export function addPhysics(add, param, circle) {
     { ports, vectors: [[0, 50, 100, 50, 15, .58]] })
   const normal = repeat(7, (i) => 'M50 ' + i * 15 + 'v9')
   symbol('Reflection', '反射光路', 1.45, 'M0 94H100' + normal,
-    '平面镜 法线 入射角 反射角', { vectors: [[6, 0, 50, 94, 14, .5], [50, 94, 94, 0, 14, .5]] })
+    '反射与法线 光的反射 反射定律 平面镜 入射点 入射光线 反射光线 入射角 反射角 转镜 光路可逆',
+    { vectors: [[6, 0, 50, 94, 14, .5], [50, 94, 94, 0, 14, .5]] })
   symbol('Refraction', '折射光路', 1, 'M0 50H100' + normal,
     '介质 法线 入射角 折射角', { vectors: [[5, 0, 50, 50, 14, .5], [50, 50, 76, 100, 14, .5]] })
 

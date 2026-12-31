@@ -42,7 +42,7 @@ function row(o, f, lock) {
 export function physicsPanel(initial, spec, apply, close) {
   const root = document.createElement('div')
   root.className = 'model-panel'
-  if (['phyRampBlock','phyCircular','phyProjectile'].includes(initial.type)) root.classList.add('motion-panel')
+  if (['phyRampBlock','phyCircular','phyProjectile','phyReflection'].includes(initial.type)) root.classList.add('motion-panel')
   let o = initial, fields, tab = '参数'
   const get = (key) => fields.find((f) => f.key === key)
   function render(reset) {
@@ -80,6 +80,9 @@ export function physicsPanel(initial, spec, apply, close) {
     if (live) {
       const updated = modelFields(next, spec)
       for (const field of updated) {
+        if (field.type === 'check') {
+          root.querySelector('[data-model="' + field.key + '"]')?.setAttribute('aria-pressed', !!valueOf(next,field))
+        }
         if (field.type !== 'range') continue
         const button = root.querySelector('[data-number="' + field.key + '"]')
         if (!button) continue
