@@ -2631,6 +2631,8 @@ function defaultSize(type) {
   if (type === 'phyRampBlock') return [210*Math.sqrt(3),210]
   if (type === 'phyCircular') return [300,300]
   if (type === 'phyProjectile') return [360,240]
+  if (type === 'phyDeflection') return [480,240]
+  if (type === 'phyMagnetic') return [420,280]
   if (type === 'phyReflection') return [406,280]
   if (type === 'phyRefraction') return [360,360]
   if (type === 'phyLens') {

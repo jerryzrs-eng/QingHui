@@ -72,7 +72,7 @@ export function modelHandles(ctx, points, handles, z, whiteboard, active) {
     else {
       ctx.moveTo(-r * .45, 0)
       ctx.lineTo(r * .45, 0)
-      if (point.kind === 'move') {
+      if (point.kind === 'move' || point.kind === 'positive') {
         ctx.moveTo(0, -r * .45)
         ctx.lineTo(0, r * .45)
       }

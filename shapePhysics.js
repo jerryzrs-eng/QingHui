@@ -135,6 +135,12 @@ export function addPhysics(add, param, circle) {
   })
 
   topic = '电磁学'
+  symbol('Deflection', '平行板偏转', 2, 'M16 6H96M16 94H96M1 50H22L14 41M22 50L14 59M22 50Q58 50 96 82' +
+    'M30 19h10m-5 -8v16M69 19h10m-5 -8v16M30 81h10M69 81h10',
+    '带电粒子 电偏转 匀强电场 平行极板 类平抛 比荷 电场力 电压')
+  symbol('Magnetic', '磁场偏转', 1.5, 'M30 0V100M3 85H30A23.3 35 0 0 0 30 15H3M11 5L3 15L11 25' +
+    repeat(3,i=>'M76 '+(8+i*35)+'l14 18m0 -18l-14 18'),
+    '带电粒子 匀强磁场 洛伦兹力 磁偏转 轨道半径 圆周运动 比荷')
   const plus = 'M25 50H75M50 25V75'
   const cross = 'M25 25L75 75M75 25L25 75'
   symbol('Positive', '正电荷', 1, disc + plus, '带电粒子 质子 电场')

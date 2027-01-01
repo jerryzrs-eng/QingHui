@@ -12,6 +12,8 @@ import { leverModel } from './physicsLever.js'
 import { springModel } from './physicsSpring.js'
 import { pulleyModel } from './physicsPulley.js'
 import { pulleyGroupModel } from './physicsPulleyGroup.js'
+import { deflectionModel } from './physicsDeflection.js'
+import { magneticModel } from './physicsMagnetic.js'
 
 const models = new Map([
   ['phyReflection', reflectionModel], ['phyRefraction', refractionModel],
@@ -20,6 +22,7 @@ const models = new Map([
   ['phyRamp', rampModel], ['phyRampBlock', rampModel], ['phyLever', leverModel],
   ['phySpring', springModel], ['phyPulley', pulleyModel], ['phyMovingPulley', pulleyModel],
   ['phyPulleyGroup', pulleyGroupModel],
+  ['phyDeflection', deflectionModel], ['phyMagnetic', magneticModel],
   ['phyComponents', vectorModel], ['phyResultant', vectorModel], ['phyPendulum', pendulumModel],
   ['phyUniformField', fieldModel], ['phyMagneticIn', fieldModel], ['phyMagneticOut', fieldModel],
 ])

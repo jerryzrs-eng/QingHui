@@ -47,8 +47,8 @@ export function physicsPanel(initial, spec, apply, close) {
   const root = document.createElement('div')
   root.className = 'model-panel'
   if (['phyRampBlock','phyCircular','phyProjectile','phyReflection','phyRefraction','phyLens',
-    'phySpring','phyPendulum','phyPulleyGroup'].includes(initial.type)) root.classList.add('motion-panel')
-  if (['phySpring','phyPendulum','phyPulleyGroup'].includes(initial.type))
+    'phySpring','phyPendulum','phyPulleyGroup','phyDeflection','phyMagnetic'].includes(initial.type)) root.classList.add('motion-panel')
+  if (['phySpring','phyPendulum','phyPulleyGroup','phyDeflection','phyMagnetic'].includes(initial.type))
     root.style.maxWidth = 'clamp(280px, 50vw - 238px, 352px)'
   let o = initial, fields, tab = '参数'
   const get = (key) => fields.find((f) => f.key === key)
