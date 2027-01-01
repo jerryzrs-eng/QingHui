@@ -2633,6 +2633,10 @@ function defaultSize(type) {
   if (type === 'phyProjectile') return [360,240]
   if (type === 'phyDeflection') return [480,240]
   if (type === 'phyMagnetic') return [420,280]
+  if (type === 'phyTravelingWave') {
+    const width = clamp(Math.min(innerWidth-640,(H-2*dockHeight()-186)*1.5)/z,390,630)
+    return [width,width/1.5]
+  }
   if (type === 'phyReflection') return [406,280]
   if (type === 'phyRefraction') return [360,360]
   if (type === 'phyLens') {

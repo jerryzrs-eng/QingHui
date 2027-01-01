@@ -212,6 +212,10 @@ export function addPhysics(add, param, circle) {
       point(100 * i / n, 50 - amplitude * Math.sin(i * Math.PI / 20 + offset)))
   }
   const cycles = param('cycles', '波数', 1, 5, 2)
+  symbol('TravelingWave', '波形与振动', 1.5,
+    'M6 1V45M0 23H100M6 55V99M0 77H100' +
+    'M6 23Q17 -14 29 23T52 23T75 23T98 23M6 77Q17 114 29 77T52 77T75 77T98 77',
+    '波动 波形图 振动图 波动图 简谐横波 行波 质点 波速 波长 周期 传播方向')
   symbol('Wave', '横波', 2.6, wave, '简谐波 波形 正弦 波峰 波谷', { params: [cycles], ports })
   symbol('Longitudinal', '纵波', 3.6, ({ cycles, samples = 14 }) => {
     const n = samples * cycles

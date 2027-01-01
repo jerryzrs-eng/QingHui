@@ -14,6 +14,8 @@ import { pulleyModel } from './physicsPulley.js'
 import { pulleyGroupModel } from './physicsPulleyGroup.js'
 import { deflectionModel } from './physicsDeflection.js'
 import { magneticModel } from './physicsMagnetic.js'
+import { waveModel } from './physicsTravelingWave.js'
+import { drawWave } from './physicsWaveDraw.js'
 
 const models = new Map([
   ['phyReflection', reflectionModel], ['phyRefraction', refractionModel],
@@ -23,6 +25,7 @@ const models = new Map([
   ['phySpring', springModel], ['phyPulley', pulleyModel], ['phyMovingPulley', pulleyModel],
   ['phyPulleyGroup', pulleyGroupModel],
   ['phyDeflection', deflectionModel], ['phyMagnetic', magneticModel],
+  ['phyTravelingWave', {...waveModel,draw:drawWave}],
   ['phyComponents', vectorModel], ['phyResultant', vectorModel], ['phyPendulum', pendulumModel],
   ['phyUniformField', fieldModel], ['phyMagneticIn', fieldModel], ['phyMagneticOut', fieldModel],
 ])
@@ -138,6 +141,17 @@ function scene(o) {
     expand(x, y, pad)
     expand(u, v, pad)
   }
+  // A continuous trace keeps the dash pattern and avoids a path per sample.
+  function polyline(points, style = {}) {
+    const p = new Path2D(), pad = (style.width ?? sw)/2
+    for (let i=0;i<points.length;i++) {
+      const {x,y} = points[i]
+      if (i===0) p.moveTo(x,y)
+      else p.lineTo(x,y)
+      expand(x,y,pad)
+    }
+    pathItem(p,style)
+  }
   // One continuous path keeps the dash phase through the entire parabola.
   // Its control triangle encloses the curve even after rotation.
   function quadratic(x, y, cx, cy, u, v, style = {}) {
@@ -218,7 +232,7 @@ function scene(o) {
       text(w / 2 + c * dx + s * y, h / 2 - s * dx + c * y, value)
     })
   }
-  teachingModel(o).draw(o, { line, arrow, arc, text, polygon, quadratic, readings,
+  teachingModel(o).draw(o, { line, arrow, arc, text, polygon, quadratic, polyline, readings,
     circle: (x, y, r, style) => arc(x, y, r, 0, Math.PI * 2, style) })
   if (!parts.length) { expand(0, 0); expand(w, h) }
   const item = { parts, outline, left, top, right, bottom, x0, y0, x1, y1, physics, w, h, angle, sw, stroke, dash, fill, startLink, endLink, rad }

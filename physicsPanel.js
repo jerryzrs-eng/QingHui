@@ -47,11 +47,50 @@ export function physicsPanel(initial, spec, apply, close) {
   const root = document.createElement('div')
   root.className = 'model-panel'
   if (['phyRampBlock','phyCircular','phyProjectile','phyReflection','phyRefraction','phyLens',
-    'phySpring','phyPendulum','phyPulleyGroup','phyDeflection','phyMagnetic'].includes(initial.type)) root.classList.add('motion-panel')
-  if (['phySpring','phyPendulum','phyPulleyGroup','phyDeflection','phyMagnetic'].includes(initial.type))
+    'phySpring','phyPendulum','phyPulleyGroup','phyDeflection','phyMagnetic','phyTravelingWave'].includes(initial.type)) root.classList.add('motion-panel')
+  if (['phySpring','phyPendulum','phyPulleyGroup','phyDeflection','phyMagnetic','phyTravelingWave'].includes(initial.type))
     root.style.maxWidth = 'clamp(280px, 50vw - 238px, 352px)'
   let o = initial, fields, tab = '参数'
   const get = (key) => fields.find((f) => f.key === key)
+  const wave = initial.type === 'phyTravelingWave'
+  let playback
+  function playButton() {
+    const label = playback ? '暂停' : o.physics.time>=get('time').max ? '重播' : '播放'
+    return button('data-play',label,icon(playback ? 'Pause' : 'Play',16)+label)
+  }
+  // Like a slider gesture, the entire run is one preview and one undo entry.
+  // Keep the playhead out of the saved model until pause, dismissal or end.
+  function pause() {
+    if (!playback) return
+    cancelAnimationFrame(playback.frame)
+    playback = null
+    root.previewing = false
+    apply(o,false)
+    root.querySelector('[data-play]').outerHTML = playButton()
+  }
+  function play() {
+    const max = get('time').max
+    const from = o.physics.time>=max ? 0 : o.physics.time
+    const start = performance.now()
+    function tick(now) {
+      const time = Math.min(max,from+Math.max(0,now-start)/1000)
+      o = setModelField(o,'time',Math.round(time*1000)/1000)
+      if (tab==='参数') {
+        root.querySelector('[data-model=time]').value = o.physics.time
+        root.querySelector('[data-number=time]').textContent = o.physics.time+' s'
+        root.querySelector('[data-action=reset]').setAttribute('aria-current',o.physics.time===0)
+      }
+      if (time===max) return pause()
+      apply(o,true)
+      playback.frame = requestAnimationFrame(tick)
+    }
+    root.previewing = true
+    playback = {frame:requestAnimationFrame(tick)}
+    root.querySelector('[data-play]').outerHTML = playButton()
+  }
+  if (wave) root.onpointerdown = e => {
+    if (!e.target.closest('[data-play]')) pause()
+  }
   function render(reset) {
     const scroll = reset ? 0 : root.querySelector('.model-list')?.scrollTop || 0
     fields = modelFields(o, spec)
@@ -67,6 +106,7 @@ export function physicsPanel(initial, spec, apply, close) {
     const name = ['phyComponents', 'phyResultant'].includes(o.type) ? '矢量合成与分解' : spec.name
     const hint = teachingModel(o)?.hint?.(o, tab)
     root.innerHTML = '<div class="model-title">' + icon('Settings2') + '<strong>' + esc(name) + '</strong>' +
+      (wave ? playButton() : '') +
       button('data-close', '关闭调节面板', icon('X')) + '</div>' +
       (tabs.length > 1 ? '<div class="model-tabs">' + tabs.map((t) =>
         button('data-tab="' + esc(t) + '" aria-pressed="' + (tab === t) + '"', t, t)).join('') + '</div>' : '') +
@@ -75,6 +115,7 @@ export function physicsPanel(initial, spec, apply, close) {
     root.querySelector('.model-list').scrollTop = scroll
   }
   function update(key, value, live = false) {
+    pause()
     const f = get(key)
     if (!f || f.disabled) return
     if (f.type === 'range') {
@@ -113,6 +154,8 @@ export function physicsPanel(initial, spec, apply, close) {
     const target = event.target.closest('button')
     if (!target) return
     const a = target.dataset
+    if ('play' in a) return playback ? pause() : play()
+    pause()
     if ('close' in a) return close()
     if (a.tab) {
       tab = a.tab
@@ -172,6 +215,7 @@ export function physicsPanel(initial, spec, apply, close) {
     }
   }
   root.onpointercancel = () => {
+    if (playback) return
     if (root.previewing) {
       root.previewing = false
       apply(o, true)
@@ -179,6 +223,7 @@ export function physicsPanel(initial, spec, apply, close) {
     }
   }
   root.dispose = () => {
+    pause()
     if (root.contains(document.activeElement)) document.activeElement.blur()
     if (root.previewing) apply(o, true)
   }
